@@ -67,9 +67,9 @@
 				
 				<option value="file5">github.com/ditto-assistant/agentflow/pkg/assert/require/require.go (8.8%)</option>
 				
-				<option value="file6">github.com/ditto-assistant/agentflow/pkg/ast/ast.go (50.0%)</option>
+				<option value="file6">github.com/ditto-assistant/agentflow/pkg/ast/ast.go (45.2%)</option>
 				
-				<option value="file7">github.com/ditto-assistant/agentflow/pkg/gen/py/pygen.go (77.4%)</option>
+				<option value="file7">github.com/ditto-assistant/agentflow/pkg/gen/py/pygen.go (90.6%)</option>
 				
 				<option value="file8">github.com/ditto-assistant/agentflow/pkg/gen/ts/tsgen.go (0.0%)</option>
 				
@@ -471,12 +471,12 @@ func (p1 Prompt) Equal(p2 Prompt) bool <span class="cov8" title="1">{
         return p1.Title == p2.Title &amp;&amp; p1.Nodes.Equal(p2.Nodes)
 }</span>
 
-func MustFile(name string, content []byte) File <span class="cov8" title="1">{
+func MustFile(name string, content []byte) File <span class="cov0" title="0">{
         f, err := NewFile(name, content)
         if err != nil </span><span class="cov0" title="0">{
                 panic(err)</span>
         }
-        <span class="cov8" title="1">return f</span>
+        <span class="cov0" title="0">return f</span>
 }
 
 func NewFile(name string, content []byte) (f File, err error) <span class="cov8" title="1">{
@@ -535,7 +535,7 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
                         title = bytcase.ToSnake([]byte(f.Name))
                 }</span>
                 <span class="cov8" title="1">functionHeader(&amp;buf, title, vars)
-                if len(vars) == 0 </span><span class="cov0" title="0">{
+                if len(vars) == 0 </span><span class="cov8" title="1">{
                         stringLiteral(&amp;buf, p.Nodes, f.Content)
                 }</span> else<span class="cov8" title="1"> {
                         stringTemplate(&amp;buf, p.Nodes, f.Content)
@@ -592,17 +592,17 @@ func stringTemplate(buf *bytes.Buffer, toks token.Slice, content []byte) <span c
         <span class="cov8" title="1">buf.WriteString(`"""`)</span>
 }
 
-func stringLiteral(buf *bytes.Buffer, toks token.Slice, content []byte) <span class="cov0" title="0">{
+func stringLiteral(buf *bytes.Buffer, toks token.Slice, content []byte) <span class="cov8" title="1">{
         buf.WriteRune('\n')
         buf.WriteString(`        return """`)
-        for _, t := range toks </span><span class="cov0" title="0">{
+        for _, t := range toks </span><span class="cov8" title="1">{
                 if t.Kind == token.KindVar </span><span class="cov0" title="0">{
                         buf.Write(t.GetWrap(content, '{', '}'))
-                }</span> else<span class="cov0" title="0"> {
+                }</span> else<span class="cov8" title="1"> {
                         buf.Write(t.Get(content))
                 }</span>
         }
-        <span class="cov0" title="0">buf.WriteString(`"""`)</span>
+        <span class="cov8" title="1">buf.WriteString(`"""`)</span>
 }
 </pre>
 		
