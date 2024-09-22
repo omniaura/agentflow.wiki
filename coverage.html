@@ -79,7 +79,7 @@
 				
 				<option value="file11">github.com/ditto-assistant/agentflow/pkg/logger/logger.go (50.0%)</option>
 				
-				<option value="file12">github.com/ditto-assistant/agentflow/pkg/token/token.go (67.3%)</option>
+				<option value="file12">github.com/ditto-assistant/agentflow/pkg/token/token.go (64.1%)</option>
 				
 				</select>
 			</div>
@@ -680,7 +680,7 @@ func stringTemplate(buf *bytes.Buffer, toks token.Slice, content []byte) <span c
         buf.WriteString("        return `")
         for _, t := range toks </span><span class="cov8" title="1">{
                 if t.Kind == token.KindVar </span><span class="cov8" title="1">{
-                        buf.Write(t.GetWrapLL(content, leftW, '}'))
+                        buf.Write(t.GetJSFmtVar(content))
                 }</span> else<span class="cov8" title="1"> {
                         buf.Write(t.Get(content))
                 }</span>
@@ -868,6 +868,8 @@ import (
         "bytes"
         "strconv"
         "strings"
+
+        "github.com/peyton-spencer/caseconv/bytcase"
 )
 
 type Slice []T
@@ -902,11 +904,19 @@ func (t T) GetWrap(in []byte, left, right byte) []byte <span class="cov8" title=
         return out
 }</span>
 
-func (t T) GetWrapLL(in []byte, left []byte, right byte) []byte <span class="cov8" title="1">{
+func (t T) GetWrapLL(in []byte, left []byte, right byte) []byte <span class="cov0" title="0">{
         out := make([]byte, 0, len(in)+len(left)+1)
         out = append(out, left...)
         out = append(out, in[t.Start:t.End]...)
         out = append(out, right)
+        return out
+}</span>
+
+func (t T) GetJSFmtVar(in []byte) []byte <span class="cov8" title="1">{
+        out := make([]byte, 0, len(in)+3)
+        out = append(out, '$', '{')
+        out = append(out, bytcase.ToLowerCamel(in[t.Start:t.End])...)
+        out = append(out, '}')
         return out
 }</span>
 
