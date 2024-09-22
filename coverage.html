@@ -67,15 +67,19 @@
 				
 				<option value="file5">github.com/ditto-assistant/agentflow/pkg/assert/require/require.go (8.8%)</option>
 				
-				<option value="file6">github.com/ditto-assistant/agentflow/pkg/ast/ast.go (45.2%)</option>
+				<option value="file6">github.com/ditto-assistant/agentflow/pkg/ast/ast.go (47.7%)</option>
 				
-				<option value="file7">github.com/ditto-assistant/agentflow/pkg/gen/py/pygen.go (90.6%)</option>
+				<option value="file7">github.com/ditto-assistant/agentflow/pkg/errs/errors.go (6.7%)</option>
 				
-				<option value="file8">github.com/ditto-assistant/agentflow/pkg/gen/ts/tsgen.go (0.0%)</option>
+				<option value="file8">github.com/ditto-assistant/agentflow/pkg/gen/js/jsgen.go (93.9%)</option>
 				
-				<option value="file9">github.com/ditto-assistant/agentflow/pkg/logger/logger.go (50.0%)</option>
+				<option value="file9">github.com/ditto-assistant/agentflow/pkg/gen/py/pygen.go (90.6%)</option>
 				
-				<option value="file10">github.com/ditto-assistant/agentflow/pkg/token/token.go (65.6%)</option>
+				<option value="file10">github.com/ditto-assistant/agentflow/pkg/gen/ts/tsgen.go (0.0%)</option>
+				
+				<option value="file11">github.com/ditto-assistant/agentflow/pkg/logger/logger.go (50.0%)</option>
+				
+				<option value="file12">github.com/ditto-assistant/agentflow/pkg/token/token.go (67.3%)</option>
 				
 				</select>
 			</div>
@@ -162,6 +166,7 @@ import (
 
         "github.com/ditto-assistant/agentflow/pkg/assert"
         "github.com/ditto-assistant/agentflow/pkg/ast"
+        "github.com/ditto-assistant/agentflow/pkg/gen/js"
         "github.com/ditto-assistant/agentflow/pkg/gen/py"
         "github.com/spf13/cobra"
 )
@@ -220,6 +225,16 @@ The generated prompts will be written to the output directory.`,
                                                 defer outFile.Close()
 
                                                 err = py.GenFile(outFile, ff)
+                                                assert.NoError(err)
+                                                slog.Info("Generated", "file", outFilePath)</span>
+                                        case "js":<span class="cov0" title="0">
+                                                outFileName := fmt.Sprintf("%s.js", ff.Name)
+                                                outFilePath := filepath.Join(DirOutput, outFileName)
+                                                outFile, err := os.OpenFile(outFilePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
+                                                assert.NoError(err)
+                                                defer outFile.Close()
+
+                                                err = js.GenFile(outFile, ff)
                                                 assert.NoError(err)
                                                 slog.Info("Generated", "file", outFilePath)</span>
                                         }
@@ -389,6 +404,8 @@ import (
         "strings"
 
         "github.com/ditto-assistant/agentflow/pkg/token"
+        "github.com/peyton-spencer/caseconv"
+        "github.com/peyton-spencer/caseconv/bytcase"
 )
 
 type File struct {
@@ -453,15 +470,21 @@ func (p Prompt) Stringify(content []byte) string <span class="cov0" title="0">{
         return buf.String()</span>
 }
 
-func (p Prompt) Vars(content []byte) [][]byte <span class="cov8" title="1">{
+func (p Prompt) Vars(content []byte, c caseconv.Case) [][]byte <span class="cov8" title="1">{
         var vars [][]byte
         for _, node := range p.Nodes </span><span class="cov8" title="1">{
                 if node.Kind == token.KindVar </span><span class="cov8" title="1">{
-                        varname := node.Get(content)
-                        if slices.ContainsFunc(vars, func(b []byte) bool </span><span class="cov0" title="0">{ return bytes.Equal(b, varname) }</span>) <span class="cov0" title="0">{
+                        name := node.Get(content)
+                        if slices.ContainsFunc(vars, func(b []byte) bool </span><span class="cov0" title="0">{ return bytes.Equal(b, name) }</span>) <span class="cov0" title="0">{
                                 continue</span>
                         }
-                        <span class="cov8" title="1">vars = append(vars, varname)</span>
+                        <span class="cov8" title="1">switch c </span>{
+                        case caseconv.CaseCamel:<span class="cov8" title="1">
+                                name = bytcase.ToLowerCamel(name)</span>
+                        case caseconv.CaseSnake:<span class="cov8" title="1">
+                                name = bytcase.ToSnake(name)</span>
+                        }
+                        <span class="cov8" title="1">vars = append(vars, name)</span>
                 }
         }
         <span class="cov8" title="1">return vars</span>
@@ -507,27 +530,188 @@ func newPrompts(tokens token.Slice) (prompts []Prompt, err error) <span class="c
 }
 </pre>
 		
-		<pre class="file" id="file7" style="display: none">package py
+		<pre class="file" id="file7" style="display: none">package errs
+
+import (
+        "unique"
+)
+
+// TODO INTEGRATE WITH SLOG.ATTR
+
+func New[M ~string](msg M) Error <span class="cov8" title="1">{
+        return Error{
+                msg: unique.Make(message(msg)),
+        }
+}</span>
+
+// TODO USE ERROR STACK
+func (e Error) Error() string <span class="cov0" title="0">{
+        return e.Msg().Error()
+}</span>
+
+type Error struct {
+        msg   unique.Handle[message]
+        stack []fmtErr
+}
+
+func (e Error) Msg() message <span class="cov0" title="0">{
+        return e.msg.Value()
+}</span>
+
+type message string
+
+func (m message) String() string <span class="cov0" title="0">{
+        return string(m)
+}</span>
+func (m message) Error() string <span class="cov0" title="0">{
+        return string(m)
+}</span>
+
+type fmtErr struct {
+        err  error
+        msg  string
+        args []any
+}
+
+// TODO CAPTURE RUNTIME.CALLER FOR ALL BELOW
+
+func (e Error) S(msg string) Error <span class="cov0" title="0">{
+        e.stack = append(e.stack, fmtErr{msg: msg})
+        return e
+}</span>
+
+func (e Error) F(msg string, args ...any) Error <span class="cov0" title="0">{
+        e.stack = append(e.stack, fmtErr{msg: msg, args: args})
+        return e
+}</span>
+
+func (e Error) E(err error) Error <span class="cov0" title="0">{
+        e.stack = append(e.stack, fmtErr{err: err})
+        return e
+}</span>
+
+func (e Error) ES(err error, msg string) Error <span class="cov0" title="0">{
+        e.stack = append(e.stack, fmtErr{err: err, msg: msg})
+        return e
+}</span>
+
+func (e Error) EF(err error, fmt string, args ...any) Error <span class="cov0" title="0">{
+        e.stack = append(e.stack, fmtErr{err: err, msg: fmt, args: args})
+        return e
+}</span>
+</pre>
+		
+		<pre class="file" id="file8" style="display: none">package js
 
 import (
         "bytes"
-        "errors"
-        "fmt"
         "io"
 
         "github.com/ditto-assistant/agentflow/pkg/ast"
+        "github.com/ditto-assistant/agentflow/pkg/gen"
         "github.com/ditto-assistant/agentflow/pkg/token"
+        "github.com/peyton-spencer/caseconv"
         "github.com/peyton-spencer/caseconv/bytcase"
 )
 
 func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
         var buf bytes.Buffer
         if len(f.Prompts) == 0 </span><span class="cov0" title="0">{
-                return errors.New("file has 0 prompts")
+                return gen.ErrNoPrompts
         }</span>
         <span class="cov8" title="1">if len(f.Prompts) == 1 </span><span class="cov8" title="1">{
                 p := f.Prompts[0]
-                vars := p.Vars(f.Content)
+                vars := p.Vars(f.Content, caseconv.CaseCamel)
+                var title []byte
+                if p.Title.Kind == token.KindTitle </span><span class="cov8" title="1">{
+                        title = bytcase.ToLowerCamel(p.Title.Get(f.Content))
+                }</span> else<span class="cov8" title="1"> {
+                        title = bytcase.ToLowerCamel([]byte(f.Name))
+                }</span>
+                <span class="cov8" title="1">jsDoc(&amp;buf, vars)
+                functionHeader(&amp;buf, title, vars)
+                stringTemplate(&amp;buf, p.Nodes, f.Content)
+                _, err := buf.WriteTo(w)
+                return err</span>
+        }
+        <span class="cov8" title="1">for i, p := range f.Prompts </span><span class="cov8" title="1">{
+                if p.Title.Kind == token.KindUnset </span><span class="cov0" title="0">{
+                        return gen.ErrMissingTitle.F("index: %d", i)
+                }</span>
+                <span class="cov8" title="1">vars := p.Vars(f.Content, caseconv.CaseCamel)
+                title := p.Title.Get(f.Content)
+                title = bytcase.ToLowerCamel(title)
+                jsDoc(&amp;buf, vars)
+                functionHeader(&amp;buf, title, vars)
+                stringTemplate(&amp;buf, p.Nodes, f.Content)
+                if i &lt; len(f.Prompts)-1 </span><span class="cov8" title="1">{
+                        buf.WriteRune('\n')
+                }</span>
+        }
+        <span class="cov8" title="1">_, err := buf.WriteTo(w)
+        return err</span>
+}
+
+func jsDoc(buf *bytes.Buffer, stringVars [][]byte) <span class="cov8" title="1">{
+        buf.WriteString("/**\n")
+        for _, varName := range stringVars </span><span class="cov8" title="1">{
+                buf.WriteString(" * @param {string} ")
+                buf.Write(varName)
+                buf.WriteRune('\n')
+        }</span>
+        <span class="cov8" title="1">buf.WriteString(" * @returns {string}\n")
+        buf.WriteString(" */\n")</span>
+}
+
+func functionHeader(buf *bytes.Buffer, title []byte, stringVars [][]byte) <span class="cov8" title="1">{
+        buf.WriteString("export function ")
+        buf.Write(title)
+        buf.WriteString("(")
+        for i := range stringVars </span><span class="cov8" title="1">{
+                buf.Write(stringVars[i])
+                if i &lt; len(stringVars)-1 </span><span class="cov0" title="0">{
+                        buf.WriteString(", ")
+                }</span>
+        }
+        <span class="cov8" title="1">buf.WriteString(") {\n")</span>
+}
+
+func stringTemplate(buf *bytes.Buffer, toks token.Slice, content []byte) <span class="cov8" title="1">{
+        buf.WriteString("        return `")
+        for _, t := range toks </span><span class="cov8" title="1">{
+                if t.Kind == token.KindVar </span><span class="cov8" title="1">{
+                        buf.Write(t.GetWrapLL(content, leftW, '}'))
+                }</span> else<span class="cov8" title="1"> {
+                        buf.Write(t.Get(content))
+                }</span>
+        }
+        <span class="cov8" title="1">buf.WriteString("`;\n}\n")</span>
+}
+
+var leftW = []byte("${")
+</pre>
+		
+		<pre class="file" id="file9" style="display: none">package py
+
+import (
+        "bytes"
+        "io"
+
+        "github.com/ditto-assistant/agentflow/pkg/ast"
+        "github.com/ditto-assistant/agentflow/pkg/gen"
+        "github.com/ditto-assistant/agentflow/pkg/token"
+        "github.com/peyton-spencer/caseconv"
+        "github.com/peyton-spencer/caseconv/bytcase"
+)
+
+func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
+        var buf bytes.Buffer
+        if len(f.Prompts) == 0 </span><span class="cov0" title="0">{
+                return gen.ErrNoPrompts
+        }</span>
+        <span class="cov8" title="1">if len(f.Prompts) == 1 </span><span class="cov8" title="1">{
+                p := f.Prompts[0]
+                vars := p.Vars(f.Content, caseconv.CaseSnake)
                 var title []byte
                 if p.Title.Kind == token.KindTitle </span><span class="cov8" title="1">{
                         title = bytcase.ToSnake(p.Title.Get(f.Content))
@@ -546,9 +730,9 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
         }
         <span class="cov8" title="1">for i, p := range f.Prompts </span><span class="cov8" title="1">{
                 if p.Title.Kind == token.KindUnset </span><span class="cov0" title="0">{
-                        return fmt.Errorf("missing title for prompt #%d", i)
+                        return gen.ErrMissingTitle.F("index: %d", i)
                 }</span>
-                <span class="cov8" title="1">vars := p.Vars(f.Content)
+                <span class="cov8" title="1">vars := p.Vars(f.Content, caseconv.CaseSnake)
                 title := p.Title.Get(f.Content)
                 functionHeader(&amp;buf, title, vars)
                 if len(vars) == 0 </span><span class="cov0" title="0">{
@@ -606,7 +790,7 @@ func stringLiteral(buf *bytes.Buffer, toks token.Slice, content []byte) <span cl
 }
 </pre>
 		
-		<pre class="file" id="file8" style="display: none">package ts
+		<pre class="file" id="file10" style="display: none">package ts
 
 import (
         "fmt"
@@ -661,7 +845,7 @@ func IndexFile(categories []string) error <span class="cov0" title="0">{
 }
 </pre>
 		
-		<pre class="file" id="file9" style="display: none">package logger
+		<pre class="file" id="file11" style="display: none">package logger
 
 import (
         "log/slog"
@@ -678,7 +862,7 @@ func SetupLevel(lvl slog.Level) <span class="cov8" title="1">{
 }</span>
 </pre>
 		
-		<pre class="file" id="file10" style="display: none">package token
+		<pre class="file" id="file12" style="display: none">package token
 
 import (
         "bytes"
@@ -718,12 +902,51 @@ func (t T) GetWrap(in []byte, left, right byte) []byte <span class="cov8" title=
         return out
 }</span>
 
+func (t T) GetWrapLL(in []byte, left []byte, right byte) []byte <span class="cov8" title="1">{
+        out := make([]byte, 0, len(in)+len(left)+1)
+        out = append(out, left...)
+        out = append(out, in[t.Start:t.End]...)
+        out = append(out, right)
+        return out
+}</span>
+
 type Kind int
+
+// TODO: add KindDoc, KindVarDoc
+// TODO: add .var var predeclare optional; sets the types
+// example:
+//
+// .title say hello to your new friends
+// .var names string list join="\n"
+// Please say hello to:
+// &lt;!names&gt;
+//
+// INPUT:
+// Joe,Mary,Jane
+//
+// OUTPUT:
+// Please say hello to:
+// Joe
+// Mary
+// Jane
 
 const (
         KindUnset = iota
         KindTitle
         KindText
+        // TODO: add var parameters
+        // such as:
+        // &lt;!name string&gt;
+        // &lt;!age int&gt;
+        // &lt;!is_admin bool&gt;
+        // &lt;!created_at datetime&gt;
+        // &lt;!meeting_time time&gt;
+        // &lt;!meeting_date date&gt;
+        // &lt;!any_data any&gt;
+        // &lt;!todos string list join="\n"&gt;
+        // &lt;!weights float32 list join=","&gt;
+        // &lt;!flags bool list join="," start="[" end="]"&gt;
+        // &lt;!names join="\n"&gt;
         KindVar
         KindRawBlock
 )
