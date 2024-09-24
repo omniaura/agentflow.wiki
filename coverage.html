@@ -67,7 +67,7 @@
 				
 				<option value="file5">github.com/omniaura/agentflow/pkg/assert/require/require.go (8.8%)</option>
 				
-				<option value="file6">github.com/omniaura/agentflow/pkg/ast/ast.go (47.7%)</option>
+				<option value="file6">github.com/omniaura/agentflow/pkg/ast/ast.go (48.5%)</option>
 				
 				<option value="file7">github.com/omniaura/agentflow/pkg/errs/errors.go (6.7%)</option>
 				
@@ -306,7 +306,7 @@ import (
 )
 
 var Root = &amp;cobra.Command{
-        Version:          "0.1.10", // This line will be updated by the sync-version script
+        Version:          "0.1.11", // This line will be updated by the sync-version script
         Use:              "af",
         Short:            "AgentFlow CLI",
         Long:             "AgentFlow is a CLI for bootstrapping AI agents.",
@@ -547,20 +547,22 @@ func (p Prompt) Stringify(content []byte) string <span class="cov0" title="0">{
 }
 
 func (p Prompt) Vars(content []byte, c caseconv.Case) [][]byte <span class="cov8" title="1">{
-        var vars [][]byte
+        vars := make([][]byte, 0, len(p.Nodes))
         for _, node := range p.Nodes </span><span class="cov8" title="1">{
                 if node.Kind == token.KindVar </span><span class="cov8" title="1">{
                         name := node.Get(content)
                         if slices.ContainsFunc(vars, func(b []byte) bool </span><span class="cov0" title="0">{ return bytes.Equal(b, name) }</span>) <span class="cov0" title="0">{
                                 continue</span>
                         }
-                        <span class="cov8" title="1">switch c </span>{
-                        case caseconv.CaseCamel:<span class="cov8" title="1">
-                                name = bytcase.ToLowerCamel(name)</span>
-                        case caseconv.CaseSnake:<span class="cov8" title="1">
-                                name = bytcase.ToSnake(name)</span>
-                        }
                         <span class="cov8" title="1">vars = append(vars, name)</span>
+                }
+        }
+        <span class="cov8" title="1">for i := range vars </span><span class="cov8" title="1">{
+                switch c </span>{
+                case caseconv.CaseCamel:<span class="cov8" title="1">
+                        vars[i] = bytcase.ToLowerCamel(vars[i])</span>
+                case caseconv.CaseSnake:<span class="cov8" title="1">
+                        vars[i] = bytcase.ToSnake(vars[i])</span>
                 }
         }
         <span class="cov8" title="1">return vars</span>
