@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/omniaura/agentflow/cfg/cfg.go (0.0%)</option>
+				<option value="file0">github.com/omniaura/agentflow/cfg/cfg.go (50.0%)</option>
 				
 				<option value="file1">github.com/omniaura/agentflow/cmd/af/gen/gen.go (0.0%)</option>
 				
@@ -67,17 +67,17 @@
 				
 				<option value="file5">github.com/omniaura/agentflow/pkg/assert/require/require.go (8.8%)</option>
 				
-				<option value="file6">github.com/omniaura/agentflow/pkg/ast/ast.go (48.5%)</option>
+				<option value="file6">github.com/omniaura/agentflow/pkg/ast/ast.go (49.3%)</option>
 				
 				<option value="file7">github.com/omniaura/agentflow/pkg/errs/errors.go (6.7%)</option>
 				
-				<option value="file8">github.com/omniaura/agentflow/pkg/gen/js/jsgen.go (93.9%)</option>
+				<option value="file8">github.com/omniaura/agentflow/pkg/gen/js/jsgen.go (83.9%)</option>
 				
-				<option value="file9">github.com/omniaura/agentflow/pkg/gen/py/pygen.go (90.9%)</option>
+				<option value="file9">github.com/omniaura/agentflow/pkg/gen/py/pygen.go (82.3%)</option>
 				
-				<option value="file10">github.com/omniaura/agentflow/pkg/gen/ts/tsgen.go (92.7%)</option>
+				<option value="file10">github.com/omniaura/agentflow/pkg/gen/ts/tsgen.go (81.2%)</option>
 				
-				<option value="file11">github.com/omniaura/agentflow/pkg/logger/logger.go (50.0%)</option>
+				<option value="file11">github.com/omniaura/agentflow/pkg/logger/logger.go (100.0%)</option>
 				
 				<option value="file12">github.com/omniaura/agentflow/pkg/token/token.go (78.1%)</option>
 				
@@ -102,11 +102,14 @@ import (
 
 var (
         FlagLogLevel string
+        // MaxLineLen is the maximum line length for code generation.
+        // Prompt bodies are not wrapped.
+        MaxLineLen int
 )
 
-func LogLevel() slog.Level <span class="cov0" title="0">{
+func LogLevel() slog.Level <span class="cov8" title="1">{
         switch strings.ToUpper(FlagLogLevel) </span>{
-        case "DEBUG":<span class="cov0" title="0">
+        case "DEBUG":<span class="cov8" title="1">
                 return slog.LevelDebug</span>
         case "INFO":<span class="cov0" title="0">
                 return slog.LevelInfo</span>
@@ -118,6 +121,11 @@ func LogLevel() slog.Level <span class="cov0" title="0">{
                 return slog.LevelInfo</span>
         }
 }
+
+func TestMode() <span class="cov8" title="1">{
+        MaxLineLen = 80
+        FlagLogLevel = "DEBUG"
+}</span>
 </pre>
 		
 		<pre class="file" id="file1" style="display: none">/*
@@ -138,6 +146,7 @@ limitations under the License.
 package gen
 
 import (
+        "github.com/omniaura/agentflow/cfg"
         "github.com/omniaura/agentflow/cmd/af/gen/prompts"
         "github.com/spf13/cobra"
 )
@@ -147,6 +156,7 @@ func CMD() *cobra.Command <span class="cov0" title="0">{
                 Use:   "gen",
                 Short: "Generate code from .af files",
         }
+        cmd.PersistentFlags().IntVar(&amp;cfg.MaxLineLen, "max-line-len", 80, "Maximum line length")
         cmd.AddCommand(prompts.CMD())
         return cmd
 }</span>
@@ -306,7 +316,7 @@ import (
 )
 
 var Root = &amp;cobra.Command{
-        Version:          "0.1.11", // This line will be updated by the sync-version script
+        Version:          "0.1.12", // This line will be updated by the sync-version script
         Use:              "af",
         Short:            "AgentFlow CLI",
         Long:             "AgentFlow is a CLI for bootstrapping AI agents.",
@@ -546,8 +556,8 @@ func (p Prompt) Stringify(content []byte) string <span class="cov0" title="0">{
         return buf.String()</span>
 }
 
-func (p Prompt) Vars(content []byte, c caseconv.Case) [][]byte <span class="cov8" title="1">{
-        vars := make([][]byte, 0, len(p.Nodes))
+func (p Prompt) Vars(content []byte, c caseconv.Case) (vars [][]byte, length int) <span class="cov8" title="1">{
+        vars = make([][]byte, 0, len(p.Nodes))
         for _, node := range p.Nodes </span><span class="cov8" title="1">{
                 if node.Kind == token.KindVar </span><span class="cov8" title="1">{
                         name := node.Get(content)
@@ -564,8 +574,9 @@ func (p Prompt) Vars(content []byte, c caseconv.Case) [][]byte <span class="cov8
                 case caseconv.CaseSnake:<span class="cov8" title="1">
                         vars[i] = bytcase.ToSnake(vars[i])</span>
                 }
+                <span class="cov8" title="1">length += len(vars[i])</span>
         }
-        <span class="cov8" title="1">return vars</span>
+        <span class="cov8" title="1">return</span>
 }
 
 func (p1 Prompt) Equal(p2 Prompt) bool <span class="cov8" title="1">{
@@ -715,6 +726,7 @@ import (
         "bytes"
         "io"
 
+        "github.com/omniaura/agentflow/cfg"
         "github.com/omniaura/agentflow/pkg/ast"
         "github.com/omniaura/agentflow/pkg/gen"
         "github.com/omniaura/agentflow/pkg/token"
@@ -729,7 +741,7 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
         }</span>
         <span class="cov8" title="1">if len(f.Prompts) == 1 </span><span class="cov8" title="1">{
                 p := f.Prompts[0]
-                vars := p.Vars(f.Content, caseconv.CaseCamel)
+                vars, length := p.Vars(f.Content, caseconv.CaseCamel)
                 var title []byte
                 if p.Title.Kind == token.KindTitle </span><span class="cov8" title="1">{
                         title = bytcase.ToLowerCamel(p.Title.Get(f.Content))
@@ -737,7 +749,7 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
                         title = bytcase.ToLowerCamel([]byte(f.Name))
                 }</span>
                 <span class="cov8" title="1">jsDoc(&amp;buf, vars)
-                functionHeader(&amp;buf, title, vars)
+                functionHeader(&amp;buf, title, vars, length)
                 stringTemplate(&amp;buf, p.Nodes, f.Content)
                 _, err := buf.WriteTo(w)
                 return err</span>
@@ -746,11 +758,11 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
                 if p.Title.Kind == token.KindUnset </span><span class="cov0" title="0">{
                         return gen.ErrMissingTitle.F("index: %d", i)
                 }</span>
-                <span class="cov8" title="1">vars := p.Vars(f.Content, caseconv.CaseCamel)
+                <span class="cov8" title="1">vars, length := p.Vars(f.Content, caseconv.CaseCamel)
                 title := p.Title.Get(f.Content)
                 title = bytcase.ToLowerCamel(title)
                 jsDoc(&amp;buf, vars)
-                functionHeader(&amp;buf, title, vars)
+                functionHeader(&amp;buf, title, vars, length)
                 stringTemplate(&amp;buf, p.Nodes, f.Content)
                 if i &lt; len(f.Prompts)-1 </span><span class="cov8" title="1">{
                         buf.WriteRune('\n')
@@ -771,15 +783,26 @@ func jsDoc(buf *bytes.Buffer, stringVars [][]byte) <span class="cov8" title="1">
         buf.WriteString(" */\n")</span>
 }
 
-func functionHeader(buf *bytes.Buffer, title []byte, stringVars [][]byte) <span class="cov8" title="1">{
+func functionHeader(buf *bytes.Buffer, title []byte, stringVars [][]byte, length int) <span class="cov8" title="1">{
         buf.WriteString("export function ")
         buf.Write(title)
-        buf.WriteString("(")
-        for i := range stringVars </span><span class="cov8" title="1">{
-                buf.Write(stringVars[i])
-                if i &lt; len(stringVars)-1 </span><span class="cov0" title="0">{
-                        buf.WriteString(", ")
-                }</span>
+        buf.WriteRune('(')
+        if len(title)+length+19 &gt; cfg.MaxLineLen </span><span class="cov0" title="0">{
+                for i := range stringVars </span><span class="cov0" title="0">{
+                        if i == 0 </span><span class="cov0" title="0">{
+                                buf.WriteRune('\n')
+                        }</span>
+                        <span class="cov0" title="0">buf.WriteRune('\t')
+                        buf.Write(stringVars[i])
+                        buf.WriteString(",\n")</span>
+                }
+        } else<span class="cov8" title="1"> {
+                for i := range stringVars </span><span class="cov8" title="1">{
+                        buf.Write(stringVars[i])
+                        if i &lt; len(stringVars)-1 </span><span class="cov0" title="0">{
+                                buf.WriteString(", ")
+                        }</span>
+                }
         }
         <span class="cov8" title="1">buf.WriteString(") {\n")</span>
 }
@@ -818,6 +841,7 @@ import (
         "bytes"
         "io"
 
+        "github.com/omniaura/agentflow/cfg"
         "github.com/omniaura/agentflow/pkg/ast"
         "github.com/omniaura/agentflow/pkg/gen"
         "github.com/omniaura/agentflow/pkg/token"
@@ -832,14 +856,14 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
         }</span>
         <span class="cov8" title="1">if len(f.Prompts) == 1 </span><span class="cov8" title="1">{
                 p := f.Prompts[0]
-                vars := p.Vars(f.Content, caseconv.CaseSnake)
+                vars, length := p.Vars(f.Content, caseconv.CaseSnake)
                 var title []byte
                 if p.Title.Kind == token.KindTitle </span><span class="cov8" title="1">{
                         title = bytcase.ToSnake(p.Title.Get(f.Content))
                 }</span> else<span class="cov8" title="1"> {
                         title = bytcase.ToSnake([]byte(f.Name))
                 }</span>
-                <span class="cov8" title="1">functionHeader(&amp;buf, title, vars)
+                <span class="cov8" title="1">functionHeader(&amp;buf, title, vars, length)
                 if len(vars) == 0 </span><span class="cov8" title="1">{
                         stringLiteral(&amp;buf, p.Nodes, f.Content)
                 }</span> else<span class="cov8" title="1"> {
@@ -853,9 +877,9 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
                 if p.Title.Kind == token.KindUnset </span><span class="cov0" title="0">{
                         return gen.ErrMissingTitle.F("index: %d", i)
                 }</span>
-                <span class="cov8" title="1">vars := p.Vars(f.Content, caseconv.CaseSnake)
+                <span class="cov8" title="1">vars, length := p.Vars(f.Content, caseconv.CaseSnake)
                 title := p.Title.Get(f.Content)
-                functionHeader(&amp;buf, title, vars)
+                functionHeader(&amp;buf, title, vars, length)
                 if len(vars) == 0 </span><span class="cov0" title="0">{
                         stringLiteral(&amp;buf, p.Nodes, f.Content)
                 }</span> else<span class="cov8" title="1"> {
@@ -869,17 +893,28 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
         return err</span>
 }
 
-func functionHeader(buf *bytes.Buffer, title []byte, stringVars [][]byte) <span class="cov8" title="1">{
+func functionHeader(buf *bytes.Buffer, title []byte, stringVars [][]byte, length int) <span class="cov8" title="1">{
         title = bytcase.ToSnake(title)
         buf.WriteString("def ")
         buf.Write(title)
-        buf.WriteString("(")
-        for i := range stringVars </span><span class="cov8" title="1">{
-                buf.Write(stringVars[i])
-                buf.WriteString(": str")
-                if i &lt; len(stringVars)-1 </span><span class="cov0" title="0">{
-                        buf.WriteString(", ")
-                }</span>
+        buf.WriteRune('(')
+        if len(title)+length+10 &gt; cfg.MaxLineLen </span><span class="cov0" title="0">{
+                for i := range stringVars </span><span class="cov0" title="0">{
+                        if i == 0 </span><span class="cov0" title="0">{
+                                buf.WriteRune('\n')
+                        }</span>
+                        <span class="cov0" title="0">buf.WriteRune('\t')
+                        buf.Write(stringVars[i])
+                        buf.WriteString(": str,\n")</span>
+                }
+        } else<span class="cov8" title="1"> {
+                for i := range stringVars </span><span class="cov8" title="1">{
+                        buf.Write(stringVars[i])
+                        buf.WriteString(": str")
+                        if i &lt; len(stringVars)-1 </span><span class="cov0" title="0">{
+                                buf.WriteString(", ")
+                        }</span>
+                }
         }
         <span class="cov8" title="1">buf.WriteString(") -&gt; str:")</span>
 }
@@ -934,6 +969,7 @@ import (
         "bytes"
         "io"
 
+        "github.com/omniaura/agentflow/cfg"
         "github.com/omniaura/agentflow/pkg/ast"
         "github.com/omniaura/agentflow/pkg/gen"
         "github.com/omniaura/agentflow/pkg/token"
@@ -948,14 +984,14 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
         }</span>
         <span class="cov8" title="1">if len(f.Prompts) == 1 </span><span class="cov8" title="1">{
                 p := f.Prompts[0]
-                vars := p.Vars(f.Content, caseconv.CaseCamel)
+                vars, length := p.Vars(f.Content, caseconv.CaseCamel)
                 var title []byte
                 if p.Title.Kind == token.KindTitle </span><span class="cov8" title="1">{
                         title = bytcase.ToLowerCamel(p.Title.Get(f.Content))
                 }</span> else<span class="cov8" title="1"> {
                         title = bytcase.ToLowerCamel([]byte(f.Name))
                 }</span>
-                <span class="cov8" title="1">functionHeader(&amp;buf, title, vars)
+                <span class="cov8" title="1">functionHeader(&amp;buf, title, vars, length)
                 stringTemplate(&amp;buf, p.Nodes, f.Content)
                 _, err := buf.WriteTo(w)
                 return err</span>
@@ -964,10 +1000,10 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
                 if p.Title.Kind == token.KindUnset </span><span class="cov0" title="0">{
                         return gen.ErrMissingTitle.F("index: %d", i)
                 }</span>
-                <span class="cov8" title="1">vars := p.Vars(f.Content, caseconv.CaseCamel)
+                <span class="cov8" title="1">vars, length := p.Vars(f.Content, caseconv.CaseCamel)
                 title := p.Title.Get(f.Content)
                 title = bytcase.ToLowerCamel(title)
-                functionHeader(&amp;buf, title, vars)
+                functionHeader(&amp;buf, title, vars, length)
                 stringTemplate(&amp;buf, p.Nodes, f.Content)
                 if i &lt; len(f.Prompts)-1 </span><span class="cov8" title="1">{
                         buf.WriteRune('\n')
@@ -977,16 +1013,27 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
         return err</span>
 }
 
-func functionHeader(buf *bytes.Buffer, title []byte, stringVars [][]byte) <span class="cov8" title="1">{
+func functionHeader(buf *bytes.Buffer, title []byte, stringVars [][]byte, length int) <span class="cov8" title="1">{
         buf.WriteString("export function ")
         buf.Write(title)
         buf.WriteString("(")
-        for i, v := range stringVars </span><span class="cov8" title="1">{
-                buf.Write(v)
-                buf.WriteString(": string")
-                if i &lt; len(stringVars)-1 </span><span class="cov0" title="0">{
-                        buf.WriteString(", ")
-                }</span>
+        if len(title)+length+27 &gt; cfg.MaxLineLen </span><span class="cov0" title="0">{
+                for i := range stringVars </span><span class="cov0" title="0">{
+                        if i == 0 </span><span class="cov0" title="0">{
+                                buf.WriteRune('\n')
+                        }</span>
+                        <span class="cov0" title="0">buf.WriteRune('\t')
+                        buf.Write(stringVars[i])
+                        buf.WriteString(": string,\n")</span>
+                }
+        } else<span class="cov8" title="1"> {
+                for i, v := range stringVars </span><span class="cov8" title="1">{
+                        buf.Write(v)
+                        buf.WriteString(": string")
+                        if i &lt; len(stringVars)-1 </span><span class="cov0" title="0">{
+                                buf.WriteString(", ")
+                        }</span>
+                }
         }
         <span class="cov8" title="1">buf.WriteString("): string {\n")</span>
 }
@@ -1027,7 +1074,7 @@ import (
         "github.com/omniaura/agentflow/cfg"
 )
 
-func Setup() <span class="cov0" title="0">{
+func Setup() <span class="cov8" title="1">{
         SetupLevel(cfg.LogLevel())
 }</span>
 
