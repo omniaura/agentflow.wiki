@@ -172,6 +172,7 @@ package prompts
 import (
         "fmt"
         "io"
+        "io/fs"
         "log/slog"
         "os"
         "path/filepath"
@@ -203,11 +204,22 @@ func CMD() *cobra.Command <span class="cov0" title="0">{
                 Use:   "prompts",
                 Short: "Generate prompts for specified languages",
                 Long: `Generate prompts for specified languages from .af files in the input directory.
-The generated prompts will be written to the output directory.`,
+The generated prompts will be written next to their corresponding .af files.`,
                 Run: func(cmd *cobra.Command, args []string) </span><span class="cov0" title="0">{
                         ctx := cmd.Context()
-                        files, err := filepath.Glob(filepath.Join(Dir, "*.af"))
-                        assert.NoError(err)
+                        // Use filepath.Walk to recursively find all .af files
+                        var files []string
+                        err := filepath.WalkDir(Dir, func(path string, d fs.DirEntry, err error) error </span><span class="cov0" title="0">{
+                                if err != nil </span><span class="cov0" title="0">{
+                                        return err
+                                }</span>
+                                <span class="cov0" title="0">if !d.IsDir() &amp;&amp; filepath.Ext(path) == ".af" </span><span class="cov0" title="0">{
+                                        files = append(files, path)
+                                }</span>
+                                <span class="cov0" title="0">return nil</span>
+                        })
+                        <span class="cov0" title="0">assert.NoError(err)
+
                         group, _ := errgroup.WithContext(ctx)
                         for _, name := range files </span><span class="cov0" title="0">{
                                 group.Go(func() error </span><span class="cov0" title="0">{
@@ -227,51 +239,32 @@ The generated prompts will be written to the output directory.`,
                                                 return err
                                         }</span>
 
-                                        <span class="cov0" title="0">switch Lang </span>{
+                                        // Generate the output file in the same directory as the input file
+                                        <span class="cov0" title="0">outFileName := fmt.Sprintf("%s.%s", ff.Name, Lang)
+                                        outFilePath := filepath.Join(filepath.Dir(name), outFileName)
+                                        outFile, err := os.OpenFile(outFilePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
+                                        if err != nil </span><span class="cov0" title="0">{
+                                                return err
+                                        }</span>
+                                        <span class="cov0" title="0">defer outFile.Close()
+
+                                        var genErr error
+                                        switch Lang </span>{
                                         case "py":<span class="cov0" title="0">
-                                                outFileName := fmt.Sprintf("%s.py", ff.Name)
-                                                outFilePath := filepath.Join(Dir, outFileName)
-                                                outFile, err := os.OpenFile(outFilePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
-                                                if err != nil </span><span class="cov0" title="0">{
-                                                        return err
-                                                }</span>
-                                                <span class="cov0" title="0">defer outFile.Close()
-
-                                                err = py.GenFile(outFile, ff)
-                                                if err != nil </span><span class="cov0" title="0">{
-                                                        return err
-                                                }</span>
-                                                <span class="cov0" title="0">slog.Info("Generated", "file", outFilePath)</span>
+                                                genErr = py.GenFile(outFile, ff)</span>
                                         case "js":<span class="cov0" title="0">
-                                                outFileName := fmt.Sprintf("%s.js", ff.Name)
-                                                outFilePath := filepath.Join(Dir, outFileName)
-                                                outFile, err := os.OpenFile(outFilePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
-                                                if err != nil </span><span class="cov0" title="0">{
-                                                        return err
-                                                }</span>
-                                                <span class="cov0" title="0">defer outFile.Close()
-
-                                                err = js.GenFile(outFile, ff)
-                                                if err != nil </span><span class="cov0" title="0">{
-                                                        return err
-                                                }</span>
-                                                <span class="cov0" title="0">slog.Info("Generated", "file", outFilePath)</span>
+                                                genErr = js.GenFile(outFile, ff)</span>
                                         case "ts":<span class="cov0" title="0">
-                                                outFileName := fmt.Sprintf("%s.ts", ff.Name)
-                                                outFilePath := filepath.Join(Dir, outFileName)
-                                                outFile, err := os.OpenFile(outFilePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
-                                                if err != nil </span><span class="cov0" title="0">{
-                                                        return err
-                                                }</span>
-                                                <span class="cov0" title="0">defer outFile.Close()
-
-                                                err = ts.GenFile(outFile, ff)
-                                                if err != nil </span><span class="cov0" title="0">{
-                                                        return err
-                                                }</span>
-                                                <span class="cov0" title="0">slog.Info("Generated", "file", outFilePath)</span>
+                                                genErr = ts.GenFile(outFile, ff)</span>
+                                        default:<span class="cov0" title="0">
+                                                return fmt.Errorf("unsupported language: %s", Lang)</span>
                                         }
-                                        <span class="cov0" title="0">return nil</span>
+
+                                        <span class="cov0" title="0">if genErr != nil </span><span class="cov0" title="0">{
+                                                return genErr
+                                        }</span>
+                                        <span class="cov0" title="0">slog.Info("Generated", "file", outFilePath)
+                                        return nil</span>
                                 })
                         }
 
@@ -881,10 +874,10 @@ func functionHeader(buf *bytes.Buffer, title []byte, stringVars [][]byte) <span 
         buf.WriteString("(")
         for i := range stringVars </span><span class="cov8" title="1">{
                 buf.Write(stringVars[i])
+                buf.WriteString(": str")
                 if i &lt; len(stringVars)-1 </span><span class="cov0" title="0">{
-                        buf.WriteString(",")
+                        buf.WriteString(", ")
                 }</span>
-                <span class="cov8" title="1">buf.WriteString(": str")</span>
         }
         <span class="cov8" title="1">buf.WriteString(") -&gt; str:")</span>
 }
