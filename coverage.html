@@ -67,29 +67,29 @@
 				
 				<option value="file5">github.com/omniaura/agentflow/examples/chat-agent/chatagent2/ChatAgent2.go (0.0%)</option>
 				
-				<option value="file6">github.com/omniaura/agentflow/examples/simple/hello-without-newlines/hello-without-newlines.go (0.0%)</option>
+				<option value="file6">github.com/omniaura/agentflow/examples/chat-agent/ditto/ditto.go (0.0%)</option>
 				
-				<option value="file7">github.com/omniaura/agentflow/examples/simple/hello/hello.go (0.0%)</option>
+				<option value="file7">github.com/omniaura/agentflow/examples/simple/hello-without-newlines/hello-without-newlines.go (0.0%)</option>
 				
-				<option value="file8">github.com/omniaura/agentflow/pkg/assert/assert.go (0.0%)</option>
+				<option value="file8">github.com/omniaura/agentflow/examples/simple/hello/hello.go (0.0%)</option>
 				
-				<option value="file9">github.com/omniaura/agentflow/pkg/assert/require/require.go (8.8%)</option>
+				<option value="file9">github.com/omniaura/agentflow/pkg/assert/assert.go (0.0%)</option>
 				
-				<option value="file10">github.com/omniaura/agentflow/pkg/ast/ast.go (49.3%)</option>
+				<option value="file10">github.com/omniaura/agentflow/pkg/assert/require/require.go (8.8%)</option>
 				
-				<option value="file11">github.com/omniaura/agentflow/pkg/errs/errors.go (6.7%)</option>
+				<option value="file11">github.com/omniaura/agentflow/pkg/ast/ast.go (70.2%)</option>
 				
-				<option value="file12">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (86.9%)</option>
+				<option value="file12">github.com/omniaura/agentflow/pkg/errs/errors.go (6.7%)</option>
 				
-				<option value="file13">github.com/omniaura/agentflow/pkg/gen/js/jsgen.go (83.9%)</option>
+				<option value="file13">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (60.0%)</option>
 				
-				<option value="file14">github.com/omniaura/agentflow/pkg/gen/py/pygen.go (82.3%)</option>
+				<option value="file14">github.com/omniaura/agentflow/pkg/logger/logger.go (100.0%)</option>
 				
-				<option value="file15">github.com/omniaura/agentflow/pkg/gen/ts/tsgen.go (81.2%)</option>
+				<option value="file15">github.com/omniaura/agentflow/pkg/token/kind/kind.go (66.7%)</option>
 				
-				<option value="file16">github.com/omniaura/agentflow/pkg/logger/logger.go (100.0%)</option>
+				<option value="file16">github.com/omniaura/agentflow/pkg/token/kind/kind_string.go (66.7%)</option>
 				
-				<option value="file17">github.com/omniaura/agentflow/pkg/token/token.go (78.1%)</option>
+				<option value="file17">github.com/omniaura/agentflow/pkg/token/token.go (71.6%)</option>
 				
 				</select>
 			</div>
@@ -200,9 +200,6 @@ import (
         "github.com/omniaura/agentflow/pkg/assert"
         "github.com/omniaura/agentflow/pkg/ast"
         "github.com/omniaura/agentflow/pkg/gen/gogen"
-        "github.com/omniaura/agentflow/pkg/gen/js"
-        "github.com/omniaura/agentflow/pkg/gen/py"
-        "github.com/omniaura/agentflow/pkg/gen/ts"
         "github.com/spf13/cobra"
         "golang.org/x/sync/errgroup"
 )
@@ -216,15 +213,15 @@ func flags(cmd *cobra.Command) *cobra.Command <span class="cov0" title="0">{
         cmd.Flags().StringVarP(&amp;Dir,
                 "dir", "d", ".", "Directory to read .af files from. Defaults to current directory.")
         cmd.Flags().StringVarP(&amp;Lang,
-                "lang", "l", "py", "Language to generate prompts for. Defaults to py.")
+                "lang", "l", "go", "Language to generate prompts for. Only 'go' is supported.")
         return cmd
 }</span>
 
 func CMD() *cobra.Command <span class="cov0" title="0">{
         cmd := &amp;cobra.Command{
                 Use:   "prompts",
-                Short: "Generate prompts for specified languages",
-                Long: `Generate prompts for specified languages from .af files in the input directory.
+                Short: "Generate prompts",
+                Long: `Generate prompts from .af files in the input directory.
 The generated prompts will be written next to their corresponding .af files.`,
                 Run: func(cmd *cobra.Command, args []string) </span><span class="cov0" title="0">{
                         ctx := cmd.Context()
@@ -277,16 +274,10 @@ The generated prompts will be written next to their corresponding .af files.`,
 
                                         var genErr error
                                         switch Lang </span>{
-                                        case "py":<span class="cov0" title="0">
-                                                genErr = py.GenFile(outFile, ff)</span>
-                                        case "js":<span class="cov0" title="0">
-                                                genErr = js.GenFile(outFile, ff)</span>
-                                        case "ts":<span class="cov0" title="0">
-                                                genErr = ts.GenFile(outFile, ff)</span>
                                         case "go":<span class="cov0" title="0">
                                                 genErr = gogen.GenFile(outFile, ff)</span>
                                         default:<span class="cov0" title="0">
-                                                return fmt.Errorf("unsupported language: %s", Lang)</span>
+                                                return fmt.Errorf("unsupported language: %s (only 'go' is supported)", Lang)</span>
                                         }
 
                                         <span class="cov0" title="0">if genErr != nil </span><span class="cov0" title="0">{
@@ -356,52 +347,72 @@ func main() <span class="cov0" title="0">{
 }</span>
 </pre>
 		
-		<pre class="file" id="file4" style="display: none">package chatagent
+		<pre class="file" id="file4" style="display: none">// Code generated by agentflow; DO NOT EDIT.
+
+package chatagent
 
 import "strings"
 
-func SystemPrompt() string <span class="cov0" title="0">{
+type SystemPrompt struct{}
+
+func (input *SystemPrompt) String() string <span class="cov0" title="0">{
         return `You are a friendly assistant named Bob who can help users with their questions.
 Do not hallucinate. Do not lie. Do not be rude. Do not be inappropriate.
 If you do not know the answer to a question, please say so.`
 }</span>
 
-func TitleChat(userName string, messages string) string <span class="cov0" title="0">{
+type TitleChat struct {
+        UserName string
+        Messages string
+}
+
+func (input *TitleChat) String() string <span class="cov0" title="0">{
         var b strings.Builder
-        b.Grow(62 + len(userName) + 2 + len(messages) + 8)
+        b.Grow(62 + len(input.UserName) + 2 + len(input.Messages) + 8)
         b.WriteString(`Create a title summarizing the contents of this exchange with `)
-        b.WriteString(userName)
+        b.WriteString(input.UserName)
         b.WriteString(`:
 `)
-        b.WriteString(messages)
+        b.WriteString(input.Messages)
         b.WriteString(`
 title: `)
         return b.String()
 }</span>
 
-func ChatWithUser(previousMessages string, aiName string) string <span class="cov0" title="0">{
+type ChatWithUser struct {
+        PreviousMessages string
+        AiName           string
+}
+
+func (input *ChatWithUser) String() string <span class="cov0" title="0">{
         var b strings.Builder
-        b.Grow(41 + len(previousMessages) + 1 + len(aiName) + 2)
+        b.Grow(41 + len(input.PreviousMessages) + 1 + len(input.AiName) + 2)
         b.WriteString(`Please respond to the chat thread below:
 `)
-        b.WriteString(previousMessages)
+        b.WriteString(input.PreviousMessages)
         b.WriteString(`
 `)
-        b.WriteString(aiName)
+        b.WriteString(input.AiName)
         b.WriteString(`: `)
         return b.String()
 }</span>
 </pre>
 		
-		<pre class="file" id="file5" style="display: none">package chatagent2
+		<pre class="file" id="file5" style="display: none">// Code generated by agentflow; DO NOT EDIT.
+
+package chatagent2
 
 import "strings"
 
-func SystemPrompt(aiName string) string <span class="cov0" title="0">{
+type SystemPrompt struct {
+        AiName string
+}
+
+func (input *SystemPrompt) String() string <span class="cov0" title="0">{
         var b strings.Builder
-        b.Grow(35 + len(aiName) + 281)
+        b.Grow(35 + len(input.AiName) + 281)
         b.WriteString(`You are a friendly assistant named `)
-        b.WriteString(aiName)
+        b.WriteString(input.AiName)
         b.WriteString(` who can help users with their questions.
 Do not hallucinate. Do not lie. Do not be rude. Do not be inappropriate.
 If you do not know the answer to a question, please say so.
@@ -411,134 +422,330 @@ This prompt uses the technique.
         return b.String()
 }</span>
 
-func CreateTitle(userName string, messageThread string) string <span class="cov0" title="0">{
+type CreateTitle struct {
+        UserName      string
+        MessageThread string
+}
+
+func (input *CreateTitle) String() string <span class="cov0" title="0">{
         var b strings.Builder
-        b.Grow(62 + len(userName) + 2 + len(messageThread) + 8)
+        b.Grow(62 + len(input.UserName) + 2 + len(input.MessageThread) + 8)
         b.WriteString(`Create a title summarizing the contents of this exchange with `)
-        b.WriteString(userName)
+        b.WriteString(input.UserName)
         b.WriteString(`:
 `)
-        b.WriteString(messageThread)
+        b.WriteString(input.MessageThread)
         b.WriteString(`
 title: `)
         return b.String()
 }</span>
 
-func ChatWithUser(aiName string, messageThread string) string <span class="cov0" title="0">{
+type ChatWithUser struct {
+        AiName        string
+        MessageThread string
+}
+
+func (input *ChatWithUser) String() string <span class="cov0" title="0">{
         var b strings.Builder
-        b.Grow(20 + len(aiName) + 43 + len(messageThread) + 1 + len(aiName) + 2)
+        b.Grow(20 + len(input.AiName) + 43 + len(input.MessageThread) + 1 + len(input.AiName) + 2)
         b.WriteString(`You are an AI named `)
-        b.WriteString(aiName)
+        b.WriteString(input.AiName)
         b.WriteString(`. Please respond to the chat thread below:
 `)
-        b.WriteString(messageThread)
+        b.WriteString(input.MessageThread)
         b.WriteString(`
 `)
-        b.WriteString(aiName)
+        b.WriteString(input.AiName)
         b.WriteString(`: `)
         return b.String()
 }</span>
 
-func ExampleWithManyVariables(
-        userName string,
-        messageThread string,
-        aiName string,
-        title string,
-        maxLineLen string,
-        moreVariables string,
-) string <span class="cov0" title="0">{
+type ExampleWithManyVariables struct {
+        UserName      string
+        MessageThread string
+        AiName        string
+        Title         string
+        MaxLineLen    string
+        MoreVariables string
+}
+
+func (input *ExampleWithManyVariables) String() string <span class="cov0" title="0">{
         var b strings.Builder
-        b.Grow(len(userName) + 1 + len(messageThread) + 1 + len(aiName) + 1 + len(title) + 32 + len(userName) + 15 + len(aiName) + 64 + len(maxLineLen) + 13 + len(moreVariables) + 151)
-        b.WriteString(userName)
+        b.Grow(len(input.UserName) + 1 + len(input.MessageThread) + 1 + len(input.AiName) + 1 + len(input.Title) + 32 + len(input.UserName) + 15 + len(input.AiName) + 64 + len(input.MaxLineLen) + 13 + len(input.MoreVariables) + 151)
+        b.WriteString(input.UserName)
         b.WriteString(`
 `)
-        b.WriteString(messageThread)
+        b.WriteString(input.MessageThread)
         b.WriteString(`
 `)
-        b.WriteString(aiName)
+        b.WriteString(input.AiName)
         b.WriteString(`
 `)
-        b.WriteString(title)
+        b.WriteString(input.Title)
         b.WriteString(`
 As the title says, the user is `)
-        b.WriteString(userName)
+        b.WriteString(input.UserName)
         b.WriteString(` and the AI is `)
-        b.WriteString(aiName)
+        b.WriteString(input.AiName)
         b.WriteString(`.
 The default max line length is 80 characters. It is currently `)
-        b.WriteString(maxLineLen)
+        b.WriteString(input.MaxLineLen)
         b.WriteString(`.
 Sometimes, `)
-        b.WriteString(moreVariables)
+        b.WriteString(input.MoreVariables)
         b.WriteString(` are needed.
 When the max line length is surpassed, AgentFlow will wrap the line.
 This only applies to function headers. Prompt bodies are not wrapped.`)
         return b.String()
 }</span>
+
+type ConditionalPrompting struct {
+        User struct {
+                Email string
+        }
+}
+
+func (input *ConditionalPrompting) String() string <span class="cov0" title="0">{
+        var b strings.Builder
+        b.Grow(95 + len(input.User.Email) + 12)
+        b.WriteString(`This prompt demonstrates conditional prompting using optionals.
+`)
+        b.WriteString(`user.email`)
+        b.WriteString(`
+The user's email is `)
+        b.WriteString(input.User.Email)
+        b.WriteString(`.
+`)
+        b.WriteString(`user.email`)
+        return b.String()
+}</span>
+
+type ConditionalWithElse struct {
+        User struct {
+                Premium      string
+                Subscription struct {
+                        Tier string
+                }
+        }
+}
+
+func (input *ConditionalWithElse) String() string <span class="cov0" title="0">{
+        var b strings.Builder
+        b.Grow(213 + len(input.User.Subscription.Tier) + 98)
+        b.WriteString(`.var user.premium bool`)
+        b.WriteString(`.var user.premium bool
+.var user.subscription.tier int
+Here's an example with else syntax:
+`)
+        b.WriteString(`user.premium`)
+        b.WriteString(`
+Welcome premium user! You have access to all features.
+Your subscription tier is level `)
+        b.WriteString(input.User.Subscription.Tier)
+        b.WriteString(`.
+`)
+        b.WriteString(`lse&gt;
+Welcome! You're using the basic version. Upgrade to premium for more features.
+`)
+        b.WriteString(`user.premium`)
+        return b.String()
+}</span>
 </pre>
 		
-		<pre class="file" id="file6" style="display: none">package hellowithoutnewlines
+		<pre class="file" id="file6" style="display: none">// Code generated by agentflow; DO NOT EDIT.
+
+package ditto
 
 import "strings"
 
-func SystemPrompt() string <span class="cov0" title="0">{
+type SystemPrompt struct{}
+
+func (input *SystemPrompt) String() string <span class="cov0" title="0">{
+        return `You are a friendly AI named Ditto here to help the user who is your best friend.`
+}</span>
+
+type MainChatTemplate struct {
+        Tools    string
+        Examples string
+        Memory   struct {
+                Long  string
+                Short string
+        }
+        Script struct {
+                Name string
+                Type string
+        }
+        User struct {
+                Name   string
+                Prompt string
+        }
+        CurrentTime string
+}
+
+func (input *MainChatTemplate) String() string <span class="cov0" title="0">{
+        var b strings.Builder
+        b.Grow(230 + len(input.Tools) + 83 + len(input.Examples) + 284 + len(input.Memory.Long) + 276 + len(input.Memory.Short) + 56 + len(input.Script.Name) + 74 + len(input.Script.Type) + 92 + len(input.Script.Type) + 168 + len(input.User.Name) + 34 + len(input.CurrentTime) + 16 + len(input.User.Prompt) + 8)
+        b.WriteString(`The following is a conversation between an AI named Ditto and a human that are best friends. Ditto is helpful and answers factual questions correctly but maintains a friendly relationship with the human.
+
+`)
+        b.WriteString(`tools`)
+        b.WriteString(`
+## Available Tools
+`)
+        b.WriteString(input.Tools)
+        b.WriteString(`
+`)
+        b.WriteString(`tools`)
+        b.WriteString(`
+
+`)
+        b.WriteString(`examples`)
+        b.WriteString(`
+## Examples of User Prompts that need tools:
+-- Begin Examples --
+`)
+        b.WriteString(input.Examples)
+        b.WriteString(`
+-- End Examples --
+`)
+        b.WriteString(`examples`)
+        b.WriteString(`
+
+## Long Term Memory
+- Relevant prompt/response pairs from the user's prompt history are indexed using cosine similarity and are shown below as Long Term Memory. 
+Long Term Memory Buffer (most relevant prompt/response pairs):
+-- Begin Long Term Memory --
+`)
+        b.WriteString(input.Memory.Long)
+        b.WriteString(`
+-- End Long Term Memory --
+
+## Short Term Memory
+- The most recent prompt/response pairs are shown below as Short Term Memory. This is usually 5-10 most recent prompt/response pairs.
+Short Term Memory Buffer (most recent prompt/response pairs):
+-- Begin Short Term Memory --
+`)
+        b.WriteString(input.Memory.Short)
+        b.WriteString(`
+-- End Short Term Memory --
+
+`)
+        b.WriteString(`script`)
+        b.WriteString(`
+## Current Script: `)
+        b.WriteString(input.Script.Name)
+        b.WriteString(`
+- If you are reading this, that means the user is currently working on a `)
+        b.WriteString(input.Script.Type)
+        b.WriteString(` script. Please send any requests from the user to the respective agent/tool for the user's `)
+        b.WriteString(input.Script.Type)
+        b.WriteString(` script.
+- Don't send a user's prompt to the tool if they are obviously asking you something off topic to the current script or chatting with you.
+`)
+        b.WriteString(`script`)
+        b.WriteString(`
+
+User's Name: `)
+        b.WriteString(input.User.Name)
+        b.WriteString(`
+Current Time in User's Timezone: `)
+        b.WriteString(input.CurrentTime)
+        b.WriteString(`
+User's Prompt: `)
+        b.WriteString(input.User.Prompt)
+        b.WriteString(`
+Ditto:
+`)
+        return b.String()
+}</span>
+</pre>
+		
+		<pre class="file" id="file7" style="display: none">// Code generated by agentflow; DO NOT EDIT.
+
+package hellowithoutnewlines
+
+import "strings"
+
+type SystemPrompt struct{}
+
+func (input *SystemPrompt) String() string <span class="cov0" title="0">{
         return `You are HelloBot, a simple assistant that loves to say hello to users.
 Your only purpose is to greet users in a friendly way and say "Hello, World!" with some variation.
 Keep your responses short, cheerful, and hello-focused.`
 }</span>
 
-func CreateTitle(messages string) string <span class="cov0" title="0">{
+type CreateTitle struct {
+        Messages string
+}
+
+func (input *CreateTitle) String() string <span class="cov0" title="0">{
         var b strings.Builder
-        b.Grow(54 + len(messages) + 8)
+        b.Grow(54 + len(input.Messages) + 8)
         b.WriteString(`Create a simple hello-themed title for this exchange:
 `)
-        b.WriteString(messages)
+        b.WriteString(input.Messages)
         b.WriteString(`
 title: `)
         return b.String()
 }</span>
 
-func ChatWithUser(previousMessages string) string <span class="cov0" title="0">{
+type ChatWithUser struct {
+        PreviousMessages string
+}
+
+func (input *ChatWithUser) String() string <span class="cov0" title="0">{
         var b strings.Builder
-        b.Grow(41 + len(previousMessages) + 11)
+        b.Grow(41 + len(input.PreviousMessages) + 11)
         b.WriteString(`Say hello to the user in a cheerful way:
 `)
-        b.WriteString(previousMessages)
+        b.WriteString(input.PreviousMessages)
         b.WriteString(`
 HelloBot: `)
         return b.String()
 }</span>
 </pre>
 		
-		<pre class="file" id="file7" style="display: none">package hello
+		<pre class="file" id="file8" style="display: none">// Code generated by agentflow; DO NOT EDIT.
+
+package hello
 
 import "strings"
 
-func SystemPrompt() string <span class="cov0" title="0">{
+type SystemPrompt struct{}
+
+func (input *SystemPrompt) String() string <span class="cov0" title="0">{
         return `You are HelloBot, a simple assistant that loves to say hello to users.
 Your only purpose is to greet users in a friendly way and say "Hello, World!" with some variation.
 Keep your responses short, cheerful, and hello-focused.
 `
 }</span>
 
-func CreateTitle(messages string) string <span class="cov0" title="0">{
+type CreateTitle struct {
+        Messages string
+}
+
+func (input *CreateTitle) String() string <span class="cov0" title="0">{
         var b strings.Builder
-        b.Grow(54 + len(messages) + 8)
+        b.Grow(54 + len(input.Messages) + 8)
         b.WriteString(`Create a simple hello-themed title for this exchange:
 `)
-        b.WriteString(messages)
+        b.WriteString(input.Messages)
         b.WriteString(`
 title:
 `)
         return b.String()
 }</span>
 
-func ChatWithUser(previousMessages string) string <span class="cov0" title="0">{
+type ChatWithUser struct {
+        PreviousMessages string
+}
+
+func (input *ChatWithUser) String() string <span class="cov0" title="0">{
         var b strings.Builder
-        b.Grow(41 + len(previousMessages) + 11)
+        b.Grow(41 + len(input.PreviousMessages) + 11)
         b.WriteString(`Say hello to the user in a cheerful way:
 `)
-        b.WriteString(previousMessages)
+        b.WriteString(input.PreviousMessages)
         b.WriteString(`
 HelloBot:
 `)
@@ -546,7 +753,7 @@ HelloBot:
 }</span>
 </pre>
 		
-		<pre class="file" id="file8" style="display: none">/*
+		<pre class="file" id="file9" style="display: none">/*
 Copyright © 2024 Omni Aura peyton@omniaura.co
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -582,7 +789,7 @@ func NoError(err error) <span class="cov0" title="0">{
 }
 </pre>
 		
-		<pre class="file" id="file9" style="display: none">/*
+		<pre class="file" id="file10" style="display: none">/*
 Copyright © 2024 Omni Aura peyton@omniaura.co
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -645,13 +852,13 @@ func WantGot(sb *strings.Builder, want, got any) <span class="cov0" title="0">{
         if s, ok := want.(fmt.Stringer); ok </span><span class="cov0" title="0">{
                 sb.WriteString(s.String())
         }</span> else<span class="cov0" title="0"> {
-                sb.WriteString(fmt.Sprintf("%+v", want))
+                fmt.Fprintf(sb, "%+v", want)
         }</span>
         <span class="cov0" title="0">sb.WriteString("\n\x1b[1mGOT:\x1b[0m\n")
         if s, ok := got.(fmt.Stringer); ok </span><span class="cov0" title="0">{
                 sb.WriteString(s.String())
         }</span> else<span class="cov0" title="0"> {
-                sb.WriteString(fmt.Sprintf("%+v", got))
+                fmt.Fprintf(sb, "%+v", got)
         }</span>
 }
 
@@ -661,7 +868,7 @@ func WantGotBoldQuotes(sb *strings.Builder, want, got any) <span class="cov0" ti
         if s, ok := want.(fmt.Stringer); ok </span><span class="cov0" title="0">{
                 sb.WriteString(s.String())
         }</span> else<span class="cov0" title="0"> {
-                sb.WriteString(fmt.Sprintf("%+v", want))
+                fmt.Fprintf(sb, "%+v", want)
         }</span>
         <span class="cov0" title="0">sb.WriteString("\x1b[1m|\x1b[0m")
         sb.WriteString("\n\x1b[1mGOT:\x1b[0m\n")
@@ -669,13 +876,13 @@ func WantGotBoldQuotes(sb *strings.Builder, want, got any) <span class="cov0" ti
         if s, ok := got.(fmt.Stringer); ok </span><span class="cov0" title="0">{
                 sb.WriteString(s.String())
         }</span> else<span class="cov0" title="0"> {
-                sb.WriteString(fmt.Sprintf("%+v", got))
+                fmt.Fprintf(sb, "%+v", got)
         }</span>
         <span class="cov0" title="0">sb.WriteString("\x1b[1m|\x1b[0m")</span>
 }
 </pre>
 		
-		<pre class="file" id="file10" style="display: none">/*
+		<pre class="file" id="file11" style="display: none">/*
 Copyright © 2024 Omni Aura peyton@omniaura.co
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -695,10 +902,12 @@ package ast
 import (
         "bytes"
         "fmt"
+        "log/slog"
         "slices"
         "strings"
 
         "github.com/omniaura/agentflow/pkg/token"
+        "github.com/omniaura/agentflow/pkg/token/kind"
         "github.com/peyton-spencer/caseconv"
         "github.com/peyton-spencer/caseconv/bytcase"
 )
@@ -768,7 +977,7 @@ func (p Prompt) Stringify(content []byte) string <span class="cov0" title="0">{
 func (p Prompt) Vars(content []byte, c caseconv.Case) (vars [][]byte, length int) <span class="cov8" title="1">{
         vars = make([][]byte, 0, len(p.Nodes))
         for _, node := range p.Nodes </span><span class="cov8" title="1">{
-                if node.Kind == token.KindVar </span><span class="cov8" title="1">{
+                if node.Kind == kind.Var </span><span class="cov8" title="1">{
                         name := node.Get(content)
                         if slices.ContainsFunc(vars, func(b []byte) bool </span><span class="cov0" title="0">{ return bytes.Equal(b, name) }</span>) <span class="cov0" title="0">{
                                 continue</span>
@@ -780,10 +989,108 @@ func (p Prompt) Vars(content []byte, c caseconv.Case) (vars [][]byte, length int
                 switch c </span>{
                 case caseconv.CaseCamel:<span class="cov8" title="1">
                         vars[i] = bytcase.ToLowerCamel(vars[i])</span>
-                case caseconv.CaseSnake:<span class="cov8" title="1">
+                case caseconv.CaseSnake:<span class="cov0" title="0">
                         vars[i] = bytcase.ToSnake(vars[i])</span>
                 }
                 <span class="cov8" title="1">length += len(vars[i])</span>
+        }
+        <span class="cov8" title="1">return</span>
+}
+
+type InputStruct struct {
+        TopLevel []InputNode
+}
+
+func (i InputStruct) Equal(other InputStruct) bool <span class="cov8" title="1">{
+        return slices.EqualFunc(i.TopLevel, other.TopLevel, InputNode.Equal)
+}</span>
+
+func (i InputStruct) String() string <span class="cov8" title="1">{
+        var buf strings.Builder
+        buf.WriteString("type Input struct {\n")
+        for _, n := range i.TopLevel </span><span class="cov8" title="1">{
+                buf.WriteString("    ")
+                buf.Write(n.Name)
+                buf.WriteString(" ")
+                buf.WriteString(n.String())
+                buf.WriteString("\n")
+        }</span>
+        <span class="cov8" title="1">buf.WriteString("}")
+        return buf.String()</span>
+}
+
+type InputNode struct {
+        Name     []byte
+        Subnodes []InputNode
+}
+
+func (n InputNode) Equal(other InputNode) bool <span class="cov8" title="1">{
+        return bytes.Equal(n.Name, other.Name) &amp;&amp; slices.EqualFunc(n.Subnodes, other.Subnodes, InputNode.Equal)
+}</span>
+
+func (n InputNode) String() string <span class="cov8" title="1">{
+        if len(n.Subnodes) == 0 </span><span class="cov8" title="1">{
+                return "string"
+        }</span>
+
+        <span class="cov8" title="1">var buf strings.Builder
+        buf.WriteString("struct {\n")
+        for _, sub := range n.Subnodes </span><span class="cov8" title="1">{
+                buf.WriteString("        ")
+                buf.Write(sub.Name)
+                buf.WriteString(" ")
+                buf.WriteString(sub.String())
+                buf.WriteString("\n")
+        }</span>
+        <span class="cov8" title="1">buf.WriteString("    }")
+        return buf.String()</span>
+}
+
+func (ii *InputStruct) insertVar(node token.T, content []byte, c caseconv.Case) <span class="cov8" title="1">{
+        name := bytes.Split(node.Get(content), []byte{'.'})
+        nn := c.BytCase(name[0])
+        idx := slices.IndexFunc(ii.TopLevel, func(n InputNode) bool </span><span class="cov8" title="1">{
+                return bytes.Equal(n.Name, nn)
+        }</span>)
+        <span class="cov8" title="1">if idx == -1 </span><span class="cov8" title="1">{
+                ii.TopLevel = append(ii.TopLevel, InputNode{
+                        Name: nn,
+                })
+                idx = len(ii.TopLevel) - 1
+        }</span>
+        <span class="cov8" title="1">if len(name) == 1 </span><span class="cov8" title="1">{
+                return
+        }</span>
+        <span class="cov8" title="1">ii.TopLevel[idx].insertMultiLevelVar(name[1:], c)</span>
+}
+
+func (n *InputNode) insertMultiLevelVar(name [][]byte, c caseconv.Case) <span class="cov8" title="1">{
+        if len(name) == 0 </span><span class="cov0" title="0">{
+                slog.Debug("0 len name reached")
+                return
+        }</span>
+        <span class="cov8" title="1">nn := c.BytCase(name[0])
+        idx := slices.IndexFunc(n.Subnodes, func(n InputNode) bool </span><span class="cov8" title="1">{
+                return bytes.Equal(n.Name, nn)
+        }</span>)
+        <span class="cov8" title="1">if idx == -1 </span><span class="cov8" title="1">{
+                n.Subnodes = append(n.Subnodes, InputNode{
+                        Name: nn,
+                })
+                idx = len(n.Subnodes) - 1
+        }</span>
+        <span class="cov8" title="1">if len(name) == 1 </span><span class="cov8" title="1">{
+                return
+        }</span>
+        <span class="cov8" title="1">n.Subnodes[idx].insertMultiLevelVar(name[1:], c)</span>
+}
+
+func (p Prompt) GetInputs(content []byte, c caseconv.Case) (ii InputStruct, err error) <span class="cov8" title="1">{
+        for _, node := range p.Nodes </span><span class="cov8" title="1">{
+                switch node.Kind </span>{
+                case kind.Var, kind.OptionalBlock:<span class="cov8" title="1">
+                        ii.insertVar(node, content, c)</span>
+                }
         }
         <span class="cov8" title="1">return</span>
 }
@@ -792,21 +1099,14 @@ func (p1 Prompt) Equal(p2 Prompt) bool <span class="cov8" title="1">{
         return p1.Title == p2.Title &amp;&amp; p1.Nodes.Equal(p2.Nodes)
 }</span>
 
-func MustFile(name string, content []byte) File <span class="cov0" title="0">{
-        f, err := NewFile(name, content)
-        if err != nil </span><span class="cov0" title="0">{
-                panic(err)</span>
-        }
-        <span class="cov0" title="0">return f</span>
-}
-
 func NewFile(name string, content []byte) (f File, err error) <span class="cov8" title="1">{
-        tokens, err := token.Tokenize(content)
-        if err != nil </span><span class="cov0" title="0">{
+        if !strings.HasSuffix(name, ".af") </span><span class="cov0" title="0">{
+                err = fmt.Errorf("file does not have .af extension: %s", name)
                 return
         }</span>
-        <span class="cov8" title="1">if !strings.HasSuffix(name, ".af") </span><span class="cov0" title="0">{
-                return File{}, fmt.Errorf("file does not have .af extension: %s", name)
+        <span class="cov8" title="1">tokens, err := token.Tokenize(content)
+        if err != nil </span><span class="cov0" title="0">{
+                return
         }</span>
         <span class="cov8" title="1">f.Name = strings.TrimSuffix(name, ".af")
         f.Content = content
@@ -816,7 +1116,7 @@ func NewFile(name string, content []byte) (f File, err error) <span class="cov8"
 
 func newPrompts(tokens token.Slice) (prompts []Prompt, err error) <span class="cov8" title="1">{
         for _, t := range tokens </span><span class="cov8" title="1">{
-                if t.Kind == token.KindTitle </span><span class="cov8" title="1">{
+                if t.Kind == kind.Title </span><span class="cov8" title="1">{
                         prompts = append(prompts, Prompt{Title: t})
                 }</span> else<span class="cov8" title="1"> if len(prompts) == 0 </span><span class="cov8" title="1">{
                         prompts = append(prompts, Prompt{Nodes: token.Slice{t}})
@@ -828,7 +1128,7 @@ func newPrompts(tokens token.Slice) (prompts []Prompt, err error) <span class="c
 }
 </pre>
 		
-		<pre class="file" id="file11" style="display: none">/*
+		<pre class="file" id="file12" style="display: none">/*
 Copyright © 2024 Omni Aura peyton@omniaura.co
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -914,7 +1214,7 @@ func (e Error) EF(err error, fmt string, args ...any) Error <span class="cov0" t
 }</span>
 </pre>
 		
-		<pre class="file" id="file12" style="display: none">/*
+		<pre class="file" id="file13" style="display: none">/*
 Copyright © 2024 Omni Aura peyton@omniaura.co
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -937,18 +1237,73 @@ import (
         "strconv"
         "strings"
 
-        "github.com/omniaura/agentflow/cfg"
         "github.com/omniaura/agentflow/pkg/ast"
         "github.com/omniaura/agentflow/pkg/gen"
         "github.com/omniaura/agentflow/pkg/token"
+        "github.com/omniaura/agentflow/pkg/token/kind"
         "github.com/peyton-spencer/caseconv"
         "github.com/peyton-spencer/caseconv/bytcase"
 )
 
 var replacerPackageName = strings.NewReplacer(" ", "", "-", "", "_", "")
 
+func GenInputStructs(w io.Writer, f ast.File) error <span class="cov0" title="0">{
+        var buf bytes.Buffer
+
+        // Track generated struct names to avoid duplicates
+        generatedStructs := make(map[string]bool)
+
+        for _, p := range f.Prompts </span><span class="cov0" title="0">{
+                inputs, err := p.GetInputs(f.Content, caseconv.CaseCamel)
+                if err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+
+                // Generate embedded structs first
+                <span class="cov0" title="0">for _, node := range inputs.TopLevel </span><span class="cov0" title="0">{
+                        if len(node.Subnodes) &gt; 0 </span><span class="cov0" title="0">{
+                                structName := string(node.Name)
+                                if !generatedStructs[structName] </span><span class="cov0" title="0">{
+                                        generateEmbeddedStruct(&amp;buf, node)
+                                        buf.WriteRune('\n')
+                                        generatedStructs[structName] = true
+                                }</span>
+                        }
+                }
+        }
+
+        <span class="cov0" title="0">_, err := buf.WriteTo(w)
+        return err</span>
+}
+
+func generateEmbeddedStruct(buf *bytes.Buffer, node ast.InputNode) <span class="cov0" title="0">{
+        buf.WriteString("type ")
+        buf.Write(node.Name)
+        if len(node.Subnodes) == 0 </span><span class="cov0" title="0">{
+                buf.WriteString(" struct{}")
+                buf.WriteString("\n")
+                return
+        }</span>
+
+        <span class="cov0" title="0">buf.WriteString(" struct {\n")
+        for _, subnode := range node.Subnodes </span><span class="cov0" title="0">{
+                buf.WriteString("\t")
+                buf.Write(subnode.Name)
+                buf.WriteString(" ")
+                if len(subnode.Subnodes) &gt; 0 </span><span class="cov0" title="0">{
+                        buf.Write(subnode.Name)
+                }</span> else<span class="cov0" title="0"> {
+                        buf.WriteString("string")
+                }</span>
+                <span class="cov0" title="0">buf.WriteString("\n")</span>
+        }
+
+        <span class="cov0" title="0">buf.WriteString("}\n")</span>
+}
+
 func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
         var buf bytes.Buffer
+        buf.WriteString("// Code generated by agentflow; DO NOT EDIT.\n\n")
         buf.WriteString("package ")
         buf.WriteString(strings.ToLower(replacerPackageName.Replace(f.Name)))
         buf.WriteString("\n\n")
@@ -967,91 +1322,116 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
         <span class="cov8" title="1">if len(f.Prompts) == 0 </span><span class="cov0" title="0">{
                 return gen.ErrNoPrompts
         }</span>
-        <span class="cov8" title="1">if len(f.Prompts) == 1 </span><span class="cov8" title="1">{
-                p := f.Prompts[0]
-                vars, length := p.Vars(f.Content, caseconv.CaseCamel)
-                var title []byte
-                if p.Title.Kind == token.KindTitle </span><span class="cov8" title="1">{
-                        title = bytcase.ToCamel(p.Title.Get(f.Content))
-                }</span> else<span class="cov8" title="1"> {
-                        title = bytcase.ToCamel([]byte(f.Name))
-                }</span>
-                <span class="cov8" title="1">functionHeader(&amp;buf, title, vars, length)
-                stringTemplate(&amp;buf, p.Nodes, f.Content)
-                _, err := buf.WriteTo(w)
-                return err</span>
-        }
+
+        // Generate all prompts
         <span class="cov8" title="1">for i, p := range f.Prompts </span><span class="cov8" title="1">{
-                if p.Title.Kind == token.KindUnset </span><span class="cov0" title="0">{
+                if p.Title.Kind == kind.Unset &amp;&amp; len(f.Prompts) &gt; 1 </span><span class="cov0" title="0">{
                         return gen.ErrMissingTitle.F("index: %d", i)
                 }</span>
-                <span class="cov8" title="1">vars, length := p.Vars(f.Content, caseconv.CaseCamel)
-                title := p.Title.Get(f.Content)
-                title = bytcase.ToCamel(title)
-                functionHeader(&amp;buf, title, vars, length)
-                stringTemplate(&amp;buf, p.Nodes, f.Content)
-                if i &lt; len(f.Prompts)-1 </span><span class="cov8" title="1">{
+
+                // Get the struct name
+                <span class="cov8" title="1">var structName []byte
+                if p.Title.Kind == kind.Title </span><span class="cov8" title="1">{
+                        structName = bytcase.ToCamel(p.Title.Get(f.Content))
+                }</span> else<span class="cov8" title="1"> {
+                        structName = bytcase.ToCamel([]byte(f.Name))
+                }</span>
+
+                // Generate the struct
+                // Get inputs and generate struct fields with embedded structs
+                <span class="cov8" title="1">inputs, err := p.GetInputs(f.Content, caseconv.CaseCamel)
+                if err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+                <span class="cov8" title="1">writeRootStruct(&amp;buf, structName, inputs)
+
+                // Generate the String method
+                buf.WriteString("func (input *")
+                buf.Write(structName)
+                buf.WriteString(") String() string {\n")
+
+                // Check if prompt has variables
+                vars, _ := p.Vars(f.Content, caseconv.CaseCamel)
+                if len(vars) &gt; 0 </span><span class="cov8" title="1">{
+                        stringTemplateWithStruct(&amp;buf, p.Nodes, f.Content)
+                }</span> else<span class="cov8" title="1"> {
+                        stringTemplate(&amp;buf, p.Nodes, f.Content)
+                }</span>
+
+                <span class="cov8" title="1">if i &lt; len(f.Prompts)-1 </span><span class="cov8" title="1">{
                         buf.WriteRune('\n')
                 }</span>
         }
+
         <span class="cov8" title="1">_, err := buf.WriteTo(w)
         return err</span>
 }
 
-func functionHeader(buf *bytes.Buffer, title []byte, stringVars [][]byte, length int) <span class="cov8" title="1">{
-        buf.WriteString("func ")
-        buf.Write(title)
-        buf.WriteRune('(')
-        if len(title)+length+19 &gt; cfg.MaxLineLen </span><span class="cov0" title="0">{
-                for i := range stringVars </span><span class="cov0" title="0">{
-                        if i == 0 </span><span class="cov0" title="0">{
-                                buf.WriteRune('\n')
-                        }</span>
-                        <span class="cov0" title="0">buf.WriteRune('\t')
-                        buf.Write(stringVars[i])
-                        buf.WriteString(" string,\n")</span>
-                }
-        } else<span class="cov8" title="1"> {
-                for i := range stringVars </span><span class="cov8" title="1">{
-                        buf.Write(stringVars[i])
-                        buf.WriteString(" string")
-                        if i &lt; len(stringVars)-1 </span><span class="cov0" title="0">{
-                                buf.WriteString(", ")
-                        }</span>
-                }
+func writeRootStruct(buf *bytes.Buffer, structName []byte, inputs ast.InputStruct) <span class="cov8" title="1">{
+        buf.WriteString("type ")
+        buf.Write(structName)
+        if len(inputs.TopLevel) == 0 </span><span class="cov8" title="1">{
+                buf.WriteString(" struct{}\n\n")
+                return
+        }</span>
+        <span class="cov8" title="1">buf.WriteString(" struct {\n")
+
+        for _, node := range inputs.TopLevel </span><span class="cov8" title="1">{
+                if len(node.Subnodes) &gt; 0 </span><span class="cov0" title="0">{
+                        // Generate the embedded struct inline
+                        buf.WriteString("\t")
+                        buf.Write(node.Name)
+                        buf.WriteString(" struct {\n")
+                        generateStructFields(buf, node.Subnodes, 2)
+                        buf.WriteString("\t}\n")
+                }</span> else<span class="cov8" title="1"> {
+                        buf.WriteString("\t")
+                        buf.Write(node.Name)
+                        buf.WriteString(" string\n")
+                }</span>
         }
-        <span class="cov8" title="1">buf.WriteString(") string {\n")</span>
+        <span class="cov8" title="1">buf.WriteString("}\n\n")</span>
+}
+
+func generateStructFields(buf *bytes.Buffer, nodes []ast.InputNode, indent int) <span class="cov0" title="0">{
+        for _, node := range nodes </span><span class="cov0" title="0">{
+                for range indent </span><span class="cov0" title="0">{
+                        buf.WriteString("\t")
+                }</span>
+                <span class="cov0" title="0">buf.Write(node.Name)
+                buf.WriteString(" ")
+                if len(node.Subnodes) &gt; 0 </span><span class="cov0" title="0">{
+                        buf.WriteString("struct {\n")
+                        generateStructFields(buf, node.Subnodes, indent+1)
+                        for range indent </span><span class="cov0" title="0">{
+                                buf.WriteString("\t")
+                        }</span>
+                        <span class="cov0" title="0">buf.WriteString("}")</span>
+                } else<span class="cov0" title="0"> {
+                        buf.WriteString("string")
+                }</span>
+                <span class="cov0" title="0">buf.WriteString("\n")</span>
+        }
 }
 
 func stringTemplate(buf *bytes.Buffer, toks token.Slice, content []byte) <span class="cov8" title="1">{
-        // Check if there are any variables
-        hasVars := false
+        buf.WriteString("\treturn `")
         for _, t := range toks </span><span class="cov8" title="1">{
-                if t.Kind == token.KindVar </span><span class="cov8" title="1">{
-                        hasVars = true
-                        break</span>
-                }
-        }
+                buf.Write(t.Get(content))
+        }</span>
+        <span class="cov8" title="1">buf.WriteString("`\n}\n")</span>
+}
 
-        <span class="cov8" title="1">if !hasVars </span><span class="cov8" title="1">{
-                // For no variables, return the string literal directly
-                buf.WriteString("\treturn `")
-                for _, t := range toks </span><span class="cov8" title="1">{
-                        buf.Write(t.Get(content))
-                }</span>
-                <span class="cov8" title="1">buf.WriteString("`\n}\n")
-                return</span>
-        }
-
+func stringTemplateWithStruct(buf *bytes.Buffer, toks token.Slice, content []byte) <span class="cov8" title="1">{
         // For strings with variables, use strings.Builder
-        <span class="cov8" title="1">buf.WriteString("\tvar b strings.Builder\n")
+        buf.WriteString("\tvar b strings.Builder\n")
 
         // Calculate total length for Grow
         buf.WriteString("\tb.Grow(")
         textLen := 0
         hasWrittenLen := false
         for _, t := range toks </span><span class="cov8" title="1">{
-                if t.Kind == token.KindVar </span><span class="cov8" title="1">{
+                if t.Kind == kind.Var </span><span class="cov8" title="1">{
                         if hasWrittenLen &amp;&amp; textLen &gt; 0 </span><span class="cov0" title="0">{
                                 buf.WriteString(" + ")
                         }</span>
@@ -1061,9 +1441,16 @@ func stringTemplate(buf *bytes.Buffer, toks token.Slice, content []byte) <span c
                                 textLen = 0
                         }</span>
                         <span class="cov8" title="1">buf.WriteString("len(")
-                        varName := bytcase.ToLowerCamel(t.Get(content))
-                        buf.Write(varName)
-                        buf.WriteString(")")
+                        // Convert dot notation to struct field access
+                        parts := bytes.Split(t.Get(content), []byte{'.'})
+                        buf.WriteString("input.")
+                        for i, part := range parts </span><span class="cov8" title="1">{
+                                buf.Write(bytcase.ToCamel(part))
+                                if i &lt; len(parts)-1 </span><span class="cov0" title="0">{
+                                        buf.WriteRune('.')
+                                }</span>
+                        }
+                        <span class="cov8" title="1">buf.WriteString(")")
                         hasWrittenLen = true</span>
                 } else<span class="cov8" title="1"> {
                         textLen += len(t.Get(content))
@@ -1079,12 +1466,19 @@ func stringTemplate(buf *bytes.Buffer, toks token.Slice, content []byte) <span c
 
         // Write the string parts
         for _, t := range toks </span><span class="cov8" title="1">{
-                if t.Kind == token.KindVar </span><span class="cov8" title="1">{
+                if t.Kind == kind.Var </span><span class="cov8" title="1">{
                         buf.WriteString("\tb.WriteString(")
-                        varName := bytcase.ToLowerCamel(t.Get(content))
-                        buf.Write(varName)
-                        buf.WriteString(")\n")
-                }</span> else<span class="cov8" title="1"> {
+                        // Convert dot notation to struct field access
+                        parts := bytes.Split(t.Get(content), []byte{'.'})
+                        buf.WriteString("input.")
+                        for i, part := range parts </span><span class="cov8" title="1">{
+                                buf.Write(bytcase.ToCamel(part))
+                                if i &lt; len(parts)-1 </span><span class="cov0" title="0">{
+                                        buf.WriteRune('.')
+                                }</span>
+                        }
+                        <span class="cov8" title="1">buf.WriteString(")\n")</span>
+                } else<span class="cov8" title="1"> {
                         content := t.Get(content)
                         if len(content) &gt; 0 </span><span class="cov8" title="1">{ // Only write non-empty strings
                                 buf.WriteString("\tb.WriteString(`")
@@ -1098,353 +1492,7 @@ func stringTemplate(buf *bytes.Buffer, toks token.Slice, content []byte) <span c
 }
 </pre>
 		
-		<pre class="file" id="file13" style="display: none">/*
-Copyright © 2024 Omni Aura peyton@omniaura.co
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-        http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
-package js
-
-import (
-        "bytes"
-        "io"
-
-        "github.com/omniaura/agentflow/cfg"
-        "github.com/omniaura/agentflow/pkg/ast"
-        "github.com/omniaura/agentflow/pkg/gen"
-        "github.com/omniaura/agentflow/pkg/token"
-        "github.com/peyton-spencer/caseconv"
-        "github.com/peyton-spencer/caseconv/bytcase"
-)
-
-func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
-        var buf bytes.Buffer
-        if len(f.Prompts) == 0 </span><span class="cov0" title="0">{
-                return gen.ErrNoPrompts
-        }</span>
-        <span class="cov8" title="1">if len(f.Prompts) == 1 </span><span class="cov8" title="1">{
-                p := f.Prompts[0]
-                vars, length := p.Vars(f.Content, caseconv.CaseCamel)
-                var title []byte
-                if p.Title.Kind == token.KindTitle </span><span class="cov8" title="1">{
-                        title = bytcase.ToLowerCamel(p.Title.Get(f.Content))
-                }</span> else<span class="cov8" title="1"> {
-                        title = bytcase.ToLowerCamel([]byte(f.Name))
-                }</span>
-                <span class="cov8" title="1">jsDoc(&amp;buf, vars)
-                functionHeader(&amp;buf, title, vars, length)
-                stringTemplate(&amp;buf, p.Nodes, f.Content)
-                _, err := buf.WriteTo(w)
-                return err</span>
-        }
-        <span class="cov8" title="1">for i, p := range f.Prompts </span><span class="cov8" title="1">{
-                if p.Title.Kind == token.KindUnset </span><span class="cov0" title="0">{
-                        return gen.ErrMissingTitle.F("index: %d", i)
-                }</span>
-                <span class="cov8" title="1">vars, length := p.Vars(f.Content, caseconv.CaseCamel)
-                title := p.Title.Get(f.Content)
-                title = bytcase.ToLowerCamel(title)
-                jsDoc(&amp;buf, vars)
-                functionHeader(&amp;buf, title, vars, length)
-                stringTemplate(&amp;buf, p.Nodes, f.Content)
-                if i &lt; len(f.Prompts)-1 </span><span class="cov8" title="1">{
-                        buf.WriteRune('\n')
-                }</span>
-        }
-        <span class="cov8" title="1">_, err := buf.WriteTo(w)
-        return err</span>
-}
-
-func jsDoc(buf *bytes.Buffer, stringVars [][]byte) <span class="cov8" title="1">{
-        buf.WriteString("/**\n")
-        for _, varName := range stringVars </span><span class="cov8" title="1">{
-                buf.WriteString(" * @param {string} ")
-                buf.Write(varName)
-                buf.WriteRune('\n')
-        }</span>
-        <span class="cov8" title="1">buf.WriteString(" * @returns {string}\n")
-        buf.WriteString(" */\n")</span>
-}
-
-func functionHeader(buf *bytes.Buffer, title []byte, stringVars [][]byte, length int) <span class="cov8" title="1">{
-        buf.WriteString("export function ")
-        buf.Write(title)
-        buf.WriteRune('(')
-        if len(title)+length+19 &gt; cfg.MaxLineLen </span><span class="cov0" title="0">{
-                for i := range stringVars </span><span class="cov0" title="0">{
-                        if i == 0 </span><span class="cov0" title="0">{
-                                buf.WriteRune('\n')
-                        }</span>
-                        <span class="cov0" title="0">buf.WriteRune('\t')
-                        buf.Write(stringVars[i])
-                        buf.WriteString(",\n")</span>
-                }
-        } else<span class="cov8" title="1"> {
-                for i := range stringVars </span><span class="cov8" title="1">{
-                        buf.Write(stringVars[i])
-                        if i &lt; len(stringVars)-1 </span><span class="cov0" title="0">{
-                                buf.WriteString(", ")
-                        }</span>
-                }
-        }
-        <span class="cov8" title="1">buf.WriteString(") {\n")</span>
-}
-
-func stringTemplate(buf *bytes.Buffer, toks token.Slice, content []byte) <span class="cov8" title="1">{
-        buf.WriteString("        return `")
-        for _, t := range toks </span><span class="cov8" title="1">{
-                if t.Kind == token.KindVar </span><span class="cov8" title="1">{
-                        buf.Write(t.GetJSFmtVar(content))
-                }</span> else<span class="cov8" title="1"> {
-                        buf.Write(t.Get(content))
-                }</span>
-        }
-        <span class="cov8" title="1">buf.WriteString("`;\n}\n")</span>
-}
-</pre>
-		
 		<pre class="file" id="file14" style="display: none">/*
-Copyright © 2024 Omni Aura peyton@omniaura.co
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-        http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
-package py
-
-import (
-        "bytes"
-        "io"
-
-        "github.com/omniaura/agentflow/cfg"
-        "github.com/omniaura/agentflow/pkg/ast"
-        "github.com/omniaura/agentflow/pkg/gen"
-        "github.com/omniaura/agentflow/pkg/token"
-        "github.com/peyton-spencer/caseconv"
-        "github.com/peyton-spencer/caseconv/bytcase"
-)
-
-func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
-        var buf bytes.Buffer
-        if len(f.Prompts) == 0 </span><span class="cov0" title="0">{
-                return gen.ErrNoPrompts
-        }</span>
-        <span class="cov8" title="1">if len(f.Prompts) == 1 </span><span class="cov8" title="1">{
-                p := f.Prompts[0]
-                vars, length := p.Vars(f.Content, caseconv.CaseSnake)
-                var title []byte
-                if p.Title.Kind == token.KindTitle </span><span class="cov8" title="1">{
-                        title = bytcase.ToSnake(p.Title.Get(f.Content))
-                }</span> else<span class="cov8" title="1"> {
-                        title = bytcase.ToSnake([]byte(f.Name))
-                }</span>
-                <span class="cov8" title="1">functionHeader(&amp;buf, title, vars, length)
-                if len(vars) == 0 </span><span class="cov8" title="1">{
-                        stringLiteral(&amp;buf, p.Nodes, f.Content)
-                }</span> else<span class="cov8" title="1"> {
-                        stringTemplate(&amp;buf, p.Nodes, f.Content)
-                }</span>
-
-                <span class="cov8" title="1">_, err := buf.WriteTo(w)
-                return err</span>
-        }
-        <span class="cov8" title="1">for i, p := range f.Prompts </span><span class="cov8" title="1">{
-                if p.Title.Kind == token.KindUnset </span><span class="cov0" title="0">{
-                        return gen.ErrMissingTitle.F("index: %d", i)
-                }</span>
-                <span class="cov8" title="1">vars, length := p.Vars(f.Content, caseconv.CaseSnake)
-                title := p.Title.Get(f.Content)
-                functionHeader(&amp;buf, title, vars, length)
-                if len(vars) == 0 </span><span class="cov0" title="0">{
-                        stringLiteral(&amp;buf, p.Nodes, f.Content)
-                }</span> else<span class="cov8" title="1"> {
-                        stringTemplate(&amp;buf, p.Nodes, f.Content)
-                }</span>
-                <span class="cov8" title="1">if i &lt; len(f.Prompts)-1 </span><span class="cov8" title="1">{
-                        buf.WriteString("\n\n")
-                }</span>
-        }
-        <span class="cov8" title="1">_, err := buf.WriteTo(w)
-        return err</span>
-}
-
-func functionHeader(buf *bytes.Buffer, title []byte, stringVars [][]byte, length int) <span class="cov8" title="1">{
-        title = bytcase.ToSnake(title)
-        buf.WriteString("def ")
-        buf.Write(title)
-        buf.WriteRune('(')
-        if len(title)+length+10 &gt; cfg.MaxLineLen </span><span class="cov0" title="0">{
-                for i := range stringVars </span><span class="cov0" title="0">{
-                        if i == 0 </span><span class="cov0" title="0">{
-                                buf.WriteRune('\n')
-                        }</span>
-                        <span class="cov0" title="0">buf.WriteRune('\t')
-                        buf.Write(stringVars[i])
-                        buf.WriteString(": str,\n")</span>
-                }
-        } else<span class="cov8" title="1"> {
-                for i := range stringVars </span><span class="cov8" title="1">{
-                        buf.Write(stringVars[i])
-                        buf.WriteString(": str")
-                        if i &lt; len(stringVars)-1 </span><span class="cov0" title="0">{
-                                buf.WriteString(", ")
-                        }</span>
-                }
-        }
-        <span class="cov8" title="1">buf.WriteString(") -&gt; str:")</span>
-}
-
-func stringTemplate(buf *bytes.Buffer, toks token.Slice, content []byte) <span class="cov8" title="1">{
-        buf.WriteRune('\n')
-        buf.WriteString(`        return f"""`)
-        for _, t := range toks </span><span class="cov8" title="1">{
-                if t.Kind == token.KindVar </span><span class="cov8" title="1">{
-                        buf.Write(t.GetWrap(content, '{', '}'))
-                }</span> else<span class="cov8" title="1"> {
-                        buf.Write(t.Get(content))
-                }</span>
-        }
-        <span class="cov8" title="1">buf.WriteString(`"""`)
-        buf.WriteRune('\n')</span>
-}
-
-func stringLiteral(buf *bytes.Buffer, toks token.Slice, content []byte) <span class="cov8" title="1">{
-        buf.WriteRune('\n')
-        buf.WriteString(`        return """`)
-        for _, t := range toks </span><span class="cov8" title="1">{
-                if t.Kind == token.KindVar </span><span class="cov0" title="0">{
-                        buf.Write(t.GetWrap(content, '{', '}'))
-                }</span> else<span class="cov8" title="1"> {
-                        buf.Write(t.Get(content))
-                }</span>
-        }
-        <span class="cov8" title="1">buf.WriteString(`"""`)
-        buf.WriteRune('\n')</span>
-}
-</pre>
-		
-		<pre class="file" id="file15" style="display: none">/*
-Copyright © 2024 Omni Aura peyton@omniaura.co
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-        http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
-package ts
-
-import (
-        "bytes"
-        "io"
-
-        "github.com/omniaura/agentflow/cfg"
-        "github.com/omniaura/agentflow/pkg/ast"
-        "github.com/omniaura/agentflow/pkg/gen"
-        "github.com/omniaura/agentflow/pkg/token"
-        "github.com/peyton-spencer/caseconv"
-        "github.com/peyton-spencer/caseconv/bytcase"
-)
-
-func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
-        var buf bytes.Buffer
-        if len(f.Prompts) == 0 </span><span class="cov0" title="0">{
-                return gen.ErrNoPrompts
-        }</span>
-        <span class="cov8" title="1">if len(f.Prompts) == 1 </span><span class="cov8" title="1">{
-                p := f.Prompts[0]
-                vars, length := p.Vars(f.Content, caseconv.CaseCamel)
-                var title []byte
-                if p.Title.Kind == token.KindTitle </span><span class="cov8" title="1">{
-                        title = bytcase.ToLowerCamel(p.Title.Get(f.Content))
-                }</span> else<span class="cov8" title="1"> {
-                        title = bytcase.ToLowerCamel([]byte(f.Name))
-                }</span>
-                <span class="cov8" title="1">functionHeader(&amp;buf, title, vars, length)
-                stringTemplate(&amp;buf, p.Nodes, f.Content)
-                _, err := buf.WriteTo(w)
-                return err</span>
-        }
-        <span class="cov8" title="1">for i, p := range f.Prompts </span><span class="cov8" title="1">{
-                if p.Title.Kind == token.KindUnset </span><span class="cov0" title="0">{
-                        return gen.ErrMissingTitle.F("index: %d", i)
-                }</span>
-                <span class="cov8" title="1">vars, length := p.Vars(f.Content, caseconv.CaseCamel)
-                title := p.Title.Get(f.Content)
-                title = bytcase.ToLowerCamel(title)
-                functionHeader(&amp;buf, title, vars, length)
-                stringTemplate(&amp;buf, p.Nodes, f.Content)
-                if i &lt; len(f.Prompts)-1 </span><span class="cov8" title="1">{
-                        buf.WriteRune('\n')
-                }</span>
-        }
-        <span class="cov8" title="1">_, err := buf.WriteTo(w)
-        return err</span>
-}
-
-func functionHeader(buf *bytes.Buffer, title []byte, stringVars [][]byte, length int) <span class="cov8" title="1">{
-        buf.WriteString("export function ")
-        buf.Write(title)
-        buf.WriteString("(")
-        if len(title)+length+27 &gt; cfg.MaxLineLen </span><span class="cov0" title="0">{
-                for i := range stringVars </span><span class="cov0" title="0">{
-                        if i == 0 </span><span class="cov0" title="0">{
-                                buf.WriteRune('\n')
-                        }</span>
-                        <span class="cov0" title="0">buf.WriteRune('\t')
-                        buf.Write(stringVars[i])
-                        buf.WriteString(": string,\n")</span>
-                }
-        } else<span class="cov8" title="1"> {
-                for i, v := range stringVars </span><span class="cov8" title="1">{
-                        buf.Write(v)
-                        buf.WriteString(": string")
-                        if i &lt; len(stringVars)-1 </span><span class="cov0" title="0">{
-                                buf.WriteString(", ")
-                        }</span>
-                }
-        }
-        <span class="cov8" title="1">buf.WriteString("): string {\n")</span>
-}
-
-func stringTemplate(buf *bytes.Buffer, toks token.Slice, content []byte) <span class="cov8" title="1">{
-        buf.WriteString("\treturn `")
-        for _, t := range toks </span><span class="cov8" title="1">{
-                if t.Kind == token.KindVar </span><span class="cov8" title="1">{
-                        buf.Write(t.GetJSFmtVar(content))
-                }</span> else<span class="cov8" title="1"> {
-                        buf.Write(t.Get(content))
-                }</span>
-        }
-        <span class="cov8" title="1">buf.WriteString("`;\n}\n")</span>
-}
-</pre>
-		
-		<pre class="file" id="file16" style="display: none">/*
 Copyright © 2024 Omni Aura peyton@omniaura.co
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -1476,6 +1524,96 @@ func SetupLevel(lvl slog.Level) <span class="cov8" title="1">{
 }</span>
 </pre>
 		
+		<pre class="file" id="file15" style="display: none">package kind
+
+//go:generate stringer -type=Kind
+
+type Kind int
+
+// TODO: add KindDoc, KindVarDoc
+// TODO: add .var var predeclare optional; sets the types
+// example:
+//
+// .title say hello to your new friends
+// .var names string list join="\n"
+// Please say hello to:
+// &lt;!names&gt;
+//
+// INPUT:
+// Joe,Mary,Jane
+//
+// OUTPUT:
+// Please say hello to:
+// Joe
+// Mary
+// Jane
+
+const (
+        Unset Kind = iota
+        EndTag
+        OptionalBlock
+        Title
+        Text
+        // TODO: add var parameters
+        // such as:
+        // &lt;!name string&gt;
+        // &lt;!age int&gt;
+        // &lt;!is_admin bool&gt;
+        // &lt;!created_at datetime&gt;
+        // &lt;!meeting_time time&gt;
+        // &lt;!meeting_date date&gt;
+        // &lt;!any_data any&gt;
+        // &lt;!todos string list join="\n"&gt;
+        // &lt;!weights float32 list join=","&gt;
+        // &lt;!flags bool list join="," start="[" end="]"&gt;
+        // &lt;!names join="\n"&gt;
+        Var
+        RawBlock
+)
+
+func (k Kind) IsTag() bool <span class="cov8" title="1">{
+        switch k </span>{
+        case
+                Var,
+                OptionalBlock,
+                EndTag:<span class="cov8" title="1">
+                return true</span>
+        }
+        <span class="cov0" title="0">return false</span>
+}
+</pre>
+		
+		<pre class="file" id="file16" style="display: none">// Code generated by "stringer -type=Kind"; DO NOT EDIT.
+
+package kind
+
+import "strconv"
+
+func _() {
+        // An "invalid array index" compiler error signifies that the constant values have changed.
+        // Re-run the stringer command to generate them again.
+        var x [1]struct{}
+        _ = x[Unset-0]
+        _ = x[EndTag-1]
+        _ = x[OptionalBlock-2]
+        _ = x[Title-3]
+        _ = x[Text-4]
+        _ = x[Var-5]
+        _ = x[RawBlock-6]
+}
+
+const _Kind_name = "UnsetEndTagOptionalBlockTitleTextVarRawBlock"
+
+var _Kind_index = [...]uint8{0, 5, 11, 24, 29, 33, 36, 44}
+
+func (i Kind) String() string <span class="cov8" title="1">{
+        if i &lt; 0 || i &gt;= Kind(len(_Kind_index)-1) </span><span class="cov0" title="0">{
+                return "Kind(" + strconv.FormatInt(int64(i), 10) + ")"
+        }</span>
+        <span class="cov8" title="1">return _Kind_name[_Kind_index[i]:_Kind_index[i+1]]</span>
+}
+</pre>
+		
 		<pre class="file" id="file17" style="display: none">/*
 Copyright © 2024 Omni Aura peyton@omniaura.co
 
@@ -1499,6 +1637,7 @@ import (
         "strconv"
         "strings"
 
+        "github.com/omniaura/agentflow/pkg/token/kind"
         "github.com/peyton-spencer/caseconv/bytcase"
 )
 
@@ -1517,7 +1656,7 @@ func (t Slice) Equal(o Slice) bool <span class="cov8" title="1">{
 }
 
 type T struct {
-        Kind  Kind
+        Kind  kind.Kind
         Start int
         End   int
 }
@@ -1526,7 +1665,7 @@ func (t T) Get(in []byte) []byte <span class="cov8" title="1">{
         return in[t.Start:t.End]
 }</span>
 
-func (t T) GetWrap(in []byte, left, right byte) []byte <span class="cov8" title="1">{
+func (t T) GetWrap(in []byte, left, right byte) []byte <span class="cov0" title="0">{
         out := make([]byte, 0, len(in)+2)
         out = append(out, left)
         out = append(out, in[t.Start:t.End]...)
@@ -1542,68 +1681,13 @@ func (t T) GetWrapLL(in []byte, left []byte, right byte) []byte <span class="cov
         return out
 }</span>
 
-func (t T) GetJSFmtVar(in []byte) []byte <span class="cov8" title="1">{
+func (t T) GetJSFmtVar(in []byte) []byte <span class="cov0" title="0">{
         out := make([]byte, 0, len(in)+3)
         out = append(out, '$', '{')
         out = append(out, bytcase.ToLowerCamel(in[t.Start:t.End])...)
         out = append(out, '}')
         return out
 }</span>
-
-type Kind int
-
-// TODO: add KindDoc, KindVarDoc
-// TODO: add .var var predeclare optional; sets the types
-// example:
-//
-// .title say hello to your new friends
-// .var names string list join="\n"
-// Please say hello to:
-// &lt;!names&gt;
-//
-// INPUT:
-// Joe,Mary,Jane
-//
-// OUTPUT:
-// Please say hello to:
-// Joe
-// Mary
-// Jane
-
-const (
-        KindUnset = iota
-        KindTitle
-        KindText
-        // TODO: add var parameters
-        // such as:
-        // &lt;!name string&gt;
-        // &lt;!age int&gt;
-        // &lt;!is_admin bool&gt;
-        // &lt;!created_at datetime&gt;
-        // &lt;!meeting_time time&gt;
-        // &lt;!meeting_date date&gt;
-        // &lt;!any_data any&gt;
-        // &lt;!todos string list join="\n"&gt;
-        // &lt;!weights float32 list join=","&gt;
-        // &lt;!flags bool list join="," start="[" end="]"&gt;
-        // &lt;!names join="\n"&gt;
-        KindVar
-        KindRawBlock
-)
-
-func (k Kind) String() string <span class="cov8" title="1">{
-        switch k </span>{
-        case KindTitle:<span class="cov0" title="0">
-                return "title"</span>
-        case KindText:<span class="cov0" title="0">
-                return "text"</span>
-        case KindVar:<span class="cov0" title="0">
-                return "var"</span>
-        case KindUnset:<span class="cov8" title="1">
-                return "unset"</span>
-        }
-        <span class="cov0" title="0">return "unknown"</span>
-}
 
 var (
         cmdTitle = []byte(".title")
@@ -1622,7 +1706,7 @@ func Tokenize(input []byte) (Slice, error) <span class="cov8" title="1">{
                         case '~':<span class="cov0" title="0"></span>
                         case '.':<span class="cov8" title="1">
                                 cmdStart = i
-                                if ct.Kind != KindUnset </span><span class="cov8" title="1">{
+                                if ct.Kind != kind.Unset </span><span class="cov8" title="1">{
                                         // trim newlines before the directive
                                         // sub := 1
                                         // for input[i-sub] == '\n' {
@@ -1655,39 +1739,45 @@ func Tokenize(input []byte) (Slice, error) <span class="cov8" title="1">{
                                 cmdEnd = i
                                 switch </span>{
                                 case bytes.Equal(input[cmdStart:cmdEnd], cmdTitle):<span class="cov8" title="1">
-                                        ct.Kind = KindTitle
+                                        ct.Kind = kind.Title
                                         ct.Start = i + 1</span>
                                 }
                         }
                 }
 
-                <span class="cov8" title="1">if ct.Kind == KindVar &amp;&amp; b == '&gt;' </span><span class="cov8" title="1">{
+                <span class="cov8" title="1">if b == '&gt;' &amp;&amp; ct.Kind.IsTag() </span><span class="cov8" title="1">{
                         ct.End = i
                         tokens = append(tokens, ct)
                         ct = T{}
                         continue</span>
                 }
-                <span class="cov8" title="1">if b == '&lt;' &amp;&amp; len(input) &gt; i &amp;&amp; input[i+1] == '!' </span><span class="cov8" title="1">{
-                        if ct.Kind != KindUnset </span><span class="cov8" title="1">{
+                <span class="cov8" title="1">if b == '&lt;' &amp;&amp; len(input) &gt; i </span><span class="cov8" title="1">{
+                        if ct.Kind != kind.Unset </span><span class="cov8" title="1">{
                                 ct.End = i
                                 tokens = append(tokens, ct)
                         }</span>
-                        <span class="cov8" title="1">ct.Kind = KindVar
-                        ct.Start = i + 2</span>
-
+                        <span class="cov8" title="1">switch input[i+1] </span>{
+                        case '!':<span class="cov8" title="1">
+                                ct.Kind = kind.Var</span>
+                        case '?':<span class="cov8" title="1">
+                                ct.Kind = kind.OptionalBlock</span>
+                        case '/':<span class="cov8" title="1">
+                                ct.Kind = kind.EndTag</span>
+                        }
+                        <span class="cov8" title="1">ct.Start = i + 2</span>
                 }
 
                 <span class="cov8" title="1">if b == '\n' </span><span class="cov8" title="1">{
                         startLine = true
                         switch ct.Kind </span>{
-                        case KindText:<span class="cov8" title="1"></span>
+                        case kind.Text:<span class="cov8" title="1"></span>
 
-                        case KindTitle:<span class="cov8" title="1">
+                        case kind.Title:<span class="cov8" title="1">
                                 ct.End = i
                                 tokens = append(tokens, ct)
                                 ct = T{}
                                 continue</span>
-                        case KindUnset:<span class="cov8" title="1">
+                        case kind.Unset:<span class="cov8" title="1">
                                 if len(input) &gt; i+1 </span><span class="cov8" title="1">{
                                         switch input[i+1] </span>{
                                         case '.':<span class="cov8" title="1">
@@ -1698,12 +1788,12 @@ func Tokenize(input []byte) (Slice, error) <span class="cov8" title="1">{
                         }
                 }
 
-                <span class="cov8" title="1">if ct.Kind == KindUnset </span><span class="cov8" title="1">{
-                        ct.Kind = KindText
+                <span class="cov8" title="1">if ct.Kind == kind.Unset </span><span class="cov8" title="1">{
+                        ct.Kind = kind.Text
                         ct.Start = i
                 }</span>
 
-                <span class="cov8" title="1">if i == len(input)-1 &amp;&amp; ct.Kind != KindUnset </span><span class="cov8" title="1">{
+                <span class="cov8" title="1">if i == len(input)-1 &amp;&amp; ct.Kind != kind.Unset </span><span class="cov8" title="1">{
                         ct.End = i + 1
                         // slog.Debug("end of input, adding token", "token", ct.Stringify(input))
 
