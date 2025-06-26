@@ -95,7 +95,7 @@
 				
 				<option value="file19">github.com/omniaura/agentflow/pkg/errs/errors.go (6.7%)</option>
 				
-				<option value="file20">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (42.9%)</option>
+				<option value="file20">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (53.0%)</option>
 				
 				<option value="file21">github.com/omniaura/agentflow/pkg/logger/logger.go (100.0%)</option>
 				
@@ -103,7 +103,7 @@
 				
 				<option value="file23">github.com/omniaura/agentflow/pkg/token/kind/kind_string.go (66.7%)</option>
 				
-				<option value="file24">github.com/omniaura/agentflow/pkg/token/token.go (47.6%)</option>
+				<option value="file24">github.com/omniaura/agentflow/pkg/token/token.go (69.2%)</option>
 				
 				</select>
 			</div>
@@ -124,7 +124,7 @@ import (
         "strings"
 )
 
-var Version = "0.4.0"
+var Version = "0.4.1"
 var (
         FlagLogLevel string
         // MaxLineLen is the maximum line length for code generation.
@@ -7555,12 +7555,16 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
         for _, p := range f.Prompts </span><span class="cov8" title="1">{
                 typeCache := make(map[string]string)
                 for _, t := range p.Nodes </span><span class="cov8" title="1">{
-                        if t.Kind == kind.Var || t.Kind == kind.OptionalBlock </span><span class="cov8" title="1">{
+                        switch t.Kind </span>{
+                        case kind.Var:<span class="cov8" title="1">
                                 vi := t.GetVar(f.Content, typeCache)
-                                if vi.Type == "int" || vi.Type == "bool" </span><span class="cov8" title="1">{
-                                        imports["strconv"] = true
-                                }</span>
-                                <span class="cov8" title="1">imports["strings"] = true</span>
+                                switch vi.Type </span>{
+                                case "int", "bool", "float32", "float64":<span class="cov8" title="1">
+                                        imports["strconv"] = true</span>
+                                }
+                                <span class="cov8" title="1">fallthrough</span>
+                        case kind.OptionalBlock:<span class="cov8" title="1">
+                                imports["strings"] = true</span>
                         }
                 }
         }
@@ -7621,7 +7625,7 @@ func GenFile(w io.Writer, f ast.File) error <span class="cov8" title="1">{
                 // Also check for conditionals or any complex tokens that need processing
                 hasComplexTokens := false
                 for _, t := range p.Nodes </span><span class="cov8" title="1">{
-                        if t.Kind == kind.OptionalBlock || t.Kind == kind.ElseBlock || t.Kind == kind.EndTag </span><span class="cov0" title="0">{
+                        if t.Kind == kind.OptionalBlock || t.Kind == kind.ElseBlock || t.Kind == kind.EndTag </span><span class="cov8" title="1">{
                                 hasComplexTokens = true
                                 break</span>
                         }
@@ -7888,7 +7892,7 @@ func generateLengthCalculation(buf *bytes.Buffer, toks token.Slice, content []by
                         }
                         <span class="cov8" title="1">buf.WriteString("\n")</span>
 
-                case kind.OptionalBlock:<span class="cov0" title="0">
+                case kind.OptionalBlock:<span class="cov8" title="1">
                         conditionalStack = append(conditionalStack, true)
                         indentLevel++
                         vi := t.GetVar(content, typeCache)
@@ -7896,7 +7900,7 @@ func generateLengthCalculation(buf *bytes.Buffer, toks token.Slice, content []by
                         buf.WriteString("if ")
 
                         // Generate conditional expression
-                        if vi.Operator != "" </span><span class="cov0" title="0">{
+                        if vi.Operator != "" </span><span class="cov8" title="1">{
                                 // Custom operator expression
                                 buf.WriteString(varFieldAccess(vi.Path))
                                 buf.WriteString(" ")
@@ -7923,14 +7927,14 @@ func generateLengthCalculation(buf *bytes.Buffer, toks token.Slice, content []by
                                         }
                                 }
                         }
-                        <span class="cov0" title="0">buf.WriteString(" {\n")</span>
+                        <span class="cov8" title="1">buf.WriteString(" {\n")</span>
 
                 case kind.ElseBlock:<span class="cov0" title="0">
                         writeIndent(buf, indentLevel-1)
                         buf.WriteString("} else {\n")</span>
 
-                case kind.EndTag:<span class="cov0" title="0">
-                        if len(conditionalStack) &gt; 0 </span><span class="cov0" title="0">{
+                case kind.EndTag:<span class="cov8" title="1">
+                        if len(conditionalStack) &gt; 0 </span><span class="cov8" title="1">{
                                 conditionalStack = conditionalStack[:len(conditionalStack)-1]
                                 indentLevel--
                                 writeIndent(buf, indentLevel)
@@ -7993,17 +7997,17 @@ func generateStringBuilding(buf *bytes.Buffer, toks token.Slice, content []byte,
                         }
                         <span class="cov8" title="1">buf.WriteString(")\n")</span>
 
-                case kind.OptionalBlock:<span class="cov0" title="0">
+                case kind.OptionalBlock:<span class="cov8" title="1">
                         conditionalStack = append(conditionalStack, true)
                         // Add proper indentation for the if statement
                         for range len(conditionalStack) - 1 </span><span class="cov0" title="0">{
                                 buf.WriteRune('\t')
                         }</span>
-                        <span class="cov0" title="0">vi := t.GetVar(content, typeCache)
+                        <span class="cov8" title="1">vi := t.GetVar(content, typeCache)
                         buf.WriteString("\tif ")
 
                         // Generate conditional expression
-                        if vi.Operator != "" </span><span class="cov0" title="0">{
+                        if vi.Operator != "" </span><span class="cov8" title="1">{
                                 // Custom operator expression
                                 buf.WriteString(varFieldAccess(vi.Path))
                                 buf.WriteString(" ")
@@ -8030,7 +8034,7 @@ func generateStringBuilding(buf *bytes.Buffer, toks token.Slice, content []byte,
                                         }
                                 }
                         }
-                        <span class="cov0" title="0">buf.WriteString(" {\n")</span>
+                        <span class="cov8" title="1">buf.WriteString(" {\n")</span>
 
                 case kind.ElseBlock:<span class="cov0" title="0">
                         // Add proper indentation for the else statement
@@ -8039,20 +8043,20 @@ func generateStringBuilding(buf *bytes.Buffer, toks token.Slice, content []byte,
                         }</span>
                         <span class="cov0" title="0">buf.WriteString("\t} else {\n")</span>
 
-                case kind.EndTag:<span class="cov0" title="0">
-                        if len(conditionalStack) &gt; 0 </span><span class="cov0" title="0">{
+                case kind.EndTag:<span class="cov8" title="1">
+                        if len(conditionalStack) &gt; 0 </span><span class="cov8" title="1">{
                                 conditionalStack = conditionalStack[:len(conditionalStack)-1]
                                 // Add proper indentation for the closing brace
                                 for range len(conditionalStack) </span><span class="cov0" title="0">{
                                         buf.WriteRune('\t')
                                 }</span>
-                                <span class="cov0" title="0">buf.WriteString("\t}\n")</span>
+                                <span class="cov8" title="1">buf.WriteString("\t}\n")</span>
                         }
 
                 default:<span class="cov8" title="1">
                         // static text
                         // Add proper indentation based on nesting level
-                        for range len(conditionalStack) </span><span class="cov0" title="0">{
+                        for range len(conditionalStack) </span><span class="cov8" title="1">{
                                 buf.WriteRune('\t')
                         }</span>
                         <span class="cov8" title="1">textContent := t.Get(content)
@@ -8113,7 +8117,7 @@ func writeQuotedString(buf *bytes.Buffer, content []byte) <span class="cov0" tit
 }
 
 // convertWordOperatorToGo converts word operators to Go operators
-func convertWordOperatorToGo(wordOp string) string <span class="cov0" title="0">{
+func convertWordOperatorToGo(wordOp string) string <span class="cov8" title="1">{
         switch wordOp </span>{
         case "gte":<span class="cov0" title="0">
                 return "&gt;="</span>
@@ -8121,9 +8125,9 @@ func convertWordOperatorToGo(wordOp string) string <span class="cov0" title="0">
                 return "&lt;="</span>
         case "gt":<span class="cov0" title="0">
                 return "&gt;"</span>
-        case "lt":<span class="cov0" title="0">
+        case "lt":<span class="cov8" title="1">
                 return "&lt;"</span>
-        case "eq":<span class="cov0" title="0">
+        case "eq":<span class="cov8" title="1">
                 return "=="</span>
         case "ne":<span class="cov0" title="0">
                 return "!="</span>
@@ -8569,7 +8573,7 @@ func (t T) GetVar(in []byte, typeCache map[string]string) VarInfo <span class="c
         b := in[t.Start:t.End]
 
         // Handle conditional expressions for OptionalBlock tokens
-        if t.Kind == kind.OptionalBlock </span><span class="cov0" title="0">{
+        if t.Kind == kind.OptionalBlock </span><span class="cov8" title="1">{
                 return parseConditionalExpression(b, typeCache)
         }</span>
 
@@ -8600,14 +8604,14 @@ func (t T) GetVar(in []byte, typeCache map[string]string) VarInfo <span class="c
 }
 
 // parseConditionalExpression parses conditional expressions like "writer.current_streak gte 30"
-func parseConditionalExpression(expr []byte, typeCache map[string]string) VarInfo <span class="cov0" title="0">{
+func parseConditionalExpression(expr []byte, typeCache map[string]string) VarInfo <span class="cov8" title="1">{
         exprStr := string(expr)
 
         // List of word operators to check for
         operators := []string{"gte", "lte", "gt", "lt", "eq", "ne"}
 
-        for _, op := range operators </span><span class="cov0" title="0">{
-                if idx := strings.Index(exprStr, " "+op+" "); idx != -1 </span><span class="cov0" title="0">{
+        for _, op := range operators </span><span class="cov8" title="1">{
+                if idx := strings.Index(exprStr, " "+op+" "); idx != -1 </span><span class="cov8" title="1">{
                         // Found an operator
                         varPart := strings.TrimSpace(exprStr[:idx])
                         operandPart := strings.TrimSpace(exprStr[idx+len(op)+2:]) // +2 for the spaces around operator
@@ -8631,19 +8635,19 @@ func parseConditionalExpression(expr []byte, typeCache map[string]string) VarInf
                                         }
                                 }
                                 <span class="cov0" title="0">varInfo.Operand = operandFieldAccess.String()</span>
-                        } else<span class="cov0" title="0"> {
+                        } else<span class="cov8" title="1"> {
                                 // Infer type from operand constant
                                 inferredType := inferTypeFromOperand(operandPart)
-                                if inferredType != "string" || varInfo.Type == "string" </span><span class="cov0" title="0">{
+                                if inferredType != "string" || varInfo.Type == "string" </span><span class="cov8" title="1">{
                                         varInfo.Type = inferredType
                                         // Cache the inferred type
                                         pathKey := string(bytes.Join(varInfo.Path, []byte(".")))
                                         typeCache[pathKey] = inferredType
                                 }</span>
-                                <span class="cov0" title="0">varInfo.Operand = formatOperandForGeneration(operandPart, varInfo.Type)</span>
+                                <span class="cov8" title="1">varInfo.Operand = formatOperandForGeneration(operandPart, varInfo.Type)</span>
                         }
 
-                        <span class="cov0" title="0">varInfo.Operator = op
+                        <span class="cov8" title="1">varInfo.Operator = op
                         return varInfo</span>
                 }
         }
@@ -8654,17 +8658,17 @@ func parseConditionalExpression(expr []byte, typeCache map[string]string) VarInf
 }
 
 // formatOperandForGeneration formats operands for code generation
-func formatOperandForGeneration(operand, varType string) string <span class="cov0" title="0">{
+func formatOperandForGeneration(operand, varType string) string <span class="cov8" title="1">{
         operand = strings.TrimSpace(operand)
 
         switch varType </span>{
-        case "string":<span class="cov0" title="0">
+        case "string":<span class="cov8" title="1">
                 // Ensure string operands are properly quoted
                 if !strings.HasPrefix(operand, "\"") &amp;&amp; !strings.HasPrefix(operand, "'") </span><span class="cov0" title="0">{
                         return "\"" + operand + "\""
                 }</span>
-                <span class="cov0" title="0">return operand</span>
-        case "int", "float32", "float64":<span class="cov0" title="0">
+                <span class="cov8" title="1">return operand</span>
+        case "int", "float32", "float64":<span class="cov8" title="1">
                 // Numeric types - use as-is
                 return operand</span>
         case "bool":<span class="cov0" title="0">
@@ -8680,36 +8684,36 @@ func formatOperandForGeneration(operand, varType string) string <span class="cov
 }
 
 // parseVariablePart parses the variable name and optional explicit type
-func parseVariablePart(varPart string, typeCache map[string]string) VarInfo <span class="cov0" title="0">{
+func parseVariablePart(varPart string, typeCache map[string]string) VarInfo <span class="cov8" title="1">{
         parts := strings.Fields(varPart)
         var path [][]byte
         var typ string
 
-        if len(parts) &gt; 0 </span><span class="cov0" title="0">{
+        if len(parts) &gt; 0 </span><span class="cov8" title="1">{
                 path = bytes.Split([]byte(parts[0]), []byte{'.'})
         }</span>
 
         // Create cache key from the variable path
-        <span class="cov0" title="0">pathKey := string(bytes.Join(path, []byte(".")))
+        <span class="cov8" title="1">pathKey := string(bytes.Join(path, []byte(".")))
 
         if len(parts) &gt; 1 </span><span class="cov0" title="0">{
                 // Type is explicitly specified, cache it
                 typ = parts[1]
                 typeCache[pathKey] = typ
-        }</span> else<span class="cov0" title="0"> {
+        }</span> else<span class="cov8" title="1"> {
                 // No type specified, check cache
-                if cachedType, exists := typeCache[pathKey]; exists </span><span class="cov0" title="0">{
+                if cachedType, exists := typeCache[pathKey]; exists </span><span class="cov8" title="1">{
                         typ = cachedType
-                }</span> else<span class="cov0" title="0"> {
+                }</span> else<span class="cov8" title="1"> {
                         typ = "string" // default
                 }</span>
         }
 
-        <span class="cov0" title="0">return VarInfo{Path: path, Type: typ}</span>
+        <span class="cov8" title="1">return VarInfo{Path: path, Type: typ}</span>
 }
 
 // inferTypeFromOperand infers the Go type from the operand value
-func inferTypeFromOperand(operand string) string <span class="cov0" title="0">{
+func inferTypeFromOperand(operand string) string <span class="cov8" title="1">{
         operand = strings.TrimSpace(operand)
 
         // Check for boolean values
@@ -8718,20 +8722,20 @@ func inferTypeFromOperand(operand string) string <span class="cov0" title="0">{
         }</span>
 
         // Check for quoted strings
-        <span class="cov0" title="0">if (strings.HasPrefix(operand, "\"") &amp;&amp; strings.HasSuffix(operand, "\"")) ||
-                (strings.HasPrefix(operand, "'") &amp;&amp; strings.HasSuffix(operand, "'")) </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if (strings.HasPrefix(operand, "\"") &amp;&amp; strings.HasSuffix(operand, "\"")) ||
+                (strings.HasPrefix(operand, "'") &amp;&amp; strings.HasSuffix(operand, "'")) </span><span class="cov8" title="1">{
                 return "string"
         }</span>
 
         // Check for floating point numbers
-        <span class="cov0" title="0">if strings.Contains(operand, ".") </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if strings.Contains(operand, ".") </span><span class="cov0" title="0">{
                 if _, err := strconv.ParseFloat(operand, 64); err == nil </span><span class="cov0" title="0">{
                         return "float64"
                 }</span>
         }
 
         // Check for integers
-        <span class="cov0" title="0">if _, err := strconv.Atoi(operand); err == nil </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if _, err := strconv.Atoi(operand); err == nil </span><span class="cov8" title="1">{
                 return "int"
         }</span>
 
