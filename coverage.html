@@ -113,7 +113,7 @@
 				
 				<option value="file28">github.com/omniaura/agentflow/pkg/token/kind/kind_string.go (0.0%)</option>
 				
-				<option value="file29">github.com/omniaura/agentflow/pkg/token/token.go (69.1%)</option>
+				<option value="file29">github.com/omniaura/agentflow/pkg/token/token.go (73.8%)</option>
 				
 				</select>
 			</div>
@@ -9784,14 +9784,14 @@ func parseCondContent(content []byte, offset int) []T <span class="cov8" title="
                                 Start: offset + partStart,
                                 End:   offset + partEnd,
                         })
-                }</span> else<span class="cov8" title="1"> if isType(string(part)) </span><span class="cov0" title="0">{
+                }</span> else<span class="cov8" title="1"> if isType(string(part)) </span><span class="cov8" title="1">{
                         // Type
                         tokens = append(tokens, T{
                                 Kind:  kind.TypeName,
                                 Start: offset + partStart,
                                 End:   offset + partEnd,
                         })
-                }</span> else<span class="cov8" title="1"> if isBoolValue(string(part)) </span><span class="cov0" title="0">{
+                }</span> else<span class="cov8" title="1"> if isBoolValue(string(part)) </span><span class="cov8" title="1">{
                         // Boolean value
                         tokens = append(tokens, T{
                                 Kind:  kind.BoolValue,
@@ -9900,7 +9900,7 @@ func isOperator(s string) bool <span class="cov8" title="1">{
 func isType(s string) bool <span class="cov8" title="1">{
         types := []string{"int", "bool", "string", "float", "float32", "float64"}
         for _, t := range types </span><span class="cov8" title="1">{
-                if s == t </span><span class="cov0" title="0">{
+                if s == t </span><span class="cov8" title="1">{
                         return true
                 }</span>
         }
@@ -10018,8 +10018,8 @@ func ParseConditionalExpression(expr []byte, typeCache map[string]string) VarInf
                         // Parse variable path and type
                         varInfo := parseVariablePart(varPart, typeCache)
 
-                        // Check if operand is a variable reference (contains dot notation but is not a numeric literal)
-                        if strings.Contains(operandPart, ".") &amp;&amp; !strings.Contains(operandPart, "\"") &amp;&amp; !strings.Contains(operandPart, "'") &amp;&amp; !isNumericLiteral(operandPart) </span><span class="cov0" title="0">{
+                        // Check if operand is a valid variable reference (dot notation with valid identifiers)
+                        if isValidVariableRef(operandPart) </span><span class="cov0" title="0">{
                                 // Operand is another variable - convert to Go field access
                                 operandPath := strings.Split(operandPart, ".")
                                 var operandFieldAccess strings.Builder
@@ -10056,30 +10056,54 @@ func ParseConditionalExpression(expr []byte, typeCache map[string]string) VarInf
         return varInfo</span>
 }
 
-// formatOperandForGeneration formats operands for code generation
+// formatOperandForGeneration formats and sanitizes operands for safe code generation.
+// It validates that operands contain only expected values for their type to prevent
+// code injection through crafted .af files.
 func formatOperandForGeneration(operand, varType string) string <span class="cov8" title="1">{
         operand = strings.TrimSpace(operand)
 
         switch varType </span>{
         case "string":<span class="cov8" title="1">
-                // Ensure string operands are properly quoted
-                if !strings.HasPrefix(operand, "\"") &amp;&amp; !strings.HasPrefix(operand, "'") </span><span class="cov0" title="0">{
-                        return "\"" + operand + "\""
+                // Strip surrounding quotes if present, then safely re-quote using strconv.Quote
+                // which properly escapes all special characters, preventing code injection.
+                inner := stripQuotes(operand)
+                return strconv.Quote(inner)</span>
+        case "int":<span class="cov8" title="1">
+                // Validate that the operand is a valid integer literal
+                if _, err := strconv.Atoi(operand); err == nil </span><span class="cov8" title="1">{
+                        return operand
                 }</span>
-                <span class="cov8" title="1">return operand</span>
-        case "int", "float32", "float64":<span class="cov8" title="1">
-                // Numeric types - use as-is
-                return operand</span>
-        case "bool":<span class="cov0" title="0">
-                // Boolean types - use as-is
-                return operand</span>
+                // Invalid integer operand - return zero value to prevent injection
+                <span class="cov8" title="1">return "0"</span>
+        case "float32", "float64":<span class="cov8" title="1">
+                // Validate that the operand is a valid float literal
+                if _, err := strconv.ParseFloat(operand, 64); err == nil </span><span class="cov8" title="1">{
+                        return operand
+                }</span>
+                // Invalid float operand - return zero value to prevent injection
+                <span class="cov0" title="0">return "0"</span>
+        case "bool":<span class="cov8" title="1">
+                // Only allow exact boolean literals
+                if operand == "true" || operand == "false" </span><span class="cov8" title="1">{
+                        return operand
+                }</span>
+                // Invalid boolean operand - return false to prevent injection
+                <span class="cov8" title="1">return "false"</span>
         default:<span class="cov0" title="0">
-                // Default to quoted string
-                if !strings.HasPrefix(operand, "\"") &amp;&amp; !strings.HasPrefix(operand, "'") </span><span class="cov0" title="0">{
-                        return "\"" + operand + "\""
-                }</span>
-                <span class="cov0" title="0">return operand</span>
+                // Default to safely quoted string
+                inner := stripQuotes(operand)
+                return strconv.Quote(inner)</span>
         }
+}
+
+// stripQuotes removes surrounding double or single quotes from a string.
+func stripQuotes(s string) string <span class="cov8" title="1">{
+        if len(s) &gt;= 2 </span><span class="cov8" title="1">{
+                if (s[0] == '"' &amp;&amp; s[len(s)-1] == '"') || (s[0] == '\'' &amp;&amp; s[len(s)-1] == '\'') </span><span class="cov8" title="1">{
+                        return s[1 : len(s)-1]
+                }</span>
+        }
+        <span class="cov8" title="1">return s</span>
 }
 
 // parseVariablePart parses the variable name and optional explicit type
@@ -10095,7 +10119,7 @@ func parseVariablePart(varPart string, typeCache map[string]string) VarInfo <spa
         // Create cache key from the variable path
         <span class="cov8" title="1">pathKey := string(bytes.Join(path, []byte(".")))
 
-        if len(parts) &gt; 1 </span><span class="cov0" title="0">{
+        if len(parts) &gt; 1 </span><span class="cov8" title="1">{
                 // Type is explicitly specified, cache it
                 typ = parts[1]
                 typeCache[pathKey] = typ
@@ -10116,7 +10140,7 @@ func inferTypeFromOperand(operand string) string <span class="cov8" title="1">{
         operand = strings.TrimSpace(operand)
 
         // Check for boolean values
-        if operand == "true" || operand == "false" </span><span class="cov0" title="0">{
+        if operand == "true" || operand == "false" </span><span class="cov8" title="1">{
                 return "bool"
         }</span>
 
@@ -10139,7 +10163,7 @@ func inferTypeFromOperand(operand string) string <span class="cov8" title="1">{
         }</span>
 
         // Default to string for unquoted values
-        <span class="cov0" title="0">return "string"</span>
+        <span class="cov8" title="1">return "string"</span>
 }
 
 // isNumericLiteral checks if a string represents a numeric literal (int or float)
@@ -10154,11 +10178,11 @@ func isNumericLiteral(operand string) bool <span class="cov8" title="1">{
         }
 
         // Check for integers
-        <span class="cov0" title="0">if _, err := strconv.Atoi(operand); err == nil </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if _, err := strconv.Atoi(operand); err == nil </span><span class="cov0" title="0">{
                 return true
         }</span>
 
-        <span class="cov0" title="0">return false</span>
+        <span class="cov8" title="1">return false</span>
 }
 
 // hasComparisonOperator checks if the token content contains any comparison operators
@@ -10170,6 +10194,46 @@ func hasComparisonOperator(content string) bool <span class="cov0" title="0">{
                 }</span>
         }
         <span class="cov0" title="0">return false</span>
+}
+
+// isValidVariableRef checks if a string is a valid dot-separated variable reference
+// where each segment is a valid identifier (e.g., "config.max_score").
+// It must contain at least one dot and not be a numeric literal, quoted string, or empty.
+func isValidVariableRef(s string) bool <span class="cov8" title="1">{
+        if !strings.Contains(s, ".") </span><span class="cov8" title="1">{
+                return false
+        }</span>
+        <span class="cov8" title="1">if strings.Contains(s, "\"") || strings.Contains(s, "'") </span><span class="cov8" title="1">{
+                return false
+        }</span>
+        <span class="cov8" title="1">if isNumericLiteral(s) </span><span class="cov8" title="1">{
+                return false
+        }</span>
+        <span class="cov8" title="1">parts := strings.Split(s, ".")
+        for _, part := range parts </span><span class="cov8" title="1">{
+                if !isValidIdentifier(part) </span><span class="cov8" title="1">{
+                        return false
+                }</span>
+        }
+        <span class="cov0" title="0">return true</span>
+}
+
+// isValidIdentifier checks if a string is a valid Go-style identifier
+// (letters, digits, and underscores, not starting with a digit).
+func isValidIdentifier(s string) bool <span class="cov8" title="1">{
+        if len(s) == 0 </span><span class="cov0" title="0">{
+                return false
+        }</span>
+        <span class="cov8" title="1">for i, r := range s </span><span class="cov8" title="1">{
+                if r == '_' || (r &gt;= 'a' &amp;&amp; r &lt;= 'z') || (r &gt;= 'A' &amp;&amp; r &lt;= 'Z') </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">if i &gt; 0 &amp;&amp; r &gt;= '0' &amp;&amp; r &lt;= '9' </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">return false</span>
+        }
+        <span class="cov8" title="1">return true</span>
 }
 </pre>
 		
