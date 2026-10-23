@@ -69,7 +69,7 @@
 				
 				<option value="file6">github.com/omniaura/agentflow/cmd/af/gen/gen.go (100.0%)</option>
 				
-				<option value="file7">github.com/omniaura/agentflow/cmd/af/gen/prompts/prompts.go (80.1%)</option>
+				<option value="file7">github.com/omniaura/agentflow/cmd/af/gen/prompts/prompts.go (81.2%)</option>
 				
 				<option value="file8">github.com/omniaura/agentflow/cmd/af/lint/lint.go (67.2%)</option>
 				
@@ -1153,6 +1153,9 @@ import (
         "bytes"
         "errors"
         "fmt"
+        "go/build"
+        "go/parser"
+        gotoken "go/token"
         "io"
         "io/fs"
         "log/slog"
@@ -1291,12 +1294,17 @@ func Render(name string, src []byte) (outPath string, code []byte, err error) <s
         <span class="cov8" title="1">return OutputPath(name), buf.Bytes(), nil</span>
 }
 
-// packageDir returns the directory name the generated package is named after.
-// For files in the current directory it prefers $GOPACKAGE, which go generate
-// sets, and otherwise uses the absolute directory name instead of ".".
+// packageDir returns the name the generated package is named after. Like the
+// go tool, it prefers the package clause of the Go files already in the
+// directory, so af gen and af check agree wherever they run. Otherwise it uses
+// $GOPACKAGE (set by go generate) for the current directory, then the
+// directory name.
 func packageDir(name string) string <span class="cov8" title="1">{
         dir := filepath.Dir(name)
-        if dir == "." </span><span class="cov8" title="1">{
+        if pkg := goPackageName(dir); pkg != "" </span><span class="cov8" title="1">{
+                return pkg
+        }</span>
+        <span class="cov8" title="1">if dir == "." </span><span class="cov8" title="1">{
                 if pkg := os.Getenv("GOPACKAGE"); pkg != "" </span><span class="cov8" title="1">{
                         return pkg
                 }</span>
@@ -1305,6 +1313,38 @@ func packageDir(name string) string <span class="cov8" title="1">{
                 dir = abs
         }</span>
         <span class="cov8" title="1">return filepath.Base(dir)</span>
+}
+
+// goPackageName returns the package declared by the Go files in dir that
+// match the current build context, or "" if there are none. Hand-written
+// files win over generated _af.go files, which may be stale. Test files are
+// ignored.
+func goPackageName(dir string) string <span class="cov8" title="1">{
+        entries, err := os.ReadDir(dir)
+        if err != nil </span><span class="cov0" title="0">{
+                return ""
+        }</span>
+        <span class="cov8" title="1">generated := ""
+        for _, e := range entries </span><span class="cov8" title="1">{
+                n := e.Name()
+                if !e.Type().IsRegular() || !strings.HasSuffix(n, ".go") || strings.HasSuffix(n, "_test.go") </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">if ok, err := build.Default.MatchFile(dir, n); err != nil || !ok </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">f, err := parser.ParseFile(gotoken.NewFileSet(), filepath.Join(dir, n), nil, parser.PackageClauseOnly)
+                if err != nil </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">if !strings.HasSuffix(n, "_af.go") </span><span class="cov8" title="1">{
+                        return f.Name.Name
+                }</span>
+                <span class="cov8" title="1">if generated == "" </span><span class="cov8" title="1">{
+                        generated = f.Name.Name
+                }</span>
+        }
+        <span class="cov8" title="1">return generated</span>
 }
 
 // Diagnose formats a generation error as file:line:col: message lines. It
