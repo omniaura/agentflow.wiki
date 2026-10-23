@@ -121,7 +121,7 @@
 				
 				<option value="file32">github.com/omniaura/agentflow/pkg/gen/gogen/loops.go (88.9%)</option>
 				
-				<option value="file33">github.com/omniaura/agentflow/pkg/gen/gogen/routes.go (86.6%)</option>
+				<option value="file33">github.com/omniaura/agentflow/pkg/gen/gogen/routes.go (86.5%)</option>
 				
 				<option value="file34">github.com/omniaura/agentflow/pkg/gen/gogen/tools.go (93.1%)</option>
 				
@@ -131,33 +131,35 @@
 				
 				<option value="file37">github.com/omniaura/agentflow/pkg/logger/logger.go (100.0%)</option>
 				
-				<option value="file38">github.com/omniaura/agentflow/pkg/lsp/document.go (59.7%)</option>
+				<option value="file38">github.com/omniaura/agentflow/pkg/lsp/document.go (75.0%)</option>
 				
-				<option value="file39">github.com/omniaura/agentflow/pkg/lsp/granular_tokens.go (88.0%)</option>
+				<option value="file39">github.com/omniaura/agentflow/pkg/lsp/features.go (87.6%)</option>
 				
-				<option value="file40">github.com/omniaura/agentflow/pkg/lsp/hover_operators.go (0.0%)</option>
+				<option value="file40">github.com/omniaura/agentflow/pkg/lsp/granular_tokens.go (88.0%)</option>
 				
-				<option value="file41">github.com/omniaura/agentflow/pkg/lsp/server.go (16.1%)</option>
+				<option value="file41">github.com/omniaura/agentflow/pkg/lsp/hover_operators.go (0.0%)</option>
 				
-				<option value="file42">github.com/omniaura/agentflow/pkg/ptrconv/ptrconv.go (0.0%)</option>
+				<option value="file42">github.com/omniaura/agentflow/pkg/lsp/server.go (16.3%)</option>
 				
-				<option value="file43">github.com/omniaura/agentflow/pkg/sqlcgo/sqlcgo.go (86.3%)</option>
+				<option value="file43">github.com/omniaura/agentflow/pkg/ptrconv/ptrconv.go (0.0%)</option>
 				
-				<option value="file44">github.com/omniaura/agentflow/pkg/token/coarse/coarse.go (91.1%)</option>
+				<option value="file44">github.com/omniaura/agentflow/pkg/sqlcgo/sqlcgo.go (86.4%)</option>
 				
-				<option value="file45">github.com/omniaura/agentflow/pkg/token/kind/kind.go (0.0%)</option>
+				<option value="file45">github.com/omniaura/agentflow/pkg/token/coarse/coarse.go (91.1%)</option>
 				
-				<option value="file46">github.com/omniaura/agentflow/pkg/token/kind/kind_string.go (0.0%)</option>
+				<option value="file46">github.com/omniaura/agentflow/pkg/token/kind/kind.go (0.0%)</option>
 				
-				<option value="file47">github.com/omniaura/agentflow/pkg/token/token.go (79.7%)</option>
+				<option value="file47">github.com/omniaura/agentflow/pkg/token/kind/kind_string.go (0.0%)</option>
 				
-				<option value="file48">github.com/omniaura/agentflow/pkg/vendored/vendored.go (78.6%)</option>
+				<option value="file48">github.com/omniaura/agentflow/pkg/token/token.go (79.7%)</option>
 				
-				<option value="file49">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.2%)</option>
+				<option value="file49">github.com/omniaura/agentflow/pkg/vendored/vendored.go (78.6%)</option>
 				
-				<option value="file50">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.2%)</option>
+				<option value="file50">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.2%)</option>
 				
-				<option value="file51">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file51">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.2%)</option>
+				
+				<option value="file52">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -10676,6 +10678,26 @@ func addImports(imports map[string]bool, pkg *sqlcgo.Package, paths []string) <s
         }</span>
 }
 
+// Binding is where a route reads one query argument from.
+type Binding struct {
+        Arg sqlcgo.Field
+        // Source is "path", "auth", "query" or "body".
+        Source string
+}
+
+// Bind reports where route r reads each argument of query q from.
+func Bind(r *decl.Route, pkg *sqlcgo.Package, q *sqlcgo.Query) ([]Binding, error) <span class="cov8" title="1">{
+        b, err := bind(r, pkg, q)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">out := make([]Binding, len(q.Args))
+        for i, a := range q.Args </span><span class="cov8" title="1">{
+                out[i] = Binding{Arg: a, Source: b.sources[i]}
+        }</span>
+        <span class="cov8" title="1">return out, nil</span>
+}
+
 // normalize folds a name for matching: user_id, userId and UserID are
 // one name.
 func normalize(s string) string <span class="cov8" title="1">{
@@ -11651,9 +11673,12 @@ import (
         "errors"
         "fmt"
         "log/slog"
+        "slices"
         "strings"
         "sync"
         "time"
+        "unicode/utf16"
+        "unicode/utf8"
 
         "github.com/omniaura/agentflow/pkg/ast"
         "github.com/omniaura/agentflow/pkg/decl"
@@ -11798,7 +11823,7 @@ func (dm *DocumentManager) OpenDocument(document protocol.TextDocumentItem) (*Do
 }
 
 // UpdateDocument updates an existing document
-func (dm *DocumentManager) UpdateDocument(uri string, version protocol.Integer, changes []TextDocumentContentChangeEvent) (*Document, error) <span class="cov0" title="0">{
+func (dm *DocumentManager) UpdateDocument(uri string, version protocol.Integer, changes []TextDocumentContentChangeEvent) (*Document, error) <span class="cov8" title="1">{
         start := time.Now()
 
         slog.Info("Updating document",
@@ -11815,7 +11840,7 @@ func (dm *DocumentManager) UpdateDocument(uri string, version protocol.Integer, 
                 return nil, fmt.Errorf("document not found: %s", uri)
         }</span>
 
-        <span class="cov0" title="0">oldVersion := doc.Version
+        <span class="cov8" title="1">oldVersion := doc.Version
         oldContentLength := len(doc.Content)
 
         slog.Debug("Current document state",
@@ -11826,7 +11851,7 @@ func (dm *DocumentManager) UpdateDocument(uri string, version protocol.Integer, 
                 "oldLineCount", len(doc.Lines))
 
         // Apply changes to document content
-        for i, change := range changes </span><span class="cov0" title="0">{
+        for i, change := range changes </span><span class="cov8" title="1">{
                 changeStart := time.Now()
 
                 if change.Range == nil </span><span class="cov0" title="0">{
@@ -11836,25 +11861,25 @@ func (dm *DocumentManager) UpdateDocument(uri string, version protocol.Integer, 
                                 "changeIndex", i,
                                 "newContentLength", len(change.Text))
                         doc.Content = []byte(change.Text)
-                }</span> else<span class="cov0" title="0"> {
-                        // Incremental change - for now, we'll implement full replacement
-                        // TODO: Implement proper incremental updates
-                        slog.Debug("Applying incremental change (as full replacement)",
+                }</span> else<span class="cov8" title="1"> {
+                        start := positionToOffset(doc.Content, change.Range.Start)
+                        end := max(start, positionToOffset(doc.Content, change.Range.End))
+                        slog.Debug("Applying incremental change",
                                 "uri", uri,
                                 "changeIndex", i,
-                                "rangeStart", change.Range.Start,
-                                "rangeEnd", change.Range.End,
-                                "newContentLength", len(change.Text))
-                        doc.Content = []byte(change.Text)
+                                "start", start,
+                                "end", end,
+                                "newTextLength", len(change.Text))
+                        doc.Content = slices.Concat(doc.Content[:start:start], []byte(change.Text), doc.Content[end:])
                 }</span>
 
-                <span class="cov0" title="0">slog.Debug("Change applied",
+                <span class="cov8" title="1">slog.Debug("Change applied",
                         "uri", uri,
                         "changeIndex", i,
                         "changeDuration", time.Since(changeStart))</span>
         }
 
-        <span class="cov0" title="0">doc.Version = version
+        <span class="cov8" title="1">doc.Version = version
         doc.Lines = bytes.Split([]byte(doc.Content), []byte("\n"))
 
         slog.Debug("Document content updated",
@@ -11884,7 +11909,7 @@ func (dm *DocumentManager) UpdateDocument(uri string, version protocol.Integer, 
                         Message: fmt.Sprintf("Parse error: %v", err),
                         Code:    "parse_error",
                 })
-        }</span> else<span class="cov0" title="0"> {
+        }</span> else<span class="cov8" title="1"> {
                 slog.Info("Document re-parsed successfully",
                         "uri", uri,
                         "parseDuration", time.Since(parseStart),
@@ -11894,7 +11919,7 @@ func (dm *DocumentManager) UpdateDocument(uri string, version protocol.Integer, 
                         "tokenCount", len(doc.Tokens))
         }</span>
 
-        <span class="cov0" title="0">totalDuration := time.Since(start)
+        <span class="cov8" title="1">totalDuration := time.Since(start)
         slog.Info("Document updated successfully",
                 "uri", uri,
                 "versionChange", fmt.Sprintf("%d -&gt; %d", oldVersion, version),
@@ -11972,7 +11997,7 @@ func (d *Document) parse() error <span class="cov8" title="1">{
                 // highlighting, so report it and keep going.
                 pos := d.byteOffsetToPosition(de.Offset)
                 d.Errors = append(d.Errors, ParseError{
-                        Range:   Range{Start: pos, End: Position{Line: pos.Line, Character: pos.Character + len(d.lineAt(pos.Line))}},
+                        Range:   Range{Start: pos, End: Position{Line: pos.Line, Character: utf16Len([]byte(d.lineAt(pos.Line)))}},
                         Message: de.Msg,
                         Code:    "AF011",
                 })
@@ -12169,42 +12194,55 @@ func (d *Document) lineAt(n int) string <span class="cov8" title="1">{
         <span class="cov8" title="1">return string(d.Lines[n])</span>
 }
 
-// byteOffsetToPosition converts a byte offset to a Position
+// byteOffsetToPosition converts a byte offset to a Position. Characters
+// count UTF-16 code units, as LSP positions do.
 func (d *Document) byteOffsetToPosition(offset int) Position <span class="cov8" title="1">{
-        start := time.Now()
+        return offsetToPosition(d.Content, offset)
+}</span>
 
-        if offset &lt; 0 </span><span class="cov0" title="0">{
-                slog.Debug("Invalid byte offset (negative)",
-                        "uri", d.URI,
-                        "offset", offset)
-                return Position{Line: 0, Character: 0}
-        }</span>
+// positionToOffset converts a Position to a byte offset, clamped to the
+// document.
+func (d *Document) positionToOffset(pos Position) int <span class="cov8" title="1">{
+        return positionToOffset(d.Content, pos)
+}</span>
 
-        <span class="cov8" title="1">line := 0
-        character := 0
-
-        for i := 0; i &lt; len(d.Content) &amp;&amp; i &lt; offset; i++ </span><span class="cov8" title="1">{
-                if d.Content[i] == '\n' </span><span class="cov8" title="1">{
-                        line++
-                        character = 0
-                }</span> else<span class="cov8" title="1"> {
-                        character++
-                }</span>
+func offsetToPosition(src []byte, offset int) Position <span class="cov8" title="1">{
+        offset = max(0, min(offset, len(src)))
+        lineStart := bytes.LastIndexByte(src[:offset], '\n') + 1
+        return Position{
+                Line:      bytes.Count(src[:lineStart], []byte("\n")),
+                Character: utf16Len(src[lineStart:offset]),
         }
+}</span>
 
-        <span class="cov8" title="1">result := Position{Line: line, Character: character}
+func positionToOffset(src []byte, pos Position) int <span class="cov8" title="1">{
+        i := 0
+        for line := 0; line &lt; pos.Line; line++ </span><span class="cov8" title="1">{
+                j := bytes.IndexByte(src[i:], '\n')
+                if j &lt; 0 </span><span class="cov8" title="1">{
+                        return len(src)
+                }</span>
+                <span class="cov8" title="1">i += j + 1</span>
+        }
+        <span class="cov8" title="1">for units := 0; i &lt; len(src) &amp;&amp; src[i] != '\n' &amp;&amp; units &lt; pos.Character; </span><span class="cov8" title="1">{
+                r, size := utf8.DecodeRune(src[i:])
+                units += utf16.RuneLen(r)
+                if units &gt; pos.Character </span><span class="cov0" title="0">{
+                        break</span> // Inside a surrogate pair: stay before the rune.
+                }
+                <span class="cov8" title="1">i += size</span>
+        }
+        <span class="cov8" title="1">return i</span>
+}
 
-        duration := time.Since(start)
-        if debugMode </span><span class="cov0" title="0">{
-                slog.Debug("Byte offset converted to position",
-                        "uri", d.URI,
-                        "offset", offset,
-                        "line", line,
-                        "character", character,
-                        "duration", duration)
+func utf16Len(b []byte) int <span class="cov8" title="1">{
+        n := 0
+        for len(b) &gt; 0 </span><span class="cov8" title="1">{
+                r, size := utf8.DecodeRune(b)
+                n += max(1, utf16.RuneLen(r))
+                b = b[size:]
         }</span>
-
-        <span class="cov8" title="1">return result</span>
+        <span class="cov8" title="1">return n</span>
 }
 
 // GetVariableAt returns the variable at a specific position
@@ -12261,7 +12299,7 @@ func (d *Document) GetCompletionItems(pos Position) []CompletionItem <span class
         }</span>
 
         <span class="cov8" title="1">line := d.Lines[pos.Line]
-        if pos.Character &gt; len(line) </span><span class="cov0" title="0">{
+        if pos.Character &gt; utf16Len(line) </span><span class="cov0" title="0">{
                 slog.Debug("Character position beyond line length",
                         "uri", d.URI,
                         "line", pos.Line,
@@ -12271,7 +12309,7 @@ func (d *Document) GetCompletionItems(pos Position) []CompletionItem <span class
         }</span>
 
         // Check if we're inside a variable declaration context
-        <span class="cov8" title="1">beforeCursor := line[:pos.Character]
+        <span class="cov8" title="1">beforeCursor := line[:positionToOffset(line, Position{Character: pos.Character})]
 
         slog.Debug("Analyzing context for completion",
                 "uri", d.URI,
@@ -12331,19 +12369,12 @@ func (d *Document) GetCompletionItems(pos Position) []CompletionItem <span class
                 }</span>
         }
 
-        // Suggest .title at beginning of line
-        <span class="cov8" title="1">if len(bytes.TrimSpace(beforeCursor)) == 0 || bytes.HasPrefix(bytes.TrimSpace(beforeCursor), []byte(".")) </span><span class="cov0" title="0">{
-                slog.Debug("At line start, suggesting directives", "uri", d.URI)
+        // Suggest directives at the beginning of a line, and .param types
+        <span class="cov8" title="1">directives := d.directiveCompletions(pos, beforeCursor)
+        items = append(items, directives...)
+        itemCount += len(directives)
 
-                items = append(items, CompletionItem{
-                        Label:      ".title",
-                        Kind:       protocol.CompletionItemKindKeyword,
-                        InsertText: ".title ",
-                })
-                itemCount++
-        }</span>
-
-        <span class="cov8" title="1">duration := time.Since(start)
+        duration := time.Since(start)
         slog.Info("Completion items generated",
                 "uri", d.URI,
                 "itemCount", itemCount,
@@ -12384,7 +12415,577 @@ func extractFilename(uri string) string <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file39" style="display: none">/*
+		<pre class="file" id="file39" style="display: none">package lsp
+
+import (
+        "bytes"
+        "errors"
+        "fmt"
+        "net/url"
+        "os"
+        "path/filepath"
+        "regexp"
+        "slices"
+        "strings"
+
+        "github.com/omniaura/agentflow/pkg/decl"
+        "github.com/omniaura/agentflow/pkg/format"
+        "github.com/omniaura/agentflow/pkg/gen/gogen"
+        "github.com/omniaura/agentflow/pkg/lint"
+        "github.com/omniaura/agentflow/pkg/sqlcgo"
+        "github.com/omniaura/agentflow/pkg/token"
+        "github.com/omniaura/agentflow/pkg/token/kind"
+        "github.com/peyton-spencer/caseconv/bytcase"
+        protocol "github.com/tliron/glsp/protocol_3_16"
+)
+
+func (r Range) protocol() protocol.Range <span class="cov8" title="1">{
+        return protocol.Range{
+                Start: protocol.Position{Line: protocol.UInteger(r.Start.Line), Character: protocol.UInteger(r.Start.Character)},
+                End:   protocol.Position{Line: protocol.UInteger(r.End.Line), Character: protocol.UInteger(r.End.Character)},
+        }
+}</span>
+
+func (d *Document) rangeOf(start, end int) Range <span class="cov8" title="1">{
+        return Range{Start: d.byteOffsetToPosition(start), End: d.byteOffsetToPosition(end)}
+}</span>
+
+// Diagnostics returns the parse errors and af lint diagnostics of the
+// document, with their codes.
+func (d *Document) Diagnostics() []protocol.Diagnostic <span class="cov8" title="1">{
+        out := []protocol.Diagnostic{}
+        for _, e := range d.Errors </span><span class="cov8" title="1">{
+                if e.Code == "AF011" </span><span class="cov8" title="1">{
+                        continue</span> // af lint reports declaration errors too.
+                }
+                <span class="cov0" title="0">out = append(out, diagnostic(e.Range, protocol.DiagnosticSeverityError, e.Code, e.Message))</span>
+        }
+        <span class="cov8" title="1">ds, err := lint.Lint(extractFilename(d.URI), d.Content)
+        if err != nil </span><span class="cov0" title="0">{
+                return out
+        }</span>
+        <span class="cov8" title="1">starts := lineStartOffsets(d.Content)
+        for _, ld := range ds </span><span class="cov8" title="1">{
+                if ld.Line &lt; 1 || ld.Line &gt; len(starts) </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">start := min(len(d.Content), starts[ld.Line-1]+ld.Column-1)
+                // Underline the word at the diagnostic, or the rest of its line.
+                end := start
+                for end &lt; len(d.Content) &amp;&amp; d.Content[end] != '\n' &amp;&amp; d.Content[end] != ' ' </span><span class="cov8" title="1">{
+                        end++
+                }</span>
+                <span class="cov8" title="1">if end == start </span><span class="cov0" title="0">{
+                        end = lineEnd(d.Content, start, len(d.Content))
+                }</span>
+                <span class="cov8" title="1">severity := protocol.DiagnosticSeverityError
+                if ld.Severity == lint.SeverityWarning </span><span class="cov8" title="1">{
+                        severity = protocol.DiagnosticSeverityWarning
+                }</span>
+                <span class="cov8" title="1">out = append(out, diagnostic(d.rangeOf(start, end), severity, ld.Code, ld.Message))</span>
+        }
+        <span class="cov8" title="1">return out</span>
+}
+
+func diagnostic(r Range, severity protocol.DiagnosticSeverity, code, msg string) protocol.Diagnostic <span class="cov8" title="1">{
+        src := "agentflow"
+        dg := protocol.Diagnostic{Range: r.protocol(), Severity: &amp;severity, Source: &amp;src, Message: msg}
+        if code != "" </span><span class="cov8" title="1">{
+                dg.Code = &amp;protocol.IntegerOrString{Value: code}
+        }</span>
+        <span class="cov8" title="1">return dg</span>
+}
+
+// lineEnd returns the offset of the first newline in src[start:end], or end.
+func lineEnd(src []byte, start, end int) int <span class="cov8" title="1">{
+        if i := bytes.IndexByte(src[start:end], '\n'); i &gt;= 0 </span><span class="cov8" title="1">{
+                return start + i
+        }</span>
+        <span class="cov0" title="0">return end</span>
+}
+
+func lineStartOffsets(src []byte) []int <span class="cov8" title="1">{
+        starts := []int{0}
+        for i, c := range src </span><span class="cov8" title="1">{
+                if c == '\n' </span><span class="cov8" title="1">{
+                        starts = append(starts, i+1)
+                }</span>
+        }
+        <span class="cov8" title="1">return starts</span>
+}
+
+// FormatEdits returns the edits that make the document af fmt formatted:
+// none when it already is.
+func (d *Document) FormatEdits() ([]protocol.TextEdit, error) <span class="cov8" title="1">{
+        formatted, err := format.Format(extractFilename(d.URI), d.Content)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">if bytes.Equal(formatted, d.Content) </span><span class="cov8" title="1">{
+                return []protocol.TextEdit{}, nil
+        }</span>
+        <span class="cov8" title="1">return []protocol.TextEdit{{Range: d.rangeOf(0, len(d.Content)).protocol(), NewText: string(formatted)}}, nil</span>
+}
+
+// loop is a &lt;*path []T as alias&gt; ... &lt;/path&gt; block.
+type loop struct {
+        alias                string
+        aliasStart, aliasEnd int
+        // The alias is in scope from the loop's tag to its closing tag.
+        start, end int
+}
+
+var aliasRE = regexp.MustCompile(`\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*$`)
+
+func (d *Document) loops() []loop <span class="cov8" title="1">{
+        var out []loop
+        toks := d.Tokens
+        for i := 0; i+2 &lt; len(toks); i++ </span><span class="cov8" title="1">{
+                if toks[i].Kind != kind.DirectiveLoop || toks[i+1].Kind != kind.VarName </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">src := string(toks[i+1].Get(d.Content))
+                closeIdx := -1
+                for j := i + 1; j &lt; len(toks); j++ </span><span class="cov8" title="1">{
+                        if toks[j].Kind == kind.CloseBracket </span><span class="cov8" title="1">{
+                                closeIdx = j
+                                break</span>
+                        }
+                }
+                <span class="cov8" title="1">if closeIdx &lt; 0 </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">tagText := d.Content[toks[i+1].End:toks[closeIdx].Start]
+                m := aliasRE.FindSubmatchIndex(tagText)
+                if m == nil </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">l := loop{
+                        alias:      string(tagText[m[2]:m[3]]),
+                        aliasStart: toks[i+1].End + m[2],
+                        aliasEnd:   toks[i+1].End + m[3],
+                        start:      toks[i].Start,
+                        end:        len(d.Content),
+                }
+                for j := closeIdx; j+1 &lt; len(toks); j++ </span><span class="cov8" title="1">{
+                        if toks[j].Kind == kind.DirectiveEnd &amp;&amp; toks[j+1].Kind == kind.VarName &amp;&amp; string(toks[j+1].Get(d.Content)) == src </span><span class="cov8" title="1">{
+                                l.end = toks[j+1].End
+                                break</span>
+                        }
+                }
+                <span class="cov8" title="1">out = append(out, l)</span>
+        }
+        <span class="cov8" title="1">return out</span>
+}
+
+// aliasAt returns the innermost loop whose alias name is in scope at off.
+func aliasAt(loops []loop, name string, off int) *loop <span class="cov8" title="1">{
+        var best *loop
+        for i := range loops </span><span class="cov8" title="1">{
+                l := &amp;loops[i]
+                if l.alias == name &amp;&amp; off &gt;= l.start &amp;&amp; off &lt;= l.end &amp;&amp; (best == nil || l.start &gt; best.start) </span><span class="cov8" title="1">{
+                        best = l
+                }</span>
+        }
+        <span class="cov8" title="1">return best</span>
+}
+
+// segmentAt returns the index and byte range of the dotted path segment of
+// tok that contains off.
+func segmentAt(src []byte, tok token.T, off int) (int, int, int) <span class="cov8" title="1">{
+        start := tok.Start
+        for i, seg := range strings.Split(string(tok.Get(src)), ".") </span><span class="cov8" title="1">{
+                end := start + len(seg)
+                if off &lt;= end </span><span class="cov8" title="1">{
+                        return i, start, end
+                }</span>
+                <span class="cov8" title="1">start = end + 1</span>
+        }
+        <span class="cov0" title="0">return -1, 0, 0</span>
+}
+
+func (d *Document) tokenAt(off int, kinds ...kind.Kind) (token.T, bool) <span class="cov8" title="1">{
+        for _, t := range d.Tokens </span><span class="cov8" title="1">{
+                if off &gt;= t.Start &amp;&amp; off &lt;= t.End &amp;&amp; slices.Contains(kinds, t.Kind) </span><span class="cov8" title="1">{
+                        return t, true
+                }</span>
+        }
+        <span class="cov8" title="1">return token.T{}, false</span>
+}
+
+func (d *Document) path() string <span class="cov8" title="1">{
+        u, err := url.Parse(d.URI)
+        if err != nil || u.Scheme != "file" </span><span class="cov0" title="0">{
+                return ""
+        }</span>
+        <span class="cov8" title="1">return u.Path</span>
+}
+
+func fileURI(path string) string <span class="cov8" title="1">{
+        return (&amp;url.URL{Scheme: "file", Path: path}).String()
+}</span>
+
+// Definition returns where the symbol at pos is defined:
+//   - a variable: its first typed use, or its first use; a loop alias: the
+//     loop that binds it
+//   - a .title or .tool name: the Go type or variable generated for it
+//   - a .route query: the sqlc method that runs it
+func (d *Document) Definition(pos Position) []protocol.Location <span class="cov8" title="1">{
+        off := d.positionToOffset(pos)
+        if tok, ok := d.tokenAt(off, kind.VarName); ok </span><span class="cov8" title="1">{
+                return d.variableDefinition(tok, off)
+        }</span>
+        <span class="cov8" title="1">if tok, ok := d.tokenAt(off, kind.TitleText); ok </span><span class="cov8" title="1">{
+                return d.goDefinition(`type ` + string(bytcase.ToCamel(tok.Get(d.Content))) + ` struct`)
+        }</span>
+        <span class="cov8" title="1">if tok, ok := d.tokenAt(off, kind.Section); ok </span><span class="cov8" title="1">{
+                lineEnd := lineEnd(d.Content, tok.Start, tok.End)
+                if off &gt; lineEnd </span><span class="cov8" title="1">{
+                        return nil
+                }</span>
+                <span class="cov8" title="1">sec, err := decl.ParseSection(d.Content, tok.Start, tok.End)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil
+                }</span>
+                <span class="cov8" title="1">switch s := sec.(type) </span>{
+                case *decl.Tool:<span class="cov8" title="1">
+                        name := string(bytcase.ToCamel([]byte(strings.ReplaceAll(s.Name, "-", "_"))))
+                        return d.goDefinition(`var ` + name + `Tool = `)</span>
+                case *decl.Route:<span class="cov8" title="1">
+                        if off &lt; s.QueryOffset </span><span class="cov0" title="0">{
+                                return nil
+                        }</span>
+                        <span class="cov8" title="1">return d.queryDefinition(s.Query)</span>
+                }
+        }
+        <span class="cov0" title="0">return nil</span>
+}
+
+func (d *Document) variableDefinition(tok token.T, off int) []protocol.Location <span class="cov8" title="1">{
+        seg, segStart, segEnd := segmentAt(d.Content, tok, off)
+        if seg &lt; 0 </span><span class="cov0" title="0">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">segs := strings.Split(string(tok.Get(d.Content)), ".")
+        if seg == 0 </span><span class="cov8" title="1">{
+                if l := aliasAt(d.loops(), segs[0], tok.Start); l != nil </span><span class="cov8" title="1">{
+                        return []protocol.Location{{URI: d.URI, Range: d.rangeOf(l.aliasStart, l.aliasEnd).protocol()}}
+                }</span>
+        }
+        <span class="cov8" title="1">prefix := strings.Join(segs[:seg+1], ".")
+        var first *token.T
+        for i, t := range d.Tokens </span><span class="cov8" title="1">{
+                if t.Kind != kind.VarName </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">p := string(t.Get(d.Content))
+                if p != prefix &amp;&amp; !strings.HasPrefix(p, prefix+".") </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">if first == nil </span><span class="cov8" title="1">{
+                        first = &amp;d.Tokens[i]
+                }</span>
+                <span class="cov8" title="1">if p == prefix &amp;&amp; i+2 &lt; len(d.Tokens) &amp;&amp; d.Tokens[i+1].Kind == kind.Whitespace &amp;&amp; d.Tokens[i+2].Kind == kind.TypeName </span><span class="cov8" title="1">{
+                        first = &amp;d.Tokens[i]
+                        break</span>
+                }
+        }
+        <span class="cov8" title="1">if first == nil </span><span class="cov0" title="0">{
+                first = &amp;tok
+        }</span>
+        <span class="cov8" title="1">start := first.Start + (segStart - tok.Start)
+        return []protocol.Location{{URI: d.URI, Range: d.rangeOf(start, start+(segEnd-segStart)).protocol()}}</span>
+}
+
+// goDefinition finds the line starting with prefix in the generated
+// _af.go next to the document.
+func (d *Document) goDefinition(prefix string) []protocol.Location <span class="cov8" title="1">{
+        p := d.path()
+        if p == "" </span><span class="cov0" title="0">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">gen := strings.TrimSuffix(p, ".af") + "_af.go"
+        b, err := os.ReadFile(gen)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">for i, line := range strings.Split(string(b), "\n") </span><span class="cov8" title="1">{
+                if strings.HasPrefix(line, prefix) </span><span class="cov8" title="1">{
+                        name := strings.Fields(prefix)[1]
+                        col := strings.Index(line, name)
+                        return []protocol.Location{{URI: fileURI(gen), Range: Range{Start: Position{Line: i, Character: col}, End: Position{Line: i, Character: col + len(name)}}.protocol()}}
+                }</span>
+        }
+        <span class="cov0" title="0">return nil</span>
+}
+
+func (d *Document) queryDefinition(query string) []protocol.Location <span class="cov8" title="1">{
+        p := d.path()
+        if p == "" </span><span class="cov0" title="0">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">repo, err := sqlcgo.Find(filepath.Dir(p))
+        if err != nil </span><span class="cov0" title="0">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">_, q, err := repo.Lookup(query)
+        if err != nil || q.File == "" </span><span class="cov0" title="0">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">line := max(0, q.Line-1)
+        return []protocol.Location{{URI: fileURI(q.File), Range: Range{Start: Position{Line: line}, End: Position{Line: line}}.protocol()}}</span>
+}
+
+var identRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// ErrNoSymbol means there is nothing to rename at a position.
+var ErrNoSymbol = errors.New("no variable or loop alias here")
+
+// Rename renames the path segment of the variable at pos, everywhere it
+// appears with the same prefix, or the loop alias at pos within its loop.
+func (d *Document) Rename(pos Position, newName string) (*protocol.WorkspaceEdit, error) <span class="cov8" title="1">{
+        if !identRE.MatchString(newName) </span><span class="cov8" title="1">{
+                return nil, fmt.Errorf("%q is not an identifier", newName)
+        }</span>
+        <span class="cov8" title="1">off := d.positionToOffset(pos)
+        loops := d.loops()
+        var target *loop
+        var prefix []string
+        seg := 0
+        if tok, ok := d.tokenAt(off, kind.VarName); ok </span><span class="cov8" title="1">{
+                var segStart int
+                seg, segStart, _ = segmentAt(d.Content, tok, off)
+                segs := strings.Split(string(tok.Get(d.Content)), ".")
+                if seg &lt; 0 </span><span class="cov0" title="0">{
+                        return nil, ErrNoSymbol
+                }</span>
+                <span class="cov8" title="1">_ = segStart
+                if seg == 0 </span><span class="cov8" title="1">{
+                        target = aliasAt(loops, segs[0], tok.Start)
+                }</span>
+                <span class="cov8" title="1">prefix = segs[:seg+1]</span>
+        } else<span class="cov8" title="1"> {
+                for i := range loops </span><span class="cov8" title="1">{
+                        if off &gt;= loops[i].aliasStart &amp;&amp; off &lt;= loops[i].aliasEnd </span><span class="cov8" title="1">{
+                                target = &amp;loops[i]
+                        }</span>
+                }
+                <span class="cov8" title="1">if target == nil </span><span class="cov8" title="1">{
+                        return nil, ErrNoSymbol
+                }</span>
+        }
+
+        <span class="cov8" title="1">var edits []protocol.TextEdit
+        replace := func(start, end int) </span><span class="cov8" title="1">{
+                edits = append(edits, protocol.TextEdit{Range: d.rangeOf(start, end).protocol(), NewText: newName})
+        }</span>
+        <span class="cov8" title="1">if target != nil </span><span class="cov8" title="1">{
+                replace(target.aliasStart, target.aliasEnd)
+        }</span>
+        <span class="cov8" title="1">for _, t := range d.Tokens </span><span class="cov8" title="1">{
+                if t.Kind != kind.VarName </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">segs := strings.Split(string(t.Get(d.Content)), ".")
+                bound := aliasAt(loops, segs[0], t.Start)
+                if target != nil </span><span class="cov8" title="1">{
+                        if bound != target </span><span class="cov8" title="1">{
+                                continue</span>
+                        }
+                        <span class="cov8" title="1">replace(t.Start, t.Start+len(segs[0]))
+                        continue</span>
+                }
+                // A path whose head is a loop alias names the alias, not the
+                // variable being renamed.
+                <span class="cov8" title="1">if bound != nil || len(segs) &lt;= seg || !slices.Equal(segs[:seg+1], prefix) </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">start := t.Start + len(strings.Join(segs[:seg], "."))
+                if seg &gt; 0 </span><span class="cov8" title="1">{
+                        start++
+                }</span>
+                <span class="cov8" title="1">replace(start, start+len(segs[seg]))</span>
+        }
+        <span class="cov8" title="1">return &amp;protocol.WorkspaceEdit{Changes: map[protocol.DocumentUri][]protocol.TextEdit{d.URI: edits}}, nil</span>
+}
+
+// SectionSymbols returns a symbol per .tool and .route section.
+func (d *Document) SectionSymbols() []protocol.DocumentSymbol <span class="cov8" title="1">{
+        var out []protocol.DocumentSymbol
+        for _, t := range d.Tokens </span><span class="cov8" title="1">{
+                if t.Kind != kind.Section </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">sec, err := decl.ParseSection(d.Content, t.Start, t.End)
+                if err != nil </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">header := lineEnd(d.Content, t.Start, t.End)
+                sym := protocol.DocumentSymbol{
+                        Range:          d.rangeOf(t.Start, len(bytes.TrimRight(d.Content[:t.End], " \t\r\n"))).protocol(),
+                        SelectionRange: d.rangeOf(t.Start, header).protocol(),
+                }
+                switch s := sec.(type) </span>{
+                case *decl.Tool:<span class="cov8" title="1">
+                        sym.Name, sym.Kind = s.Name, protocol.SymbolKindFunction
+                        detail := "tool"
+                        sym.Detail = &amp;detail
+                        for _, p := range s.Params </span><span class="cov8" title="1">{
+                                sym.Children = append(sym.Children, paramSymbol(d, p))
+                        }</span>
+                case *decl.Route:<span class="cov8" title="1">
+                        sym.Name, sym.Kind = s.Method+" "+s.Path, protocol.SymbolKindMethod
+                        detail := "route → " + s.Query
+                        sym.Detail = &amp;detail</span>
+                }
+                <span class="cov8" title="1">out = append(out, sym)</span>
+        }
+        <span class="cov8" title="1">return out</span>
+}
+
+func paramSymbol(d *Document, p *decl.Param) protocol.DocumentSymbol <span class="cov8" title="1">{
+        lineEnd := lineEnd(d.Content, p.Offset, len(d.Content))
+        detail := p.Type.String()
+        if p.Optional </span><span class="cov0" title="0">{
+                detail += "?"
+        }</span>
+        <span class="cov8" title="1">sym := protocol.DocumentSymbol{
+                Name: p.Name, Detail: &amp;detail, Kind: protocol.SymbolKindField,
+                Range: d.rangeOf(p.Offset, lineEnd).protocol(), SelectionRange: d.rangeOf(p.Offset, lineEnd).protocol(),
+        }
+        for _, c := range p.Children </span><span class="cov8" title="1">{
+                sym.Children = append(sym.Children, paramSymbol(d, c))
+        }</span>
+        <span class="cov8" title="1">return sym</span>
+}
+
+// sectionDirectiveAt returns the directive that opened the declaration
+// section containing off, such as ".tool", or "" outside sections. It reads
+// the header, so it works while the section does not parse yet.
+func (d *Document) sectionDirectiveAt(off int) string <span class="cov8" title="1">{
+        for _, t := range d.Tokens </span><span class="cov8" title="1">{
+                if t.Kind == kind.Section &amp;&amp; off &gt;= t.Start &amp;&amp; off &lt;= t.End </span><span class="cov8" title="1">{
+                        for _, dir := range decl.SectionDirectives </span><span class="cov8" title="1">{
+                                if bytes.HasPrefix(d.Content[t.Start:], []byte(dir)) </span><span class="cov8" title="1">{
+                                        return dir
+                                }</span>
+                        }
+                }
+        }
+        <span class="cov8" title="1">return ""</span>
+}
+
+var paramTypeRE = regexp.MustCompile(`^\.param\s+[A-Za-z_][A-Za-z0-9_.\[\]]*\??\s+\S*$`)
+
+// directiveCompletions suggests directives at the start of a line, and
+// types after a .param name.
+func (d *Document) directiveCompletions(pos Position, beforeCursor []byte) []CompletionItem <span class="cov8" title="1">{
+        var items []CompletionItem
+        if paramTypeRE.Match(beforeCursor) &amp;&amp; d.sectionDirectiveAt(d.positionToOffset(pos)) == ".tool" </span><span class="cov8" title="1">{
+                for _, typ := range []string{"string", "int", "float", "bool", "enum()", "object", "any", "[]string", "[]int", "[]object"} </span><span class="cov8" title="1">{
+                        items = append(items, CompletionItem{Label: typ, Kind: protocol.CompletionItemKindTypeParameter, Detail: "parameter type"})
+                }</span>
+                <span class="cov8" title="1">return items</span>
+        }
+        <span class="cov8" title="1">trimmed := bytes.TrimSpace(beforeCursor)
+        if len(beforeCursor) != len(trimmed) || (len(trimmed) &gt; 0 &amp;&amp; trimmed[0] != '.') || bytes.ContainsAny(trimmed, " \t") </span><span class="cov8" title="1">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">add := func(label, detail string) </span><span class="cov8" title="1">{
+                items = append(items, CompletionItem{Label: label, Kind: protocol.CompletionItemKindKeyword, Detail: detail, InsertText: label + " "})
+        }</span>
+        // The line start is inside the section the line would continue.
+        <span class="cov8" title="1">lineStart := d.positionToOffset(Position{Line: pos.Line})
+        switch d.sectionDirectiveAt(max(0, lineStart-1)) </span>{
+        case ".tool":<span class="cov8" title="1">
+                add(".param", "tool parameter: .param name [type] [description]")
+                add(".maxbytes", "cap the tool's arguments")</span>
+        case ".route":<span class="cov8" title="1">
+                add(".auth", "arguments read from the caller")
+                add(".public", "serve without authentication")
+                add(".status", "success status code")
+                add(".maxbytes", "cap the request body")</span>
+        }
+        <span class="cov8" title="1">add(".title", "start a prompt")
+        add(".tool", "declare an LLM tool: .tool name")
+        add(".route", "serve a sqlc query: .route METHOD /path Query")
+        return items</span>
+}
+
+// SectionHover describes the .tool or .route header at pos in Markdown:
+// a tool's parameters, or how a route binds its query's arguments.
+func (d *Document) SectionHover(pos Position) string <span class="cov8" title="1">{
+        off := d.positionToOffset(pos)
+        tok, ok := d.tokenAt(off, kind.Section)
+        if !ok </span><span class="cov0" title="0">{
+                return ""
+        }</span>
+        <span class="cov8" title="1">header := lineEnd(d.Content, tok.Start, tok.End)
+        if off &gt; header </span><span class="cov0" title="0">{
+                return ""
+        }</span>
+        <span class="cov8" title="1">sec, err := decl.ParseSection(d.Content, tok.Start, tok.End)
+        if err != nil </span><span class="cov0" title="0">{
+                return ""
+        }</span>
+        <span class="cov8" title="1">var b strings.Builder
+        switch s := sec.(type) </span>{
+        case *decl.Tool:<span class="cov8" title="1">
+                fmt.Fprintf(&amp;b, "**tool %s**\n\n", s.Name)
+                var walk func(indent string, ps []*decl.Param)
+                walk = func(indent string, ps []*decl.Param) </span><span class="cov8" title="1">{
+                        for _, p := range ps </span><span class="cov8" title="1">{
+                                opt := ""
+                                if p.Optional </span><span class="cov0" title="0">{
+                                        opt = "?"
+                                }</span>
+                                <span class="cov8" title="1">fmt.Fprintf(&amp;b, "%s- `%s%s` %s", indent, p.Name, opt, p.Type)
+                                if p.Description != "" </span><span class="cov0" title="0">{
+                                        b.WriteString(": " + p.Description)
+                                }</span>
+                                <span class="cov8" title="1">b.WriteString("\n")
+                                walk(indent+"  ", p.Children)</span>
+                        }
+                }
+                <span class="cov8" title="1">walk("", s.Params)
+                if len(s.Params) == 0 </span><span class="cov0" title="0">{
+                        b.WriteString("No parameters.\n")
+                }</span>
+        case *decl.Route:<span class="cov8" title="1">
+                fmt.Fprintf(&amp;b, "**%s %s** → `%s`\n\n", s.Method, s.Path, s.Query)
+                p := d.path()
+                if p == "" </span><span class="cov0" title="0">{
+                        break</span>
+                }
+                <span class="cov8" title="1">repo, err := sqlcgo.Find(filepath.Dir(p))
+                if err != nil </span><span class="cov0" title="0">{
+                        fmt.Fprintf(&amp;b, "%v\n", err)
+                        break</span>
+                }
+                <span class="cov8" title="1">pkg, q, err := repo.Lookup(s.Query)
+                if err != nil </span><span class="cov0" title="0">{
+                        fmt.Fprintf(&amp;b, "%v\n", err)
+                        break</span>
+                }
+                <span class="cov8" title="1">bindings, err := gogen.Bind(s, pkg, q)
+                if err != nil </span><span class="cov0" title="0">{
+                        fmt.Fprintf(&amp;b, "%v\n", err)
+                        break</span>
+                }
+                <span class="cov8" title="1">fmt.Fprintf(&amp;b, "`%s.%s` is `%s`.\n\n", pkg.Name, q.Name, q.Kind)
+                for _, bd := range bindings </span><span class="cov8" title="1">{
+                        from := map[string]string{"path": "path", "auth": "caller", "query": "query string", "body": "JSON body"}[bd.Source]
+                        fmt.Fprintf(&amp;b, "- `%s` %s ← %s\n", bd.Arg.JSON, bd.Arg.Type.Expr, from)
+                }</span>
+                <span class="cov8" title="1">if !s.Public </span><span class="cov8" title="1">{
+                        b.WriteString("\nRequires authentication.\n")
+                }</span>
+        }
+        <span class="cov8" title="1">return b.String()</span>
+}
+</pre>
+		
+		<pre class="file" id="file40" style="display: none">/*
 Copyright © 2024 Omni Aura peyton@omniaura.co
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -12638,13 +13239,12 @@ func lineFields(line []byte, off, n int) []field <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file40" style="display: none">package lsp
+		<pre class="file" id="file41" style="display: none">package lsp
 
 import (
         "fmt"
         "strings"
 
-        "github.com/omniaura/agentflow/pkg/token"
         "github.com/omniaura/agentflow/pkg/token/kind"
 )
 
@@ -12712,41 +13312,17 @@ var operatorDocs = map[string]OperatorInfo{
 }
 
 func (d *Document) GetOperatorAt(pos Position) *OperatorInfo <span class="cov0" title="0">{
-        line := int(pos.Line)
-        character := int(pos.Character)
-
-        if line &gt;= len(d.Lines) </span><span class="cov0" title="0">{
-                return nil
-        }</span>
-
-        <span class="cov0" title="0">lineText := d.Lines[line]
-        if character &gt;= len(lineText) </span><span class="cov0" title="0">{
-                return nil
-        }</span>
-
-        <span class="cov0" title="0">tokens, _ := token.Tokenize([]byte(lineText))
-
-        currentPos := 0
-        for _, tok := range tokens </span><span class="cov0" title="0">{
-                txt := tok.Get(lineText)
-                tokenStart := currentPos
-                tokenEnd := currentPos + len(txt)
-
-                if character &gt;= tokenStart &amp;&amp; character &lt; tokenEnd &amp;&amp; tok.Kind == kind.Operator </span><span class="cov0" title="0">{
-                        if info, exists := operatorDocs[string(txt)]; exists </span><span class="cov0" title="0">{
-                                return &amp;info
-                        }</span>
+        off := d.positionToOffset(pos)
+        for _, tok := range d.Tokens </span><span class="cov0" title="0">{
+                if tok.Kind != kind.Operator || off &lt; tok.Start || off &gt;= tok.End </span><span class="cov0" title="0">{
+                        continue</span>
                 }
-
-                <span class="cov0" title="0">currentPos = tokenEnd
-                if len(txt) &gt; 0 </span><span class="cov0" title="0">{
-                        currentPos++
+                <span class="cov0" title="0">if info, ok := operatorDocs[string(tok.Get(d.Content))]; ok </span><span class="cov0" title="0">{
+                        return &amp;info
                 }</span>
         }
-
         <span class="cov0" title="0">return nil</span>
 }
-
 func formatOperatorHover(info *OperatorInfo) string <span class="cov0" title="0">{
         var content strings.Builder
 
@@ -12764,7 +13340,7 @@ func formatOperatorHover(info *OperatorInfo) string <span class="cov0" title="0"
 }
 </pre>
 		
-		<pre class="file" id="file41" style="display: none">/*
+		<pre class="file" id="file42" style="display: none">/*
 Copyright © 2024 Omni Aura peyton@omniaura.co
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -12820,6 +13396,9 @@ func NewServer(debug bool) *server.Server <span class="cov0" title="0">{
                 TextDocumentHover:              textDocumentHover,
                 TextDocumentDocumentSymbol:     textDocumentDocumentSymbol,
                 TextDocumentSemanticTokensFull: textDocumentSemanticTokensFull,
+                TextDocumentFormatting:         textDocumentFormatting,
+                TextDocumentDefinition:         textDocumentDefinition,
+                TextDocumentRename:             textDocumentRename,
         }
 
         s := server.NewServer(&amp;handler, "AgentFlow LSP", debug)
@@ -12853,6 +13432,9 @@ func initialize(context *glsp.Context, params *protocol.InitializeParams) (any, 
                 TriggerCharacters: []string{"&lt;", "!", "?", ".", " "},
         }
         capabilities.DocumentSymbolProvider = ptrconv.Bool(true)
+        capabilities.DocumentFormattingProvider = ptrconv.Bool(true)
+        capabilities.DefinitionProvider = ptrconv.Bool(true)
+        capabilities.RenameProvider = ptrconv.Bool(true)
 
         // Configure semantic tokens capability
         capabilities.SemanticTokensProvider = protocol.SemanticTokensOptions{
@@ -13231,6 +13813,10 @@ func textDocumentHover(context *glsp.Context, params *protocol.HoverParams) (*pr
                 <span class="cov0" title="0">return result, nil</span>
         }
 
+        <span class="cov0" title="0">if md := doc.SectionHover(pos); md != "" </span><span class="cov0" title="0">{
+                return &amp;protocol.Hover{Contents: protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: md}}, nil
+        }</span>
+
         <span class="cov0" title="0">slog.Debug("No hover information found at position",
                 "uri", uri,
                 "line", line,
@@ -13316,7 +13902,9 @@ func textDocumentDocumentSymbol(context *glsp.Context, params *protocol.Document
                 symbols = append(symbols, symbol)
         }</span>
 
-        <span class="cov0" title="0">slog.Info("Document symbols generated",
+        <span class="cov0" title="0">symbols = append(symbols, doc.SectionSymbols()...)
+
+        slog.Info("Document symbols generated",
                 "uri", uri,
                 "titleCount", len(doc.Titles),
                 "variableCount", len(doc.Variables),
@@ -13368,32 +13956,9 @@ func textDocumentSemanticTokensFull(context *glsp.Context, params *protocol.Sema
 func publishDiagnostics(context *glsp.Context, doc *Document) <span class="cov0" title="0">{
         start := time.Now()
 
-        // Initialize with an empty array (never nil) to avoid client errors
-        diagnostics := []protocol.Diagnostic{}
+        diagnostics := doc.Diagnostics()
 
-        // Convert parse errors to diagnostics
-        for _, parseError := range doc.Errors </span><span class="cov0" title="0">{
-                severity := protocol.DiagnosticSeverityError
-                diagnostic := protocol.Diagnostic{
-                        Range: protocol.Range{
-                                Start: protocol.Position{
-                                        Line:      protocol.UInteger(parseError.Range.Start.Line),
-                                        Character: protocol.UInteger(parseError.Range.Start.Character),
-                                },
-                                End: protocol.Position{
-                                        Line:      protocol.UInteger(parseError.Range.End.Line),
-                                        Character: protocol.UInteger(parseError.Range.End.Character),
-                                },
-                        },
-                        Severity: &amp;severity, // Use error severity
-                        Source:   ptrconv.Str("agentflow"),
-                        Message:  parseError.Message,
-                        Code:     &amp;protocol.IntegerOrString{Value: parseError.Code},
-                }
-                diagnostics = append(diagnostics, diagnostic)
-        }</span>
-
-        <span class="cov0" title="0">publishParams := protocol.PublishDiagnosticsParams{
+        publishParams := protocol.PublishDiagnosticsParams{
                 URI: doc.URI,
                 // Version:     &amp;doc.Version, // optional
                 Diagnostics: diagnostics,
@@ -13441,18 +14006,18 @@ func getClientName(clientInfo interface{}) string <span class="cov0" title="0">{
         <span class="cov0" title="0">return "unknown"</span>
 }
 
-func protocolPositionToPosition(pos protocol.Position) Position <span class="cov0" title="0">{
+func protocolPositionToPosition(pos protocol.Position) Position <span class="cov8" title="1">{
         return Position{
                 Line:      protocolUIntegerToInt(pos.Line),
                 Character: protocolUIntegerToInt(pos.Character),
         }
 }</span>
 
-func protocolUIntegerToInt(value protocol.UInteger) int <span class="cov0" title="0">{
+func protocolUIntegerToInt(value protocol.UInteger) int <span class="cov8" title="1">{
         if uint64(value) &gt; uint64(math.MaxInt) </span><span class="cov0" title="0">{
                 return math.MaxInt
         }</span>
-        <span class="cov0" title="0">return int(value)</span>
+        <span class="cov8" title="1">return int(value)</span>
 }
 
 func protocolIntegerToInt(value protocol.Integer) int <span class="cov0" title="0">{
@@ -13578,9 +14143,33 @@ func jsonFloatToInt(value float64) (int, bool) <span class="cov8" title="1">{
         }</span>
         <span class="cov8" title="1">return int(value), true</span>
 }
+
+func textDocumentFormatting(context *glsp.Context, params *protocol.DocumentFormattingParams) ([]protocol.TextEdit, error) <span class="cov0" title="0">{
+        doc, ok := documents.GetDocument(params.TextDocument.URI)
+        if !ok </span><span class="cov0" title="0">{
+                return nil, nil
+        }</span>
+        <span class="cov0" title="0">return doc.FormatEdits()</span>
+}
+
+func textDocumentDefinition(context *glsp.Context, params *protocol.DefinitionParams) (any, error) <span class="cov0" title="0">{
+        doc, ok := documents.GetDocument(params.TextDocument.URI)
+        if !ok </span><span class="cov0" title="0">{
+                return nil, nil
+        }</span>
+        <span class="cov0" title="0">return doc.Definition(protocolPositionToPosition(params.Position)), nil</span>
+}
+
+func textDocumentRename(context *glsp.Context, params *protocol.RenameParams) (*protocol.WorkspaceEdit, error) <span class="cov0" title="0">{
+        doc, ok := documents.GetDocument(params.TextDocument.URI)
+        if !ok </span><span class="cov0" title="0">{
+                return nil, nil
+        }</span>
+        <span class="cov0" title="0">return doc.Rename(protocolPositionToPosition(params.Position), params.NewName)</span>
+}
 </pre>
 		
-		<pre class="file" id="file42" style="display: none">package ptrconv
+		<pre class="file" id="file43" style="display: none">package ptrconv
 
 func Str[T ~string](s T) *T    <span class="cov0" title="0">{ return &amp;s }</span>
 func Int[T ~int](i T) *T       <span class="cov0" title="0">{ return &amp;i }</span>
@@ -13599,7 +14188,7 @@ func StrNil[T ~string](s T) *T <span class="cov0" title="0">{
 }
 </pre>
 		
-		<pre class="file" id="file43" style="display: none">// Package sqlcgo finds the Go packages sqlc generates and reads the
+		<pre class="file" id="file44" style="display: none">// Package sqlcgo finds the Go packages sqlc generates and reads the
 // signatures of their queries, so af gen can serve them as HTTP routes.
 //
 // It reads sqlc's output syntactically, without type checking, so it works
@@ -13673,6 +14262,9 @@ type Query struct {
         Args []Field
         // Result is the row type of :one and :many, or "" otherwise.
         Result Type
+        // File and Line locate the query's method in sqlc's output.
+        File string
+        Line int
 }
 
 // Package is one sqlc-generated Go package.
@@ -13913,7 +14505,8 @@ func LoadPackage(dir string) (*Package, error) <span class="cov8" title="1">{
                 if !ok </span><span class="cov8" title="1">{
                         continue</span>
                 }
-                <span class="cov8" title="1">query := &amp;Query{Name: name, Kind: kind}
+                <span class="cov8" title="1">pos := fset.Position(m.decl.Name.Pos())
+                query := &amp;Query{Name: name, Kind: kind, File: pos.Filename, Line: pos.Line}
                 params := m.decl.Type.Params.List[1:]
                 switch </span>{
                 case len(params) == 0:<span class="cov8" title="1"></span>
@@ -14098,7 +14691,7 @@ func modulePath(gomod []byte) string <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file44" style="display: none">/*
+		<pre class="file" id="file45" style="display: none">/*
 Copyright © 2024 Omni Aura peyton@omniaura.co
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -14429,7 +15022,7 @@ func validGroupedRange(tokens token.Slice, start, end int) bool <span class="cov
 }
 </pre>
 		
-		<pre class="file" id="file45" style="display: none">package kind
+		<pre class="file" id="file46" style="display: none">package kind
 
 //go:generate go tool stringer -type=Kind
 
@@ -14544,7 +15137,7 @@ func (k Kind) IsStructural() bool <span class="cov0" title="0">{
 }
 </pre>
 		
-		<pre class="file" id="file46" style="display: none">// Code generated by "stringer -type=Kind -output pkg/token/kind/kind_string.go ./pkg/token/kind"; DO NOT EDIT.
+		<pre class="file" id="file47" style="display: none">// Code generated by "stringer -type=Kind -output pkg/token/kind/kind_string.go ./pkg/token/kind"; DO NOT EDIT.
 
 package kind
 
@@ -14588,7 +15181,7 @@ func (i Kind) String() string <span class="cov0" title="0">{
 }
 </pre>
 		
-		<pre class="file" id="file47" style="display: none">/*
+		<pre class="file" id="file48" style="display: none">/*
 Copyright © 2024 Omni Aura peyton@omniaura.co
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -15529,7 +16122,7 @@ func isValidIdentifier(s string) bool <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file48" style="display: none">// Package vendored writes files that af copies into a repository, such as
+		<pre class="file" id="file49" style="display: none">// Package vendored writes files that af copies into a repository, such as
 // agent skills, so they can be upgraded later without losing local edits.
 //
 // A vendored file carries a stamp line holding the af version that wrote it
@@ -15657,7 +16250,7 @@ func Write(path string, content []byte, force bool) (Result, error) <span class=
 }
 </pre>
 		
-		<pre class="file" id="file49" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
+		<pre class="file" id="file50" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
 // files: strict request decoding, argument parsing, and JSON responses and
 // errors. It has no dependencies, so it is safe to import from generated
 // code and to eject into a repository.
@@ -15853,7 +16446,7 @@ func ParseQuery(r *http.Request, name string, v any) error <span class="cov8" ti
 }
 </pre>
 		
-		<pre class="file" id="file50" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file51" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -16157,7 +16750,7 @@ func jsonType(raw json.RawMessage) string <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file51" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file52" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
