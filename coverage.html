@@ -177,15 +177,17 @@
 				
 				<option value="file60">github.com/omniaura/agentflow/runtime/afagent/afagent.go (100.0%)</option>
 				
-				<option value="file61">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.8%)</option>
+				<option value="file61">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.6%)</option>
 				
 				<option value="file62">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.6%)</option>
 				
-				<option value="file63">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (88.2%)</option>
+				<option value="file63">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (100.0%)</option>
 				
-				<option value="file64">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				<option value="file64">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (89.2%)</option>
 				
-				<option value="file65">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file65">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				
+				<option value="file66">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -1042,7 +1044,7 @@ func CMD() *cobra.Command {
                 Long: `Copy agentflow's runtime packages (` + strings.Join(runtime.Packages, ", ") + `) into this module, so
 generated code imports your copy instead of github.com/omniaura/agentflow. The
 copy is yours to edit. With no arguments, eject copies every runtime package.
-The model adapters (` + strings.Join(runtime.Adapters, ", ") + `) are copied only when named.
+The optional packages (` + strings.Join(runtime.Adapters, ", ") + `) are copied only when named.
 
 Run it again after upgrading af. Files you have not edited are replaced. Files
 you have edited are merged three ways with the version they came from, and any
@@ -19746,7 +19748,11 @@ import (
         "encoding/json"
         "errors"
         "fmt"
+        "math"
+        "net/http"
+        "strconv"
         "sync"
+        "time"
 )
 
 // Role is who wrote a message.
@@ -19845,6 +19851,47 @@ type Response struct {
 // Model is a chat model that can call tools.
 type Model interface {
         Complete(ctx context.Context, req Request) (Response, error)
+}
+
+// ModelError is a model call the provider answered with an HTTP error
+// status. Adapters return it, so wrappers such as those in afmodel can
+// tell a failure worth trying again (rate limited, overloaded) from one
+// that isn't (a bad request).
+type ModelError struct {
+        Status int
+        // RetryAfter is how long the provider asked to wait, or 0.
+        RetryAfter time.Duration
+        Err        error
+}
+
+func (e *ModelError) Error() string { <span class="cov8" title="1">return e.Err.Error() }</span>
+
+func (e *ModelError) Unwrap() error { <span class="cov8" title="1">return e.Err }</span>
+
+// duration is n units, saturating at the longest Duration instead of
+// overflowing into a negative one.
+func duration(n float64, unit time.Duration) time.Duration {
+        <span class="cov8" title="1">if ns := n * float64(unit); ns &lt; float64(math.MaxInt64) </span>{
+                <span class="cov8" title="1">return time.Duration(ns)
+</span>        }
+        <span class="cov8" title="1">return math.MaxInt64</span>
+}
+
+// RetryAfter reads how long a provider's response asks to wait before
+// trying again: retry-after-ms, or Retry-After in seconds or as a date.
+// It returns 0 when h says nothing usable.
+func RetryAfter(h http.Header) time.Duration {
+        <span class="cov8" title="1">if ms, err := strconv.ParseFloat(h.Get("Retry-After-Ms"), 64); err == nil &amp;&amp; ms &gt; 0 </span>{
+                <span class="cov8" title="1">return duration(ms, time.Millisecond)
+</span>        }
+        <span class="cov8" title="1">v := h.Get("Retry-After")
+        if secs, err := strconv.ParseFloat(v, 64); err == nil &amp;&amp; secs &gt; 0 </span>{
+                <span class="cov8" title="1">return duration(secs, time.Second)
+</span>        }
+        <span class="cov8" title="1">if t, err := http.ParseTime(v); err == nil </span>{
+                <span class="cov8" title="1">return max(0, time.Until(t))
+</span>        }
+        <span class="cov8" title="1">return 0</span>
 }
 
 // ModelFunc adapts a function to a Model.
@@ -20106,6 +20153,7 @@ package afanthropic
 import (
         "context"
         "encoding/json"
+        "errors"
         "fmt"
         "strings"
 
@@ -20167,7 +20215,7 @@ func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Resp
                 }
         }
         <span class="cov8" title="1">if err := stream.Err(); err != nil </span>{
-                <span class="cov8" title="1">return afagent.Response{}, fmt.Errorf("afanthropic: %w", err)
+                <span class="cov8" title="1">return afagent.Response{}, apiError(err)
 </span>        }
         <span class="cov8" title="1">return response(msg)</span>
 }
@@ -20326,6 +20374,21 @@ func response(msg anthropic.Message) (afagent.Response, error) {
 }
 
 var _ afagent.Model = (*Model)(nil)
+
+// apiError wraps a failed request, as an *afagent.ModelError with the
+// status and Retry-After hint when the API answered with an error.
+func apiError(err error) error {
+        <span class="cov8" title="1">err = fmt.Errorf("afanthropic: %w", err)
+        var e *anthropic.Error
+        if !errors.As(err, &amp;e) </span>{
+                <span class="cov0" title="0">return err
+</span>        }
+        <span class="cov8" title="1">me := &amp;afagent.ModelError{Status: e.StatusCode, Err: err}
+        if e.Response != nil </span>{
+                <span class="cov8" title="1">me.RetryAfter = afagent.RetryAfter(e.Response.Header)
+</span>        }
+        <span class="cov8" title="1">return me</span>
+}
 </pre>
 		
 		<pre class="file" id="file62" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
@@ -20651,7 +20714,144 @@ func (s *EventStream) SendError(ctx context.Context, err error) error {
 </span>}
 </pre>
 		
-		<pre class="file" id="file63" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
+		<pre class="file" id="file63" style="display: none">// Package afmodel wraps afagent models with what an LLM gateway adds:
+// retrying a provider that is rate limited or overloaded, falling back to
+// another provider, and metering each call for billing. The wrappers are
+// afagent.Models, so they compose with each other and with adapters:
+//
+//        model := afmodel.Meter(
+//                afmodel.Fallback(
+//                        afmodel.Retry(claude, errs.ExponentialRetry(3, time.Second, 10*time.Second)),
+//                        gpt,
+//                ),
+//                recordUsage,
+//        )
+//
+// A call that already streamed text to Request.OnText is never retried or
+// sent to another model, so a client never sees an answer start twice.
+//
+// The provider SDKs retry on their own too; turn that off (for example
+// option.WithMaxRetries(0)) when Retry should own the policy.
+package afmodel
+
+import (
+        "context"
+        "errors"
+        "io"
+        "net"
+        "slices"
+        "sync/atomic"
+        "time"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+        "github.com/omniaura/go-kit/errs"
+)
+
+// statusOverloaded is the status Anthropic answers with when it is
+// overloaded.
+const statusOverloaded = 529
+
+// Transient reports whether err is a failed model call worth trying again:
+// an *afagent.ModelError whose status is one of errs.TransientStatuses
+// (408, 425, 429, 500, 502, 503, 504) or Anthropic's 529 (overloaded), or
+// a network failure reaching the provider. A canceled or expired context is not transient: the caller
+// gave up.
+func Transient(err error) bool {
+        <span class="cov8" title="1">if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) </span>{
+                <span class="cov8" title="1">return false
+</span>        }
+        <span class="cov8" title="1">var me *afagent.ModelError
+        if errors.As(err, &amp;me) </span>{
+                <span class="cov8" title="1">return slices.Contains(errs.TransientStatuses, me.Status) || me.Status == statusOverloaded
+</span>        }
+        <span class="cov8" title="1">var ne net.Error
+        return errors.As(err, &amp;ne) || errors.Is(err, io.ErrUnexpectedEOF)</span>
+}
+
+// streamGuard wraps req.OnText to record whether any text reached it.
+func streamGuard(req afagent.Request) (afagent.Request, *atomic.Bool) {
+        <span class="cov8" title="1">var streamed atomic.Bool
+        if on := req.OnText; on != nil </span>{
+                <span class="cov8" title="1">req.OnText = func(s string) </span>{
+                        <span class="cov8" title="1">streamed.Store(true)
+                        on(s)
+</span>                }
+        }
+        <span class="cov8" title="1">return req, &amp;streamed</span>
+}
+
+// Retry retries m's transient failures under policy: up to
+// policy.Attempts() calls, waiting policy's backoff, or the provider's
+// Retry-After when that is longer. A Retry-After beyond
+// policy.MaxRetryAfter ends the retries, as does a call that streamed
+// text or a canceled context.
+func Retry(m afagent.Model, policy errs.RetryPolicy) afagent.Model {
+        <span class="cov8" title="1">return afagent.ModelFunc(func(ctx context.Context, req afagent.Request) (afagent.Response, error) </span>{
+                <span class="cov8" title="1">req, streamed := streamGuard(req)
+                for attempt := 1; ; attempt++ </span>{
+                        <span class="cov8" title="1">resp, err := m.Complete(ctx, req)
+                        if err == nil || !Transient(err) || streamed.Load() || !policy.ShouldRetry(attempt) </span>{
+                                <span class="cov8" title="1">return resp, err
+</span>                        }
+                        <span class="cov8" title="1">delay := policy.Delay(attempt)
+                        var me *afagent.ModelError
+                        if errors.As(err, &amp;me) &amp;&amp; me.RetryAfter &gt; 0 </span>{
+                                <span class="cov8" title="1">if policy.MaxRetryAfter &gt; 0 &amp;&amp; me.RetryAfter &gt; policy.MaxRetryAfter </span>{
+                                        <span class="cov8" title="1">return resp, err
+</span>                                }
+                                <span class="cov8" title="1">delay = max(delay, me.RetryAfter)</span>
+                        }
+                        <span class="cov8" title="1">if err := errs.Sleep(ctx, delay); err != nil </span>{
+                                <span class="cov8" title="1">return afagent.Response{}, err
+</span>                        }
+                }
+        })
+}
+
+// Fallback calls models in order, moving to the next when one fails
+// transiently, and returns the last model's error when all do. A failure
+// that isn't transient, such as a bad request, would fail everywhere, so
+// it returns at once, as does a call that streamed text.
+func Fallback(models ...afagent.Model) afagent.Model {
+        <span class="cov8" title="1">return afagent.ModelFunc(func(ctx context.Context, req afagent.Request) (afagent.Response, error) </span>{
+                <span class="cov8" title="1">if len(models) == 0 </span>{
+                        <span class="cov8" title="1">return afagent.Response{}, errors.New("afmodel: Fallback has no models")
+</span>                }
+                <span class="cov8" title="1">req, streamed := streamGuard(req)
+                var resp afagent.Response
+                var err error
+                for _, m := range models </span>{
+                        <span class="cov8" title="1">resp, err = m.Complete(ctx, req)
+                        if err == nil || !Transient(err) || streamed.Load() </span>{
+                                <span class="cov8" title="1">return resp, err
+</span>                        }
+                }
+                <span class="cov8" title="1">return resp, err</span>
+        })
+}
+
+// Call is one model call, as Meter records it.
+type Call struct {
+        Request  afagent.Request
+        Response afagent.Response
+        Err      error
+        Duration time.Duration
+}
+
+// Meter calls record after each call to m, failed or not, with its usage
+// in Call.Response.Usage: for billing, quotas or metrics. Wrap each
+// provider to meter them apart.
+func Meter(m afagent.Model, record func(ctx context.Context, c Call)) afagent.Model {
+        <span class="cov8" title="1">return afagent.ModelFunc(func(ctx context.Context, req afagent.Request) (afagent.Response, error) </span>{
+                <span class="cov8" title="1">start := time.Now()
+                resp, err := m.Complete(ctx, req)
+                record(ctx, Call{Request: req, Response: resp, Err: err, Duration: time.Since(start)})
+                return resp, err
+</span>        })
+}
+</pre>
+		
+		<pre class="file" id="file64" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
 // or any gateway that speaks it, through the official OpenAI Go SDK. Model
 // implements afagent.Model:
 //
@@ -20711,7 +20911,7 @@ func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Resp
         <span class="cov8" title="1">if req.OnText == nil </span>{
                 <span class="cov8" title="1">cc, err := client.Chat.Completions.New(ctx, params)
                 if err != nil </span>{
-                        <span class="cov8" title="1">return afagent.Response{}, fmt.Errorf("afopenai: %w", err)
+                        <span class="cov8" title="1">return afagent.Response{}, apiError(err)
 </span>                }
                 <span class="cov8" title="1">return response(cc)</span>
         }
@@ -20732,7 +20932,7 @@ func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Resp
                 }
         }
         <span class="cov8" title="1">if err := stream.Err(); err != nil </span>{
-                <span class="cov0" title="0">return afagent.Response{}, fmt.Errorf("afopenai: %w", err)
+                <span class="cov8" title="1">return afagent.Response{}, apiError(err)
 </span>        }
         <span class="cov8" title="1">return response(&amp;acc.ChatCompletion)</span>
 }
@@ -20839,9 +21039,24 @@ func response(cc *openai.ChatCompletion) (afagent.Response, error) {
 }
 
 var _ afagent.Model = (*Model)(nil)
+
+// apiError wraps a failed request, as an *afagent.ModelError with the
+// status and Retry-After hint when the API answered with an error.
+func apiError(err error) error {
+        <span class="cov8" title="1">err = fmt.Errorf("afopenai: %w", err)
+        var e *openai.Error
+        if !errors.As(err, &amp;e) </span>{
+                <span class="cov0" title="0">return err
+</span>        }
+        <span class="cov8" title="1">me := &amp;afagent.ModelError{Status: e.StatusCode, Err: err}
+        if e.Response != nil </span>{
+                <span class="cov8" title="1">me.RetryAfter = afagent.RetryAfter(e.Response.Header)
+</span>        }
+        <span class="cov8" title="1">return me</span>
+}
 </pre>
 		
-		<pre class="file" id="file64" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file65" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -21231,7 +21446,7 @@ func (e *Error) Error() string { <span class="cov0" title="0">return e.Msg }</sp
 func (e *Error) Unwrap() error { <span class="cov0" title="0">return e.Err }</span>
 </pre>
 		
-		<pre class="file" id="file65" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file66" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
@@ -21243,16 +21458,19 @@ import (
         "strings"
 )
 
-//go:embed aftool/*.go afhttp/*.go afagent/*.go afanthropic/*.go afopenai/*.go
+//go:embed aftool/*.go afhttp/*.go afagent/*.go afanthropic/*.go afopenai/*.go afmodel/*.go
 var sources embed.FS
 
 // Packages are the runtime packages generated code imports, by name, as
-// ImportPrefix + name. They have no dependencies.
+// ImportPrefix + name. Their only dependency outside the standard library
+// is go-kit's errs, for afhttp.
 var Packages = []string{"afagent", "afhttp", "aftool"}
 
-// Adapters are the packages that run agents on a provider's SDK. They
-// import afagent and the SDK, and are ejected only when named.
-var Adapters = []string{"afanthropic", "afopenai"}
+// Adapters are the packages generated code doesn't import, ejected only
+// when named: afanthropic and afopenai run agents on a provider's SDK, and
+// afmodel adds retries, fallback and metering to any model. They import
+// afagent, and the SDK or go-kit's errs.
+var Adapters = []string{"afanthropic", "afopenai", "afmodel"}
 
 // ImportPrefix is the import path of this directory, plus a slash.
 const ImportPrefix = "github.com/omniaura/agentflow/runtime/"
