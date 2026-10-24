@@ -121,7 +121,7 @@
 				
 				<option value="file32">github.com/omniaura/agentflow/pkg/decl/decl.go (98.1%)</option>
 				
-				<option value="file33">github.com/omniaura/agentflow/pkg/decl/route.go (96.8%)</option>
+				<option value="file33">github.com/omniaura/agentflow/pkg/decl/route.go (97.4%)</option>
 				
 				<option value="file34">github.com/omniaura/agentflow/pkg/eject/eject.go (83.6%)</option>
 				
@@ -135,9 +135,9 @@
 				
 				<option value="file39">github.com/omniaura/agentflow/pkg/gen/gogen/loops.go (88.9%)</option>
 				
-				<option value="file40">github.com/omniaura/agentflow/pkg/gen/gogen/routes.go (88.1%)</option>
+				<option value="file40">github.com/omniaura/agentflow/pkg/gen/gogen/routes.go (91.5%)</option>
 				
-				<option value="file41">github.com/omniaura/agentflow/pkg/gen/gogen/sqltools.go (90.3%)</option>
+				<option value="file41">github.com/omniaura/agentflow/pkg/gen/gogen/sqltools.go (91.0%)</option>
 				
 				<option value="file42">github.com/omniaura/agentflow/pkg/gen/gogen/tools.go (94.3%)</option>
 				
@@ -149,7 +149,7 @@
 				
 				<option value="file46">github.com/omniaura/agentflow/pkg/lsp/document.go (75.0%)</option>
 				
-				<option value="file47">github.com/omniaura/agentflow/pkg/lsp/features.go (88.9%)</option>
+				<option value="file47">github.com/omniaura/agentflow/pkg/lsp/features.go (89.0%)</option>
 				
 				<option value="file48">github.com/omniaura/agentflow/pkg/lsp/granular_tokens.go (88.0%)</option>
 				
@@ -1903,7 +1903,8 @@ func checkSQLRoutes(name string, f ast.File, repo *sqlcgo.Repo) error {
 }
 
 // generateSQL writes the _af.sql of every file with inline queries, then
-// runs sqlc generate for each config whose queries changed. Files that do
+// runs sqlc generate for each config whose queries changed or are not
+// generated yet. Files that do
 // not parse are left to the Go pass to report.
 func generateSQL(files []string, out io.Writer) error {
         <span class="cov8" title="1">var configs []string
@@ -1932,13 +1933,17 @@ func generateSQL(files []string, out io.Writer) error {
                 if err != nil </span>{
                         <span class="cov0" title="0">return err
 </span>                }
-                <span class="cov8" title="1">if !changed </span>{
-                        <span class="cov8" title="1">continue</span>
-                }
-                <span class="cov8" title="1">slog.Info("Generated", "file", path)
-                repo, err := sqlcgo.Find(filepath.Dir(name))
+                <span class="cov8" title="1">if changed </span>{
+                        <span class="cov8" title="1">slog.Info("Generated", "file", path)
+</span>                }
+                <span class="cov8" title="1">repo, err := sqlcgo.Find(filepath.Dir(name))
                 if err != nil </span>{
                         <span class="cov0" title="0">continue</span>
+                }
+                // Unchanged queries still need sqlc when it hasn't generated them,
+                // such as after adding the file to sqlc.yaml on af gen's advice.
+                <span class="cov8" title="1">if !changed &amp;&amp; checkSQLRoutes(name, f, repo) == nil </span>{
+                        <span class="cov8" title="1">continue</span>
                 }
                 <span class="cov8" title="1">if p, err := sqlPackage(name, repo); err == nil &amp;&amp; !slices.Contains(configs, p.Config) </span>{
                         <span class="cov8" title="1">configs = append(configs, p.Config)
@@ -9239,7 +9244,7 @@ import (
 var SectionDirectives = []string{".tool", ".route", ".output", ".agent"}
 
 // ToolDirectives are the directives allowed inside a tool section.
-var ToolDirectives = []string{".param", ".maxbytes", ".auth", ".sql", ".sqlc"}
+var ToolDirectives = []string{".param", ".maxbytes", ".auth", ".sql", ".sqlc", ".empty"}
 
 // OutputDirectives are the directives allowed inside an output section.
 var OutputDirectives = []string{".field", ".maxbytes"}
@@ -9303,6 +9308,9 @@ type Tool struct {
         // Auth names the query arguments that come from the caller, not from
         // the model.
         Auth []string
+        // Empty, from .empty, is what the model is told when the query finds
+        // no row or changes none, instead of "not found".
+        Empty *Empty
         // Warnings flag likely mistakes that still parse, such as a misspelled
         // type read as the start of a description.
         Warnings []*Error
@@ -9505,6 +9513,15 @@ func ParseTool(src []byte, start, end int) (*Tool, error) {
 </span>                        }
                         <span class="cov8" title="1">t.SQL = sql
                         i = end</span>
+                case !t.Output &amp;&amp; hasDirective([]byte(l), ".empty"):
+                        <span class="cov8" title="1">if t.Empty != nil </span>{
+                                <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: "only one .empty line"}
+</span>                        }
+                        <span class="cov8" title="1">msg := strings.TrimSpace(strings.TrimPrefix(l, ".empty"))
+                        if msg == "" </span>{
+                                <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: ".empty needs the message the model gets when the query finds no row"}
+</span>                        }
+                        <span class="cov8" title="1">t.Empty = &amp;Empty{Msg: msg, Offset: off}</span>
                 case !t.Output &amp;&amp; hasDirective([]byte(l), ".auth"):
                         <span class="cov8" title="1">for _, name := range strings.FieldsFunc(strings.TrimPrefix(l, ".auth"), func(r rune) bool </span>{ <span class="cov8" title="1">return r == ' ' || r == '\t' || r == ',' }</span>) {
                                 <span class="cov8" title="1">if !identRE.MatchString(name) </span>{
@@ -9518,6 +9535,9 @@ func ParseTool(src []byte, start, end int) (*Tool, error) {
                         <span class="cov8" title="1">desc = append(desc, l)</span>
                 }
         }
+        <span class="cov8" title="1">if t.Empty != nil &amp;&amp; !t.InSQL() </span>{
+                <span class="cov8" title="1">return nil, &amp;Error{Offset: t.Empty.Offset, Msg: ".empty says what the tool's query finding no row means: add the query after a .sql line, or link one with .sqlc"}
+</span>        }
         <span class="cov8" title="1">if len(t.Auth) &gt; 0 &amp;&amp; !t.InSQL() </span>{
                 <span class="cov8" title="1">return nil, &amp;Error{Offset: start, Msg: ".auth names arguments of the tool's query: add the query after a .sql line, or link one with .sqlc"}
 </span>        }
@@ -9909,7 +9929,7 @@ import (
 )
 
 // RouteDirectives are the directives allowed inside a route section.
-var RouteDirectives = []string{".auth", ".public", ".status", ".maxbytes", ".sql"}
+var RouteDirectives = []string{".auth", ".public", ".status", ".maxbytes", ".empty", ".sql"}
 
 // SQLKinds are the sqlc query commands a .sql line may name.
 var SQLKinds = []string{":one", ":many", ":exec", ":execrows"}
@@ -9937,8 +9957,11 @@ type Route struct {
         Auth   []string
         Public bool
         // Status is the success status; 0 means the default for the query.
-        Status      int
-        MaxBytes    int
+        Status   int
+        MaxBytes int
+        // Empty, from .empty, is the error for a :one query that finds no row
+        // or an :execrows query that changes none, instead of 404 not found.
+        Empty       *Empty
         Description string
         // SQL is the query written in the section after a .sql line, which af
         // gen hands to sqlc, and SQLKind its sqlc command (":one", ...). Both
@@ -10031,6 +10054,15 @@ func ParseRoute(src []byte, start, end int) (*Route, error) {
                                 <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".status needs a 2xx status code, got %q", v)}
 </span>                        }
                         <span class="cov8" title="1">r.Status = n</span>
+                case hasDirective(b, ".empty"):
+                        <span class="cov8" title="1">if r.Empty != nil </span>{
+                                <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: "only one .empty line"}
+</span>                        }
+                        <span class="cov8" title="1">e, err := parseEmpty(strings.TrimSpace(strings.TrimPrefix(l, ".empty")), off)
+                        if err != nil </span>{
+                                <span class="cov8" title="1">return nil, err
+</span>                        }
+                        <span class="cov8" title="1">r.Empty = e</span>
                 case hasDirective(b, ".maxbytes"):
                         <span class="cov8" title="1">v := strings.TrimSpace(strings.TrimPrefix(l, ".maxbytes"))
                         n, err := strconv.Atoi(v)
@@ -10054,6 +10086,39 @@ func ParseRoute(src []byte, start, end int) (*Route, error) {
 func (r *Route) BodyFromQueryString() bool {
         <span class="cov8" title="1">return r.Method == "GET" || r.Method == "HEAD" || r.Method == "DELETE"
 </span>}
+
+// Empty is the failure a query that finds no row or changes none reports,
+// from a .empty line:
+//
+//        .empty 409 you already have 20 thought trains
+//
+// A query can check what a handler would check in Go (who owns a row, a
+// limit, a state) in its WHERE clause; .empty then names the failure.
+type Empty struct {
+        // Status is the HTTP status of a route's error, 400-499; a tool's
+        // Empty has none.
+        Status int
+        // Msg is the message the client or model sees.
+        Msg    string
+        Offset int
+}
+
+// parseEmpty parses the arguments of a route's .empty line: an optional
+// 4xx status, then the message.
+func parseEmpty(args string, off int) (*Empty, error) {
+        <span class="cov8" title="1">e := &amp;Empty{Status: 404, Msg: args, Offset: off}
+        if fields := strings.Fields(args); len(fields) &gt; 0 &amp;&amp; len(fields[0]) == 3 &amp;&amp; fields[0][0] &gt;= '0' &amp;&amp; fields[0][0] &lt;= '9' </span>{
+                <span class="cov8" title="1">n, err := strconv.Atoi(fields[0])
+                if err != nil || n &lt; 400 || n &gt; 499 </span>{
+                        <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".empty needs a 4xx status, got %q", fields[0])}
+</span>                }
+                <span class="cov8" title="1">e.Status, e.Msg = n, strings.TrimSpace(strings.TrimPrefix(args, fields[0]))</span>
+        }
+        <span class="cov8" title="1">if e.Msg == "" </span>{
+                <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: "usage: .empty [4xx status] message, as in .empty 409 you already have 20 thought trains"}
+</span>        }
+        <span class="cov8" title="1">return e, nil</span>
+}
 </pre>
 		
 		<pre class="file" id="file34" style="display: none">// Package eject copies agentflow's runtime packages into a repository, the
@@ -12273,6 +12338,9 @@ import (
 // AfhttpImport is the runtime package generated route code imports.
 const AfhttpImport = "github.com/omniaura/agentflow/runtime/afhttp"
 
+// ErrsImport is go-kit's errs, which generated code declares errors with.
+const ErrsImport = "github.com/omniaura/go-kit/errs"
+
 // Options configure generation.
 type Options struct {
         // Queries resolves the sqlc query a .route names. Files with routes
@@ -12301,6 +12369,8 @@ type boundRoute struct {
         pkg     *sqlcgo.Package
         q       *sqlcgo.Query
         handler string
+        // empty is the errs factory of the route's .empty, or "".
+        empty string
         // source of each argument, by index: "path", "auth", "query" or "body".
         sources []string
 }
@@ -12326,15 +12396,35 @@ func genRoutes(buf *bytes.Buffer, file string, routes []*decl.Route, opts Option
                 <span class="cov8" title="1">uses[q.Name]++
                 bound = append(bound, b)</span>
         }
-        <span class="cov8" title="1">for _, b := range bound </span>{
+        <span class="cov8" title="1">name := camel(file)
+        var empties []*boundRoute
+        for _, b := range bound </span>{
                 <span class="cov8" title="1">b.handler = b.q.Name
                 if uses[b.q.Name] &gt; 1 </span>{
                         <span class="cov8" title="1">b.handler += camel(strings.ToLower(b.r.Method))
 </span>                }
+                <span class="cov8" title="1">if e := b.r.Empty; e != nil </span>{
+                        <span class="cov8" title="1">if b.q.Kind != sqlcgo.One &amp;&amp; b.q.Kind != sqlcgo.ExecRows </span>{
+                                <span class="cov8" title="1">return &amp;RouteError{Offset: e.Offset, Err: fmt.Errorf(".empty applies to a :one query that finds no row or an :execrows query that changes none; query %s is %s", b.q.Name, b.q.Kind)}
+</span>                        }
+                        <span class="cov8" title="1">b.empty = "err" + name + b.handler
+                        empties = append(empties, b)</span>
+                }
+        }
+        <span class="cov8" title="1">if len(empties) &gt; 0 </span>{
+                <span class="cov8" title="1">imports[ErrsImport] = true
+                buf.WriteString("// The errors of the routes with .empty: what a query that finds no row,\n// or changes none, means.\nvar (\n")
+                for _, b := range empties </span>{
+                        <span class="cov8" title="1">status := strconv.Itoa(b.r.Empty.Status)
+                        if n, ok := statusNames[b.r.Empty.Status]; ok </span>{
+                                <span class="cov8" title="1">status = "http." + n
+</span>                        }
+                        <span class="cov8" title="1">fmt.Fprintf(buf, "%s = errs.NewFactory(%s, %s)\n", b.empty, status, strconv.Quote(b.r.Empty.Msg))</span>
+                }
+                <span class="cov8" title="1">buf.WriteString(")\n\n")</span>
         }
 
-        <span class="cov8" title="1">name := camel(file)
-        authed := slices.ContainsFunc(bound, func(b *boundRoute) bool </span>{ <span class="cov8" title="1">return !b.r.Public }</span>)
+        <span class="cov8" title="1">authed := slices.ContainsFunc(bound, func(b *boundRoute) bool </span>{ <span class="cov8" title="1">return !b.r.Public }</span>)
         <span class="cov8" title="1">imports["context"] = true
         imports["net/http"] = true
         imports[AfhttpImport] = true
@@ -12361,7 +12451,7 @@ func genRoutes(buf *bytes.Buffer, file string, routes []*decl.Route, opts Option
                         <span class="cov0" title="0">fmt.Fprintf(buf, "([]%s, error)", b.q.Result.Expr)
                         addImports(imports, b.pkg, b.q.Result.Imports)</span>
                 case sqlcgo.ExecRows:
-                        <span class="cov0" title="0">buf.WriteString("(int64, error)")</span>
+                        <span class="cov8" title="1">buf.WriteString("(int64, error)")</span>
                 case sqlcgo.ExecResult:
                         // The result type depends on the sql package; the routes
                         // only need the error.
@@ -12398,6 +12488,15 @@ func genRoutes(buf *bytes.Buffer, file string, routes []*decl.Route, opts Option
                 <span class="cov8" title="1">writeHandler(buf, name, b, imports)
 </span>        }
         <span class="cov8" title="1">return nil</span>
+}
+
+// emptyErr is the errs factory for a query that finds no row or changes
+// none.
+func (b *boundRoute) emptyErr() string {
+        <span class="cov8" title="1">if b.empty != "" </span>{
+                <span class="cov8" title="1">return b.empty
+</span>        }
+        <span class="cov8" title="1">return "afhttp.ErrNotFound"</span>
 }
 
 func argType(b *boundRoute) string {
@@ -12587,7 +12686,7 @@ func writeHandler(buf *bytes.Buffer, routes string, b *boundRoute, imports map[s
                 imports[path] = true
                 imports["errors"] = true
                 fmt.Fprintf(buf, "row, err := %s\n", call)
-                fmt.Fprintf(buf, "if errors.Is(err, %s) {\nrt.fail(w, r, afhttp.ErrNotFound.New(r.Context()).AddError(err))\nreturn\n}\n", expr)
+                fmt.Fprintf(buf, "if errors.Is(err, %s) {\nrt.fail(w, r, %s.New(r.Context()).AddError(err))\nreturn\n}\n", expr, b.emptyErr())
                 buf.WriteString("if err != nil {\nrt.fail(w, r, afhttp.QueryFailed(r.Context(), err))\nreturn\n}\n")
                 fmt.Fprintf(buf, "afhttp.WriteJSON(w, r, %s, row)\n", status("http.StatusOK"))</span>
         case sqlcgo.Many:
@@ -12596,9 +12695,9 @@ func writeHandler(buf *bytes.Buffer, routes string, b *boundRoute, imports map[s
                 fmt.Fprintf(buf, "if rows == nil {\nrows = []%s{}\n}\n", q.Result.Expr)
                 fmt.Fprintf(buf, "afhttp.WriteJSON(w, r, %s, rows)\n", status("http.StatusOK"))</span>
         case sqlcgo.ExecRows:
-                <span class="cov0" title="0">fmt.Fprintf(buf, "n, err := %s\n", call)
+                <span class="cov8" title="1">fmt.Fprintf(buf, "n, err := %s\n", call)
                 buf.WriteString("if err != nil {\nrt.fail(w, r, afhttp.QueryFailed(r.Context(), err))\nreturn\n}\n")
-                buf.WriteString("if n == 0 {\nrt.fail(w, r, afhttp.ErrNotFound.New(r.Context()))\nreturn\n}\n")
+                fmt.Fprintf(buf, "if n == 0 {\nrt.fail(w, r, %s.New(r.Context()))\nreturn\n}\n", b.emptyErr())
                 fmt.Fprintf(buf, "w.WriteHeader(%s)\n", status("http.StatusNoContent"))</span>
         default:
                 <span class="cov0" title="0">fmt.Fprintf(buf, "if err := %s; err != nil {\nrt.fail(w, r, afhttp.QueryFailed(r.Context(), err))\nreturn\n}\n", call)
@@ -12615,6 +12714,17 @@ var statusNames = map[int]string{
         204: "StatusNoContent",
         205: "StatusResetContent",
         206: "StatusPartialContent",
+        400: "StatusBadRequest",
+        401: "StatusUnauthorized",
+        402: "StatusPaymentRequired",
+        403: "StatusForbidden",
+        404: "StatusNotFound",
+        409: "StatusConflict",
+        410: "StatusGone",
+        412: "StatusPreconditionFailed",
+        422: "StatusUnprocessableEntity",
+        423: "StatusLocked",
+        429: "StatusTooManyRequests",
 }
 
 // pathName returns the {name} in r's path that a binds to.
@@ -12641,6 +12751,7 @@ import (
         "bytes"
         "fmt"
         "slices"
+        "strconv"
         "strings"
 
         "github.com/omniaura/agentflow/pkg/ast"
@@ -12760,7 +12871,7 @@ func inferParam(a sqlcgo.Field) (*decl.Param, error) {
         case slices.Contains(floatTypes, typ):
                 <span class="cov0" title="0">p.Type.Kind = decl.Float</span>
         case typ == "bool":
-                <span class="cov0" title="0">p.Type.Kind = decl.Bool</span>
+                <span class="cov8" title="1">p.Type.Kind = decl.Bool</span>
         case p.Type.Array &amp;&amp; typ != "string":
                 // A list of database types: say what the model sends.
                 <span class="cov8" title="1">return nil, fmt.Errorf("query argument %s has type %s; declare it with .param to say what the model sends", a.JSON, a.Type.Expr)</span>
@@ -12983,12 +13094,19 @@ func writeSQLTool(buf *bytes.Buffer, name string, st *sqlTool, imports map[strin
 </span>        }
         <span class="cov8" title="1">call += ")"
         failed := "if err != nil {\nreturn \"\", &amp;aftool.Error{Msg: \"internal error\", Err: err}\n}\n"
-        switch q.Kind </span>{
+        empty := strconv.Quote("not found")
+        if t.Empty != nil </span>{
+                <span class="cov8" title="1">if q.Kind != sqlcgo.One &amp;&amp; q.Kind != sqlcgo.ExecRows </span>{
+                        <span class="cov8" title="1">return fmt.Errorf(".empty applies to a :one query that finds no row or an :execrows query that changes none; query %s is %s", q.Name, q.Kind)
+</span>                }
+                <span class="cov8" title="1">empty = strconv.Quote(t.Empty.Msg)</span>
+        }
+        <span class="cov8" title="1">switch q.Kind </span>{
         case sqlcgo.One:
                 <span class="cov8" title="1">path, expr := st.pkg.NoRowsImport()
                 imports[path] = true
                 fmt.Fprintf(buf, "row, err := %s\n", call)
-                fmt.Fprintf(buf, "if errors.Is(err, %s) {\nreturn \"\", &amp;aftool.Error{Msg: \"not found\", Err: err}\n}\n", expr)
+                fmt.Fprintf(buf, "if errors.Is(err, %s) {\nreturn \"\", &amp;aftool.Error{Msg: %s, Err: err}\n}\n", expr, empty)
                 buf.WriteString(failed)
                 buf.WriteString("b, err := json.Marshal(row)\nreturn string(b), err\n}\n\n")</span>
         case sqlcgo.Many:
@@ -13000,7 +13118,7 @@ func writeSQLTool(buf *bytes.Buffer, name string, st *sqlTool, imports map[strin
                 <span class="cov8" title="1">fmt.Fprintf(buf, "n, err := %s\n", call)
                 buf.WriteString(failed)
 </span>                // No row changed: missing, or not the caller's.
-                <span class="cov8" title="1">buf.WriteString("if n == 0 {\nreturn \"\", &amp;aftool.Error{Msg: \"not found\"}\n}\n")
+                <span class="cov8" title="1">fmt.Fprintf(buf, "if n == 0 {\nreturn \"\", &amp;aftool.Error{Msg: %s}\n}\n", empty)
                 buf.WriteString("return fmt.Sprintf(`{\"rows_affected\":%d}`, n), nil\n}\n\n")
                 imports["fmt"] = true</span>
         default:
@@ -15318,7 +15436,8 @@ func (d *Document) directiveCompletions(pos Position, beforeCursor []byte) []Com
                 add(".maxbytes", "cap the tool's arguments")
                 add(".auth", "query arguments read from the caller, not the model")
                 add(".sql", "implement the tool with a sqlc query: .sql :one|:many|:exec|:execrows")
-                add(".sqlc", "run a query sqlc reads: .sqlc queries/notes.sql [ListNotes], or .sqlc ListNotes")</span>
+                add(".sqlc", "run a query sqlc reads: .sqlc queries/notes.sql [ListNotes], or .sqlc ListNotes")
+                add(".empty", "what the model is told when the query finds no row: .empty message")</span>
         case ".agent":
                 <span class="cov8" title="1">add(".system", "the system prompt's title (default: the file's only prompt)")
                 add(".tools", "the tools it may call (default: every tool in the file)")
@@ -15333,6 +15452,7 @@ func (d *Document) directiveCompletions(pos Position, beforeCursor []byte) []Com
                 add(".public", "serve without authentication")
                 add(".status", "success status code")
                 add(".maxbytes", "cap the request body")
+                add(".empty", "the error when the query finds no row: .empty [4xx] message (default 404)")
                 add(".sql", "write the query here: .sql :one|:many|:exec|:execrows, then the SQL")</span>
         }
         <span class="cov8" title="1">add(".title", "start a prompt")
@@ -15414,6 +15534,9 @@ func (d *Document) SectionHover(pos Position) string {
 </span>                }
                 <span class="cov8" title="1">if !s.Public </span>{
                         <span class="cov8" title="1">b.WriteString("\nRequires authentication.\n")
+</span>                }
+                <span class="cov8" title="1">if e := s.Empty; e != nil &amp;&amp; (q.Kind == sqlcgo.One || q.Kind == sqlcgo.ExecRows) </span>{
+                        <span class="cov8" title="1">fmt.Fprintf(&amp;b, "\nNo row: %d %q.\n", e.Status, e.Msg)
 </span>                }
         }
         <span class="cov8" title="1">return b.String()</span>
