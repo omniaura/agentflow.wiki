@@ -127,7 +127,7 @@
 				
 				<option value="file35">github.com/omniaura/agentflow/pkg/format/format.go (92.7%)</option>
 				
-				<option value="file36">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (98.0%)</option>
+				<option value="file36">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (79.8%)</option>
 				
 				<option value="file37">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (85.4%)</option>
 				
@@ -139,7 +139,7 @@
 				
 				<option value="file41">github.com/omniaura/agentflow/pkg/gonames/gonames.go (100.0%)</option>
 				
-				<option value="file42">github.com/omniaura/agentflow/pkg/lint/lint.go (92.4%)</option>
+				<option value="file42">github.com/omniaura/agentflow/pkg/lint/lint.go (45.6%)</option>
 				
 				<option value="file43">github.com/omniaura/agentflow/pkg/logger/logger.go (100.0%)</option>
 				
@@ -10320,7 +10320,11 @@ func agentTools(f ast.File, a *decl.Agent) ([]*decl.Tool, error) <span class="co
                         for _, t := range f.Tools </span><span class="cov8" title="1">{
                                 have = append(have, t.Name)
                         }</span>
-                        <span class="cov8" title="1">return nil, fmt.Errorf("agent %s: no tool %s in this file (have %s)", a.Name, name, strings.Join(have, ", "))</span>
+                        <span class="cov0" title="0">list := "it declares none"
+                        if len(have) &gt; 0 </span></span></span></span></span></span></span></span></span></span></span></span></span></span></span><span class="cov8" title="1">{
+                                list = "have " + strings.Join(have, ", ")
+                        }</span></span>
+        <span class="cov0" title="0">                return nil, f</span>mt.Errorf("agent %s: no tool %s in this file (%s)", a.Name, name, list)</span>
                 }
                 <span class="cov8" title="1">out = append(out, f.Tools[i])</span>
         }
@@ -12342,6 +12346,8 @@ import (
         "errors"
         "fmt"
         "regexp"
+        "slices"
+        "strconv"
         "strings"
 
         "github.com/omniaura/agentflow/pkg/decl"
@@ -12374,22 +12380,22 @@ type frame struct {
 }
 
 var identifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-var symbolicConditionalPattern = regexp.MustCompile(`&lt;\?[^\n&gt;]*(&gt;=|&lt;=|==|!=)`)
+var symbolicConditionalPattern = regexp.MustCompile(`&lt;\?[<span class="cov0" title="0">^\n&gt;]*(&gt;=|&lt;=|==|!=)`)
 
-func Lint(name string, src []byte) ([]Diagnostic, error) <span class="cov8" title="1">{
+func Lint(name </span><span class="cov0" title="0">string, src []byte) ([]Diagnostic, error) {
         tokens, err := token.Tokenize(src)
-        if err != nil </span><span class="cov0" title="0">{
+        i</span>f err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
 
-        <span class="cov8" title="1">l := &amp;linter{name: name, src: src, lineStarts: lineStarts(src)}
-        l.checkRawSymbolicOperators()
+        l := &amp;linter{name: name, src: src, lineStarts: lineStarts(src)}
+        l.checkRawSymbolicOperato</span>rs()
         l.check(tokens)
         return l.diagnostics, nil</span>
 }
 
-func (l *linter) checkRawSymbolicOperators() <span class="cov8" title="1">{
-        for _, loc := range symbolicConditionalPattern.FindAllIndex(l.src, -1) </span><span class="cov8" title="1">{
+</span>func (l *linter) checkRawSymbolicOperators() {
+        f</span>or _, loc := range symbolicConditionalPattern.FindAllIndex(l.src, -1) </span><span class="cov8" title="1">{
                 l.add(token.T{Start: loc[0], End: loc[1]}, SeverityError, "AF009", "invalid symbolic comparison operator")
         }</span>
 }
@@ -12403,33 +12409,38 @@ type linter struct {
         types       map[string]string
         titles      map[string]token.T
         sections    map[string]bool
-        hasTitle    bool
-        hasContent  bool
-}
+        // titleTexts, tools and agents are checked against each other once
+        // the whole file is read.
+        titleTexts []string
+        tools      []string
+        agents     []*decl.Agent
+        hasTitle   bool
+        hasContent bool
+</span>}
 
-func (l *linter) check(tokens token.Slice) <span class="cov8" title="1">{
-        l.types = make(map[string]string)
+</span>func (l *linter) check(toke<span class="cov0" title="0">ns token.Slice) {
+        l.types = make(map[string]str</span>ing)
         l.titles = make(map[string]token.T)
 
-        for i := 0; i &lt; len(tokens); i++ </span><span class="cov8" title="1">{
-                tok := tokens[i]
+        for i := 0; i &lt; len(tokens); i++ </span></span>{
+                to</span>k := tokens[i]
                 switch tok.Kind </span>{
-                case kind.TitleDirective:<span class="cov8" title="1">
-                        i = l.checkTitle(tokens, i)</span>
-                case kind.Text:<span class="cov8" title="1">
-                        if strings.TrimSpace(string(tok.Get(l.src))) != "" </span><span class="cov8" title="1">{
+                case kind.TitleDirective:
+</span>                        i = l.checkTitle(tokens, i)</span>
+                case kind.Text:
+</span>                        if strings.TrimSpace(string(tok.Get(l.src))) != "" </span><span class="cov8" title="1">{
                                 l.hasContent = true
                         }</span>
-                case kind.OpenBracket:<span class="cov8" title="1">
-                        i = l.checkDirective(tokens, i)</span>
-                case kind.Section:<span class="cov8" title="1">
-                        l.checkSection(tok)</span>
+        <span class="cov0" title="0">        case kind.OpenBracket:
+</span>                        i = l.checkDirective(tokens, i)</span>
+</span>                case kind.Section:
+                        </span>l.checkSection(tok)</span>
                 }
         }
-
-        <span class="cov8" title="1">for _, f := range l.stack </span><span class="cov8" title="1">{
-                if f.loop </span><span class="cov8" title="1">{
-                        l.add(f.tok, SeverityError, "AF003", fmt.Sprintf("unclosed loop &lt;*%s&gt;", f.path))
+</span>
+        <span class="cov0" title="0">for _, f := range l.stack {
+</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>                if f.loop </span>{
+                </span>        l.add(f.tok, SeverityError, "AF003", fmt.Sprintf("unclosed loop &lt;*%s&gt;", f.path))
                 }</span> else<span class="cov8" title="1"> {
                         l.add(f.tok, SeverityError, "AF003", fmt.Sprintf("unclosed conditional &lt;?%s&gt;", f.path))
                 }</span>
@@ -12437,228 +12448,278 @@ func (l *linter) check(tokens token.Slice) <span class="cov8" title="1">{
         <span class="cov8" title="1">if !l.hasTitle &amp;&amp; l.hasContent </span><span class="cov8" title="1">{
                 l.add(token.T{Start: 0, End: 0}, SeverityError, "AF001", "file has content but no .title section")
         }</span>
-}
+</span>        for _, a := range l.agents {
+                l.checkAgent(a)
+        }
+</span></span></span>}
 
+</span>//<span class="cov0" title="0"> checkAgent reports an agent whose system prompt or tools are not in the
+// file.</span>
+func (l *linter) checkAgent(a *decl.Agent) <span class="cov8" title="1">{
+        quoted := make([]string, len(l.titleTexts))
+        for i, t := range l.titleTexts </span></span>{
+                </span>quoted[i] = strconv.Quote(t)
+        }</span>
+        switch {
+</span></span>        case a.System !=<span class="cov0" title="0"> "" &amp;&amp; !slices.Contains(l.titleTexts, a.System):
+                off := l.directiveOffset(a, "</span>.system")
+                l.add(token.T{Start: off, End: off}, SeverityError, "AF011", fmt.Sprintf("agent %s: no prompt titled %q in this file (have %s)", a.Name, a.System, strings.Join(quoted, ", ")))</span>
+        ca</span>se a.System == "" &amp;&amp; len(l.titleTexts) &gt; 1:<span class="cov8" title="1">
+                l.add(token.T{Start: a.Start, End: a.Start}, SeverityError, "AF011", fmt.Sprintf("agent %s: the file has %d prompts; name the system prompt with .system &lt;title&gt;", a.Name, len(l.titleTexts)))</span>
+        }
+</span>        for _, name := range a.Tools {
+                i</span></span>f !slices.Contains(l.tools, name) </span><span class="cov8" title="1">{
+                        off := l.directiveOffset(a, ".tools")
+                        have := "it declares none"
+                        if len(l.tools) &gt; 0 </span></span>{
+                                have = "have " + strings.Join(l.too</span>ls, ", ")
+                        }</span>
+        <span class="cov0" title="0">                l.add(token.T{Sta</span>rt: off, End: off}, SeverityError, "AF011", fmt.Sprintf("agent %s: no tool %s in this file (%s)", a.Name, name, have))</span>
+                }
+        }</span>
+}<span class="cov0" title="0">
+</span>
+// directiveOffset returns the offset of a directive line in an agent
+// section, or the section's start.
+func (l *linter) directiveOffset(a *decl.Agent, directive string) int {
+        off := a.Start
+        for off &lt; a.End {
+</span></span>                end := bytes.IndexByte(l.src[off:a.End], '\n')
+                if end &lt; 0 </span>{
+</span>                        end = a.End - off
+                }</span>
+</span>                if line := l.src[off : off+end]; bytes.HasPrefix(line, []byte(directive)) &amp;&amp; (len(line) == len(directive) || line[len(directive)] == ' ' || line[len(directive)] == '\t') {
+                        return off
+                </span></span>}</span>
+                <span class="cov8" title="1">off += end + 1</span>
+        <span class="cov0" title="0">}
+        return a.Start
+}
+</span></span>
 // checkSection reports declaration errors in a section such as .tool or
-// .route.
-func (l *linter) checkSection(tok token.T) <span class="cov8" title="1">{
-        sec, err := decl.ParseSection(l.src, tok.Start, tok.End)
-        if err != nil </span><span class="cov8" title="1">{
-                off := tok.Start
+//</span> .rou<span class="cov0" title="0">te.
+func (l *linter) checkSection(tok token.T) {
+        s</span>ec, err := decl.ParseSection(l.src, tok.Start, tok.End)
+        if err != nil </span>{
+</span>                off := tok.Start
                 var de *decl.Error
                 if errors.As(err, &amp;de) </span><span class="cov8" title="1">{
                         off = de.Offset
-                }</span>
-                <span class="cov8" title="1">l.add(token.T{Start: off, End: off}, SeverityError, "AF011", err.Error())
+                }</span></span>
+                </span><span class="cov8" title="1">l.add(token.T{Start: off, End: off}, SeverityError, "AF011", err.Error())
                 return</span>
-        }
-        <span class="cov8" title="1">if l.sections == nil </span><span class="cov8" title="1">{
-                l.sections = map[string]bool{}
+</span>        }
+        if l.sections == nil {
+</span></span>                l.sections = map[string]bool{}
         }</span>
-        <span class="cov8" title="1">key := ""
+</span>        <span class="cov8" title="1">key := ""
         switch s := sec.(type) </span>{
-        case *decl.Tool:<span class="cov8" title="1">
-                for _, w := range s.Warnings </span><span class="cov8" title="1">{
-                        l.add(token.T{Start: w.Offset, End: w.Offset}, SeverityWarning, "AF012", w.Msg)
+</span>        case *decl.Tool:<span class="cov8" title="1">
+                for _, w := range s.Warnings </span>{
+</span>                        l.add(token.T{Start: w.Offset, End: w.Offset}, SeverityWarning, "AF012", w.Msg)
                 }</span>
-                <span class="cov8" title="1">key = fmt.Sprintf("tool %q", s.Name)
-                if s.Output </span><span class="cov8" title="1">{
+</span>                <span class="cov8" title="1">key = fmt.Sprintf("tool %q", s.Name)
+                if s.Output </span></span><span class="cov8" title="1">{
                         key = fmt.Sprintf("output %q", s.Name)
+                }</span> else<span class="cov8" title="1"> {
+                        l.tools = append(l.tools, s.Name)
                 }</span>
-        case *decl.Route:<span class="cov8" title="1">
-                key = "route " + s.Method + " " + s.Path</span>
-        case *decl.Agent:<span class="cov8" title="1">
-                key = fmt.Sprintf("agent %q", s.Name)</span>
+        case *decl.Route:
+                key = "route " + s.Method + " " + s.Path
+        case *decl.Agent:
+                key = fmt.Sprintf(</span></span>"agent %q", s.Name)
+                l.agents = append(l.agents, s)</span>
         }
-        <span class="cov8" title="1">if l.sections[key] </span><span class="cov8" title="1">{
+        i</span>f l.sections[key] </span><span class="cov8" title="1">{
                 l.add(tok, SeverityError, "AF011", key+" is declared twice")
         }</span>
-        <span class="cov8" title="1">l.sections[key] = true</span>
+</span>        l.sections[key] = true
 }
-
-func (l *linter) checkTitle(tokens token.Slice, start int) int <span class="cov8" title="1">{
+</span></span>
+</span>func (l *linter) checkTitle(tokens token.Slice, start int) int <span class="cov8" title="1">{
         l.hasTitle = true
         i := start + 1
-        if i &lt; len(tokens) &amp;&amp; tokens[i].Kind == kind.Whitespace &amp;&amp; !strings.Contains(string(tokens[i].Get(l.src)), "\n") </span><span class="cov8" title="1">{
+        if i &lt; len(tokens) &amp;&amp; tokens[i].Kind == kind.Whitespace &amp;&amp; !strings.Contains(string(tokens[i].Get(l.src)), "\n") </span>{
                 i++
-        }</span>
+        }
 
-        <span class="cov8" title="1">if i &gt;= len(tokens) || tokens[i].Kind != kind.TitleText || strings.TrimSpace(string(tokens[i].Get(l.src))) == "" </span><span class="cov8" title="1">{
+</span></span>        if i &gt;= len(tokens) || tokens[i].Kind != kind.TitleText || strings.TrimSpace(string(tokens[i].Get(l.src))) == "" {
                 l.add(tokens[start], SeverityWarning, "AF103", "empty title")
-                return start
+                </span></span>return start
         }</span>
 
-        <span class="cov8" title="1">title := strings.TrimSpace(string(tokens[i].Get(l.src)))
+        title := strings.TrimSpace(string(tokens[i].Get(l.src)))
+        l.titleTexts = appe</span>nd(l.titleTexts, title)
         generated := string(bytcase.ToCamel([]byte(title)))
-        if first, ok := l.titles[generated]; ok </span><span class="cov8" title="1">{
-                _ = first
+        if first, ok := l.titles[generated]; ok </span></span>{
+                _</span> = first
                 l.add(tokens[i], SeverityWarning, "AF102", fmt.Sprintf("duplicate title %q generates %s", title, generated))
-        }</span> else<span class="cov8" title="1"> {
+        }</span> </span>else<span class="cov8" title="1"> {
                 l.titles[generated] = tokens[i]
-        }</span>
-        <span class="cov8" title="1">return i</span>
+        }</span></span>
+        return i
 }
-
-func (l *linter) checkDirective(tokens token.Slice, start int) int <span class="cov8" title="1">{
-        if start+1 &gt;= len(tokens) </span><span class="cov0" title="0">{
+</span></span>
+func (l *linter) checkDirective(tokens token.Slice, start int) int {
+        if</span> start+1 &gt;= len(tokens) </span><span class="cov0" title="0">{
                 return start
-        }</span>
-        <span class="cov8" title="1">switch tokens[start+1].Kind </span>{
+        }</span></span>
+        sw</span>itch tokens[start+1].Kind </span>{
         case kind.DirectiveLoop:<span class="cov8" title="1">
                 return l.checkLoop(tokens, start)</span>
-        case kind.DirectiveVar:<span class="cov8" title="1">
+        case kind.</span>DirectiveVar:<span class="cov8" title="1">
                 return l.checkVar(tokens, start)</span>
         case kind.DirectiveCond:<span class="cov8" title="1">
                 return l.checkCond(tokens, start)</span>
-        case kind.DirectiveEnd:<span class="cov8" title="1">
-                return l.checkEnd(tokens, start)</span>
-        case kind.DirectiveElse:<span class="cov8" title="1">
-                return l.checkElse(tokens, start)</span>
-        default:<span class="cov0" title="0">
-                return start</span>
-        }
-}
+        case kind.DirectiveEnd:
+                return l.checkEnd(tokens, start)
+        case kind.DirectiveElse:
+                return l.checkElse</span></span>(tokens, start)</span>
+        default:
+                return start
+        }</span></span>
+}<span class="cov0" title="0">
 
-func (l *linter) checkVar(tokens token.Slice, start int) int <span class="cov8" title="1">{
+func (l *linter) check</span><span class="cov0" title="0">Var(tokens token.Slice, start int) int {
         end, content := l.directiveContent(tokens, start)
         l.hasContent = true
-        parts := strings.Fields(content)
-        if len(parts) == 0 </span><span class="cov8" title="1">{
+        p</span>arts := strings.Fields(content)
+        if len(parts) == 0 </span>{
                 l.add(tokens[start], SeverityWarning, "AF104", "empty variable directive")
                 return end
-        }</span>
-        <span class="cov8" title="1">l.checkPath(tokens[start], parts[0])
-        if len(parts) &gt; 1 </span><span class="cov8" title="1">{
-                l.checkType(tokens[start], parts[0], parts[1])
+</span>        }</span>
+        l</span>.checkPath(tokens[start], parts[0])
+        if len(parts) &gt; 1 </span>{
+</span>                l.checkType(tokens[start], parts[0], parts[1])
         }</span>
         <span class="cov8" title="1">return end</span>
 }
 
-func (l *linter) checkCond(tokens token.Slice, start int) int <span class="cov8" title="1">{
+func (l *linter) check</span><span class="cov0" title="0">Cond(tokens token.Slice, start int) int {
         end, content := l.directiveContent(tokens, start)
         l.hasContent = true
-        parts := strings.Fields(content)
-        if len(parts) == 0 </span><span class="cov0" title="0">{
-                l.add(tokens[start], SeverityWarning, "AF104", "empty conditional directive")
+        p</span>arts := strings.Fields(content)
+        if len(parts) == 0 </span>{
+                l.add(token</span>s[start], SeverityWarning, "AF104", "empty conditional directive")
                 return end
         }</span>
 
-        <span class="cov8" title="1">path := parts[0]
+</span>        <span class="cov8" title="1">path := parts[0]
         l.checkPath(tokens[start], path)
-        if len(parts) == 2 </span><span class="cov8" title="1">{
-                if isSymbolicOperator(parts[1]) </span><span class="cov0" title="0">{
-                        l.add(tokens[start], SeverityError, "AF009", fmt.Sprintf("invalid comparison operator %q", parts[1]))
+        if len(parts) == 2 </span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>{
+</span>                if isSymbolicOperator(parts[1]) </span>{
+                        l.add(to</span>kens[start], SeverityError, "AF009", fmt.Sprintf("invalid comparison operator %q", parts[1]))
                 }</span> else<span class="cov8" title="1"> {
                         l.checkType(tokens[start], path, parts[1])
                 }</span>
-        } else<span class="cov8" title="1"> if len(parts) &gt;= 3 </span><span class="cov8" title="1">{
+        } else if len(parts) &gt;= 3 {
                 op := parts[1]
-                // &lt;?path type op value&gt; declares the type before the comparison.
-                if len(parts) &gt;= 4 &amp;&amp; !isOperator(op) &amp;&amp; !isSymbolicOperator(op) </span><span class="cov8" title="1">{
-                        l.checkType(tokens[start], path, op)
+</span></span>                // &lt;?path type op value&gt; declares the type before the comparison.
+                if len(parts) &gt;= 4 &amp;&amp; !isOperator(op) &amp;&amp; !isSymbolicOperator(op) </span>{
+</span>                        l.checkType(tokens[start], path, op)
                         op = parts[2]
-                }</span>
-                <span class="cov8" title="1">if isSymbolicOperator(op) || !isOperator(op) </span><span class="cov0" title="0">{
+                }</span></span>
+</span>        <span class="cov0" title="0">        if isSymbolicOperator(op) || !isOperator(op) {
                         l.add(tokens[start], SeverityError, "AF009", fmt.Sprintf("invalid comparison operator %q", op))
-                }</span>
-        }
-        <span class="cov8" title="1">l.stack = append(l.stack, frame{path: path, tok: tokens[start]})
+                }
+</span></span></span>        }
+        l</span>.stack = append(l.stack, frame{path: path, tok: tokens[start]})
         return end</span>
-}
+</span>}
 
-func (l *linter) checkEnd(tokens token.Slice, start int) int <span class="cov8" title="1">{
-        end, content := l.directiveContent(tokens, start)
+func (l *linter) checkEnd(tokens token.Slice, start i<span class="cov0" title="0">nt) int {
+        end, content := l.di</span>rectiveContent(tokens, start)
         l.hasContent = true
         parts := strings.Fields(content)
-        if len(parts) == 0 </span><span class="cov0" title="0">{
+        if len(parts) == 0 </span></span><span class="cov0" title="0">{
                 l.add(tokens[start], SeverityWarning, "AF104", "empty end directive")
                 return end
         }</span>
-        <span class="cov8" title="1">path := parts[0]
+</span>        path := parts[0]
         l.checkPath(tokens[start], path)
-        if len(l.stack) == 0 </span><span class="cov8" title="1">{
+        i</span>f len(l.stack) == 0 </span><span class="cov8" title="1">{
                 l.add(tokens[start], SeverityError, "AF002", fmt.Sprintf("unmatched end tag &lt;/%s&gt;", path))
                 return end
-        }</span>
-        <span class="cov8" title="1">top := l.stack[len(l.stack)-1]
+        }</span></span>
+        t</span>op := l.stack[len(l.stack)-1]
         l.stack = l.stack[:len(l.stack)-1]
-        if top.path != path </span><span class="cov8" title="1">{
+        if top.path != path </span></span><span class="cov8" title="1">{
                 l.add(tokens[start], SeverityError, "AF004", fmt.Sprintf("mismatched conditional close: opened &lt;?%s&gt; but closed &lt;/%s&gt;", top.path, path))
         }</span>
-        <span class="cov8" title="1">return end</span>
+        return end
 }
 
-func (l *linter) checkElse(tokens token.Slice, start int) int <span class="cov8" title="1">{
+</span></span>func (l *linter) checkElse(tokens token.Slice, start int) int <span class="cov8" title="1">{
         end, _ := l.directiveContent(tokens, start)
         l.hasContent = true
-        if len(l.stack) == 0 </span><span class="cov8" title="1">{
+        if len(l.stack) == 0 </span>{</span>
                 l.add(tokens[start], SeverityError, "AF006", "else outside conditional")
                 return end
-        }</span>
-        <span class="cov8" title="1">top := &amp;l.stack[len(l.stack)-1]
-        if top.loop </span><span class="cov0" title="0">{
+        }</span></span>
+</span>        <span class="cov8" title="1">top := &amp;l.stack[len(l.stack)-1]
+        if top.loop </span>{</span>
                 l.add(tokens[start], SeverityError, "AF006", "else is not supported on a loop")
                 return end
         }</span>
         <span class="cov8" title="1">if top.sawElse </span><span class="cov8" title="1">{
                 l.add(tokens[start], SeverityError, "AF005", fmt.Sprintf("duplicate else in conditional &lt;?%s&gt;", top.path))
         }</span>
-        <span class="cov8" title="1">top.sawElse = true
+</span>        <span class="cov8" title="1">top.sawElse = true
         return end</span>
 }
 
-func (l *linter) directiveContent(tokens token.Slice, start int) (int, string) <span class="cov8" title="1">{
-        end := start
+</span>func (l *linter) directi</span><span class="cov0" title="0">veContent(tokens token.Slice, start int) (int, string) {
+        end := </span>start
         for end &lt; len(tokens) &amp;&amp; tokens[end].Kind != kind.CloseBracket </span><span class="cov8" title="1">{
                 end++
-        }</span>
-        <span class="cov8" title="1">if end &gt;= len(tokens) </span><span class="cov0" title="0">{
-                return start, ""
+        }</span></span>
+        <span class="cov0" title="0">if end &gt;= len(tokens) {
+</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>                return start, ""
         }</span>
         <span class="cov8" title="1">contentStart := tokens[start+2].Start
         contentEnd := tokens[end].Start
-        if contentEnd &lt; contentStart </span><span class="cov0" title="0">{
-                contentEnd = contentStart
+        if contentEnd &lt; contentStart </span></span>{
+                </span>contentEnd = contentStart
         }</span>
-        <span class="cov8" title="1">return end, string(l.src[contentStart:contentEnd])</span>
+</span>        return end, string(l.src[contentStart:con</span>tentEnd])</span>
 }
 
-func (l *linter) checkPath(tok token.T, path string) <span class="cov8" title="1">{
-        if !validPath(path) </span><span class="cov8" title="1">{
-                l.add(tok, SeverityError, "AF007", fmt.Sprintf("invalid variable path %q", path))
+</span>func (l *linter) checkPath(tok token.T, path string) <span class="cov8" title="1">{
+        if !validPath(path) </span>{
+</span>                l.add(tok, SeverityError, "AF007", fmt.Sprintf("invalid variable path %q", path))
         }</span>
 }
 
-func (l *linter) checkType(tok token.T, path, typ string) <span class="cov8" title="1">{
-        if !validType(typ) </span><span class="cov8" title="1">{
+</span>func (l *linter) checkType(tok token.T, path, typ st<span class="cov0" title="0">ring) {
+        if !validTyp</span>e(typ) </span><span class="cov8" title="1">{
                 l.add(tok, SeverityError, "AF008", fmt.Sprintf("invalid type annotation %q", typ))
                 return
-        }</span>
+        }</span></span>
         <span class="cov8" title="1">if previous, ok := l.types[path]; ok &amp;&amp; previous != typ </span><span class="cov8" title="1">{
                 l.add(tok, SeverityWarning, "AF101", fmt.Sprintf("variable %q has inconsistent type annotations %q and %q", path, previous, typ))
                 return
         }</span>
-        <span class="cov8" title="1">l.types[path] = typ</span>
+</span>        <span class="cov8" title="1">l.types[path] = typ</span>
 }
-
-func (l *linter) add(tok token.T, severity Severity, code, message string) <span class="cov8" title="1">{
+</span>
+func (l *linte</span>r) add(tok token.T, severity Severity, code, message string) <span class="cov8" title="1">{
         line, column := position(l.lineStarts, tok.Start)
         l.diagnostics = append(l.diagnostics, Diagnostic{File: l.name, Line: line, Column: column, Severity: severity, Code: code, Message: message})
 }</span>
 
-func lineStarts(src []byte) []int <span class="cov8" title="1">{
-        starts := []int{0}
+func lineStarts(src []byte) []int {
+        </span>starts := []int{0}
         for i, b := range src </span><span class="cov8" title="1">{
                 if b == '\n' </span><span class="cov8" title="1">{
                         starts = append(starts, i+1)
                 }</span>
         }
-        <span class="cov8" title="1">return starts</span>
+</span>        return starts
 }
 
-// Position returns the 1-based line and column of a byte offset in src.
-func Position(src []byte, offset int) (line, column int) <span class="cov8" title="1">{
-        return position(lineStarts(src), offset)
+</span></span>/<span class="cov0" title="0">/ Position returns the 1-based line and column of a byte offset in src.
+func Position(src []byte, offset int) (line, column int) {
+        return pos</span>ition(lineStarts(src), offset)
 }</span>
 
 func position(starts []int, offset int) (int, int) <span class="cov8" title="1">{
