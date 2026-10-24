@@ -187,21 +187,23 @@
 				
 				<option value="file65">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.8%)</option>
 				
-				<option value="file66">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.8%)</option>
+				<option value="file66">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (98.6%)</option>
 				
-				<option value="file67">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (100.0%)</option>
+				<option value="file67">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.8%)</option>
 				
-				<option value="file68">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (89.5%)</option>
+				<option value="file68">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (100.0%)</option>
 				
-				<option value="file69">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.5%)</option>
+				<option value="file69">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (89.5%)</option>
 				
-				<option value="file70">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (77.8%)</option>
+				<option value="file70">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.5%)</option>
 				
-				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.1%)</option>
+				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (77.8%)</option>
 				
-				<option value="file72">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				<option value="file72">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.1%)</option>
 				
-				<option value="file73">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file73">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				
+				<option value="file74">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -22423,7 +22425,218 @@ func apiError(err error) error {
 }
 </pre>
 		
-		<pre class="file" id="file66" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
+		<pre class="file" id="file66" style="display: none">// Package afcompact keeps an agent's conversation within its model's
+// context window. It works in stages, cheapest first:
+//
+//   - Microcompact clears the bodies of older tool results down to a short
+//     head. The calls and their IDs stay, so the transcript stays well
+//     formed. It is deterministic and costs nothing.
+//   - Fold has a model summarize the older rounds into one message, keeping
+//     the first request and the most recent rounds as they are.
+//
+// Compactor runs them as an agent's BeforeTurn, only as far as the
+// conversation needs, and fails with ErrOverBudget when even that is not
+// enough. Sizes are estimated from characters (Estimate), conservatively:
+// they are not a provider's exact token count.
+package afcompact
+
+import (
+        "context"
+        "errors"
+        "fmt"
+        "strings"
+        "unicode/utf8"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+// ErrOverBudget means the conversation doesn't fit the budget even after
+// compacting.
+var ErrOverBudget = errors.New("afcompact: the conversation is over its context budget")
+
+// CharsPerToken is how Estimate turns characters into tokens.
+const CharsPerToken = 4
+
+// Estimate returns the approximate tokens of msgs: their text, or their
+// provider-native payload when that is larger (it holds the text, and may
+// hold more, such as thinking blocks), and tool call names and arguments,
+// by CharsPerToken.
+func Estimate(msgs []afagent.Message) int {
+        <span class="cov8" title="1">chars := 0
+        for _, m := range msgs </span>{
+                <span class="cov8" title="1">text := utf8.RuneCountInString(m.Content)
+                if m.Native != nil </span>{
+                        <span class="cov8" title="1">text = max(text, utf8.RuneCount(m.Native.Data))
+</span>                }
+                <span class="cov8" title="1">chars += text + 4
+                for _, c := range m.ToolCalls </span>{
+                        <span class="cov8" title="1">chars += utf8.RuneCountInString(c.Name) + utf8.RuneCountInString(c.Arguments) + 4
+</span>                }
+        }
+        <span class="cov8" title="1">return (chars + CharsPerToken - 1) / CharsPerToken</span>
+}
+
+// Microcompact returns msgs with the bodies of tool results cleared down to
+// their first head characters, except the last keep results, which stay
+// whole. It changes nothing else, and never the msgs passed in.
+func Microcompact(msgs []afagent.Message, keep, head int) []afagent.Message {
+        <span class="cov8" title="1">out := append([]afagent.Message(nil), msgs...)
+        seen := 0
+        for i := len(out) - 1; i &gt;= 0; i-- </span>{
+                <span class="cov8" title="1">if out[i].Role != afagent.Tool </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">if seen++; seen &lt;= keep </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">if r := []rune(out[i].Content); len(r) &gt; head </span>{
+                        <span class="cov8" title="1">out[i].Content = string(r[:head]) + fmt.Sprintf(" … [%d characters cleared to save context]", len(r)-head)
+</span>                }
+        }
+        <span class="cov8" title="1">return out</span>
+}
+
+// Summarizer writes the summary Fold folds older messages into. Summarize
+// turns a model into one.
+type Summarizer func(ctx context.Context, msgs []afagent.Message) (string, error)
+
+// SummaryPrompt is the system prompt Summarize sends with the messages to
+// summarize.
+const SummaryPrompt = `You compact an AI agent's working conversation so it can carry on. Summarize the messages: the user's goal, what has been done and found (keep IDs, names, numbers and errors exactly), what is still to do, and any constraints the user set. Write it for the agent, not the user. Leave out pleasantries.`
+
+// Summarize returns a Summarizer that asks model, without tools.
+func Summarize(model afagent.Model) Summarizer {
+        <span class="cov8" title="1">return func(ctx context.Context, msgs []afagent.Message) (string, error) </span>{
+                <span class="cov8" title="1">var b strings.Builder
+                for _, m := range msgs </span>{
+                        <span class="cov8" title="1">fmt.Fprintf(&amp;b, "[%s] %s\n", m.Role, m.Content)
+                        for _, c := range m.ToolCalls </span>{
+                                <span class="cov8" title="1">fmt.Fprintf(&amp;b, "  called %s(%s)\n", c.Name, c.Arguments)
+</span>                        }
+                }
+                <span class="cov8" title="1">res, err := model.Complete(ctx, afagent.Request{System: SummaryPrompt, Messages: []afagent.Message{{Role: afagent.User, Content: b.String()}}})
+                if err != nil </span>{
+                        <span class="cov0" title="0">return "", err
+</span>                }
+                <span class="cov8" title="1">if strings.TrimSpace(res.Message.Content) == "" </span>{
+                        <span class="cov8" title="1">return "", errors.New("afcompact: the summary is empty")
+</span>                }
+                <span class="cov8" title="1">return res.Message.Content, nil</span>
+        }
+}
+
+// SummaryPrefix starts the message Fold puts in place of what it folded.
+const SummaryPrefix = "[Summary of the earlier conversation, compacted to save context]\n"
+
+// Fold replaces the messages between the first one, the request, and the
+// last keep messages with one user message holding their summary. The
+// tail starts at a round boundary, never between a tool call and its
+// result, so it may keep more than keep messages. It returns msgs as they
+// are when there is nothing to fold.
+func Fold(ctx context.Context, msgs []afagent.Message, keep int, summarize Summarizer) ([]afagent.Message, error) {
+        <span class="cov8" title="1">start := len(msgs) - keep
+</span>        // Move the cut back to a message that doesn't answer a tool call.
+        <span class="cov8" title="1">for start &gt; 1 &amp;&amp; msgs[start].Role == afagent.Tool </span>{
+                <span class="cov8" title="1">start--
+</span>        }
+        <span class="cov8" title="1">if start &lt;= 1 </span>{
+                <span class="cov8" title="1">return msgs, nil
+</span>        }
+        <span class="cov8" title="1">summary, err := summarize(ctx, msgs[1:start])
+        if err != nil </span>{
+                <span class="cov8" title="1">return nil, err
+</span>        }
+        <span class="cov8" title="1">out := []afagent.Message{msgs[0], {Role: afagent.User, Content: SummaryPrefix + summary}}
+        return append(out, msgs[start:]...), nil</span>
+}
+
+// Compactor keeps a conversation within Budget tokens, as an agent's
+// BeforeTurn.
+type Compactor struct {
+        // Budget is the tokens the conversation may take, below the model's
+        // window by room for the system prompt, tools and answer.
+        Budget int
+        // At is the share of Budget past which it compacts; 0 means 0.8, and
+        // it is at most 1.
+        At float64
+        // KeepResults is how many tool results Microcompact leaves whole, and
+        // KeepMessages how many recent messages Fold keeps, at first; 0 means 4
+        // and 6. When that is not enough, they drop to the latest one.
+        KeepResults, KeepMessages int
+        // Head is how much of a cleared tool result stays; 0 means 200.
+        Head int
+        // Summarize writes Fold's summaries; nil skips Fold.
+        Summarize Summarizer
+        // OnCompact, when set, is told each stage that ran, as "microcompact"
+        // or "fold", with the estimate before and after.
+        OnCompact func(stage string, before, after int)
+}
+
+// BeforeTurn compacts msgs if they are past the threshold, in stages that
+// each run only if the ones before were not enough: Microcompact keeping
+// KeepResults results whole, then only the latest; Fold keeping
+// KeepMessages messages, then only the latest round. It returns
+// ErrOverBudget when the result still exceeds Budget.
+func (c *Compactor) BeforeTurn(ctx context.Context, turn int, msgs []afagent.Message) ([]afagent.Message, error) {
+        <span class="cov8" title="1">at := c.At
+        switch </span>{
+        case at &lt;= 0:
+                <span class="cov8" title="1">at = 0.8</span>
+        case at &gt; 1:
+                // Past Budget is over budget: compact by then at the latest.
+                <span class="cov8" title="1">at = 1</span>
+        }
+        <span class="cov8" title="1">limit := int(float64(c.Budget) * at)
+        size := Estimate(msgs)
+        if size &lt;= limit </span>{
+                <span class="cov8" title="1">return msgs, nil
+</span>        }
+        <span class="cov8" title="1">keepResults, keepMessages, head := or(c.KeepResults, 4), or(c.KeepMessages, 6), or(c.Head, 200)
+        compacted := msgs
+        try := func(stage string, next []afagent.Message) </span>{
+                <span class="cov8" title="1">if after := Estimate(next); after &lt; size </span>{
+                        <span class="cov8" title="1">c.report(stage, size, after)
+                        compacted, size = next, after
+</span>                }
+        }
+        <span class="cov8" title="1">for _, keep := range []int{keepResults, 1} </span>{
+                <span class="cov8" title="1">if size &gt; limit </span>{
+                        <span class="cov8" title="1">try("microcompact", Microcompact(compacted, keep, head))
+</span>                }
+        }
+        <span class="cov8" title="1">if c.Summarize != nil </span>{
+                <span class="cov8" title="1">for _, keep := range []int{keepMessages, 1} </span>{
+                        <span class="cov8" title="1">if size &lt;= limit </span>{
+                                <span class="cov8" title="1">break</span>
+                        }
+                        <span class="cov8" title="1">folded, err := Fold(ctx, compacted, keep, c.Summarize)
+                        if err != nil </span>{
+                                <span class="cov8" title="1">return nil, err
+</span>                        }
+                        <span class="cov8" title="1">try("fold", folded)</span>
+                }
+        }
+        <span class="cov8" title="1">if size &gt; c.Budget </span>{
+                <span class="cov8" title="1">return nil, fmt.Errorf("%w: about %d tokens after compacting, budget %d", ErrOverBudget, size, c.Budget)
+</span>        }
+        <span class="cov8" title="1">return compacted, nil</span>
+}
+
+func (c *Compactor) report(stage string, before, after int) {
+        <span class="cov8" title="1">if c.OnCompact != nil </span>{
+                <span class="cov8" title="1">c.OnCompact(stage, before, after)
+</span>        }
+}
+
+func or(n, def int) int {
+        <span class="cov8" title="1">if n &lt;= 0 </span>{
+                <span class="cov8" title="1">return def
+</span>        }
+        <span class="cov8" title="1">return n</span>
+}
+</pre>
+		
+		<pre class="file" id="file67" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
 // files: strict request decoding, argument parsing, and JSON responses and
 // errors. Errors are go-kit errs errors (github.com/omniaura/go-kit/errs):
 // the client sees a factory's fixed message, code and fields, and the cause
@@ -22756,7 +22969,7 @@ func (s *EventStream) SendError(ctx context.Context, err error) error {
 </span>}
 </pre>
 		
-		<pre class="file" id="file67" style="display: none">// Package afmodel wraps afagent models with what an LLM gateway adds:
+		<pre class="file" id="file68" style="display: none">// Package afmodel wraps afagent models with what an LLM gateway adds:
 // retrying a provider that is rate limited or overloaded, falling back to
 // another provider, and metering each call for billing. The wrappers are
 // afagent.Models, so they compose with each other and with adapters:
@@ -22893,7 +23106,7 @@ func Meter(m afagent.Model, record func(ctx context.Context, c Call)) afagent.Mo
 }
 </pre>
 		
-		<pre class="file" id="file68" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
+		<pre class="file" id="file69" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
 // or any gateway that speaks it, through the official OpenAI Go SDK. Model
 // implements afagent.Model:
 //
@@ -23101,7 +23314,7 @@ func apiError(err error) error {
 }
 </pre>
 		
-		<pre class="file" id="file69" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
+		<pre class="file" id="file70" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
 // transcripts, and an inbox of messages waiting for a thread's agent, sent by
 // users or by other agents. Everything an agent run needs survives a restart,
 // so any server can pick a thread up.
@@ -23315,7 +23528,7 @@ func sameStart(msgs, prefix []afagent.Message) bool {
 }
 </pre>
 		
-		<pre class="file" id="file70" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
+		<pre class="file" id="file71" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
 // expects. Run it against an adapter's test database:
 //
 //        func TestStore(t *testing.T) {
@@ -23522,7 +23735,7 @@ func Run(t *testing.T, newStore func() afthread.Store) {
 }
 </pre>
 		
-		<pre class="file" id="file71" style="display: none">package afthread
+		<pre class="file" id="file72" style="display: none">package afthread
 
 import (
         "context"
@@ -23720,7 +23933,7 @@ func (m *Memory) Inbox(owner, id string) []Incoming {
 }
 </pre>
 		
-		<pre class="file" id="file72" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file73" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -24116,7 +24329,7 @@ func (e *Error) Error() string { <span class="cov0" title="0">return e.Msg }</sp
 func (e *Error) Unwrap() error { <span class="cov0" title="0">return e.Err }</span>
 </pre>
 		
-		<pre class="file" id="file73" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file74" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
@@ -24128,7 +24341,7 @@ import (
         "strings"
 )
 
-//go:embed aftool/*.go afhttp/*.go afagent/*.go afanthropic/*.go afopenai/*.go afmodel/*.go afthread/*.go
+//go:embed aftool/*.go afhttp/*.go afagent/*.go afanthropic/*.go afopenai/*.go afmodel/*.go afthread/*.go afcompact/*.go
 var sources embed.FS
 
 // Packages are the runtime packages generated code imports, by name, as
@@ -24138,10 +24351,10 @@ var Packages = []string{"afagent", "afhttp", "aftool"}
 
 // Adapters are the packages generated code doesn't import, ejected only
 // when named: afanthropic and afopenai run agents on a provider's SDK,
-// afmodel adds retries, fallback and metering to any model, and afthread
-// keeps threads in a database. They import afagent, and the SDK or
-// go-kit's errs.
-var Adapters = []string{"afanthropic", "afopenai", "afmodel", "afthread"}
+// afmodel adds retries, fallback and metering to any model, afthread keeps
+// threads in a database, and afcompact keeps a conversation within its
+// context window. They import afagent, and the SDK or go-kit's errs.
+var Adapters = []string{"afanthropic", "afopenai", "afmodel", "afthread", "afcompact"}
 
 // ImportPrefix is the import path of this directory, plus a slash.
 const ImportPrefix = "github.com/omniaura/agentflow/runtime/"
