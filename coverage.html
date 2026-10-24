@@ -193,9 +193,15 @@
 				
 				<option value="file68">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (89.5%)</option>
 				
-				<option value="file69">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				<option value="file69">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.5%)</option>
 				
-				<option value="file70">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file70">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (77.8%)</option>
+				
+				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.1%)</option>
+				
+				<option value="file72">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				
+				<option value="file73">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -23095,7 +23101,626 @@ func apiError(err error) error {
 }
 </pre>
 		
-		<pre class="file" id="file69" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file69" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
+// transcripts, and an inbox of messages waiting for a thread's agent, sent by
+// users or by other agents. Everything an agent run needs survives a restart,
+// so any server can pick a thread up.
+//
+// Store is the interface to the database. Bring your own: an adapter maps it
+// onto an existing schema (a threads table holding a transcript, a queue of
+// incoming messages), so agentflow assumes no data model of its own. Memory
+// is an in-memory Store for tests, and afthreadtest checks that an adapter
+// behaves like it.
+//
+// Run is one step of a worker: it claims a thread's queued messages, runs the
+// agent on the transcript, hands it messages that arrive while it runs,
+// saves the conversation before every turn and marks the messages done.
+package afthread
+
+import (
+        "context"
+        "errors"
+        "fmt"
+        "reflect"
+        "time"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+// ErrNotFound means there is no thread with the ID, for the owner.
+var ErrNotFound = errors.New("afthread: no such thread")
+
+// Thread is a conversation an agent continues.
+type Thread struct {
+        ID string
+        // Owner is whose thread it is, such as a user ID: stores scope every
+        // read by it.
+        Owner string
+        // Agent names the agent that answers on the thread.
+        Agent    string
+        Title    string
+        Metadata map[string]string
+        Created  time.Time
+        Updated  time.Time
+}
+
+// Status is where an incoming message is in its life.
+type Status string
+
+const (
+        Queued  Status = "queued"
+        Started Status = "started"
+        Done    Status = "done"
+        Failed  Status = "failed"
+)
+
+// Incoming is a message waiting for a thread's agent.
+type Incoming struct {
+        // ID orders the thread's messages; the store assigns it.
+        ID int64
+        // Key makes sending idempotent: sending a key the thread has seen
+        // returns the first message instead of queueing another, as a client
+        // retrying a request would.
+        Key string
+        // From is "" for the thread's user, or the name of the agent that sent
+        // the message.
+        From    string
+        Content string
+        Status  Status
+        // Error is why a Failed message failed.
+        Error string
+        At    time.Time
+        // Claimed is when Claim last started it.
+        Claimed time.Time
+}
+
+// Store keeps threads in a database. Methods take the owner, and must not
+// reveal or change another owner's thread: they return ErrNotFound for it.
+type Store interface {
+        // Create stores a new thread and returns it, with an ID when it had
+        // none.
+        Create(ctx context.Context, t Thread) (Thread, error)
+        Get(ctx context.Context, owner, id string) (Thread, error)
+        // Transcript returns the thread's conversation, oldest first.
+        Transcript(ctx context.Context, owner, id string) ([]afagent.Message, error)
+        // Append adds messages to the end of the transcript.
+        Append(ctx context.Context, owner, id string, msgs ...afagent.Message) error
+        // Replace sets the whole transcript, as compaction does when it folds
+        // old messages into a summary.
+        Replace(ctx context.Context, owner, id string, msgs []afagent.Message) error
+        // Send queues a message for the thread's agent. A key already sent
+        // returns the message it sent, unchanged.
+        Send(ctx context.Context, owner, id string, in Incoming) (Incoming, error)
+        // Claim marks the thread's queued messages started and returns them,
+        // oldest first. Concurrent claims never return the same message twice.
+        Claim(ctx context.Context, owner, id string) ([]Incoming, error)
+        // Finish marks started messages done, or failed with err.
+        Finish(ctx context.Context, owner, id string, ids []int64, err error) error
+        // Reclaim puts back in the queue the thread's messages claimed before
+        // before and never finished, as a worker that crashed mid-run leaves
+        // them, and returns how many. Call it with a lease longer than any run,
+        // such as when a worker starts.
+        Reclaim(ctx context.Context, owner, id string, before time.Time) (int, error)
+}
+
+// Message is what the agent sees of an incoming message: its text, marked
+// with the sender when another agent sent it.
+func (in Incoming) Message() afagent.Message {
+        <span class="cov8" title="1">if in.From == "" </span>{
+                <span class="cov8" title="1">return afagent.Message{Role: afagent.User, Content: in.Content}
+</span>        }
+        <span class="cov8" title="1">return afagent.Message{Role: afagent.User, Content: fmt.Sprintf("[message from the %s agent]\n%s", in.From, in.Content)}</span>
+}
+
+// Agent runs an agent on a conversation with before as its BeforeTurn.
+// A generated agent fits in a closure; to compact as well, compact first
+// and call before last, so what is saved is what the model sees:
+//
+//        func(ctx context.Context, msgs []afagent.Message, before afthread.BeforeTurn) (afagent.Result, error) {
+//                agent := *support // a copy, so runs don't share BeforeTurn
+//                agent.BeforeTurn = func(ctx context.Context, turn int, msgs []afagent.Message) ([]afagent.Message, error) {
+//                        msgs, err := compact(ctx, msgs)
+//                        if err != nil {
+//                                return nil, err
+//                        }
+//                        return before(ctx, turn, msgs)
+//                }
+//                return agent.Run(ctx, system, msgs...)
+//        }
+type Agent func(ctx context.Context, msgs []afagent.Message, before BeforeTurn) (afagent.Result, error)
+
+// BeforeTurn is afagent.Loop's BeforeTurn.
+type BeforeTurn = func(ctx context.Context, turn int, msgs []afagent.Message) ([]afagent.Message, error)
+
+// Run answers a thread's queued messages. It claims them and runs agent on
+// the transcript with them. Before each turn it adds the messages queued
+// since (from the second turn on) and saves the conversation so far:
+// appending what is new, or replacing the transcript when compaction
+// rewrote it. A run that stops halfway leaves the thread as of its last
+// turn. Last, it saves the answer and marks every claimed message done,
+// or failed with the run's error. It returns the run, or a zero Result and
+// nil when nothing was queued.
+//
+// Run one worker per thread at a time: claims are safe to race, but the
+// transcript is written by whoever runs.
+func Run(ctx context.Context, s Store, owner, id string, agent Agent) (afagent.Result, error) {
+        <span class="cov8" title="1">claimed, err := s.Claim(ctx, owner, id)
+        if err != nil || len(claimed) == 0 </span>{
+                <span class="cov8" title="1">return afagent.Result{}, err
+</span>        }
+        <span class="cov8" title="1">saved, err := s.Transcript(ctx, owner, id)
+        if err != nil </span>{
+                <span class="cov0" title="0">return afagent.Result{}, errors.Join(err, finish(ctx, s, owner, id, claimed, err))
+</span>        }
+        // save writes msgs, the conversation the model sees, to the thread.
+        <span class="cov8" title="1">save := func(ctx context.Context, msgs []afagent.Message) error </span>{
+                <span class="cov8" title="1">var err error
+                switch </span>{
+                case len(msgs) &gt;= len(saved) &amp;&amp; sameStart(msgs, saved):
+                        <span class="cov8" title="1">if added := msgs[len(saved):]; len(added) &gt; 0 </span>{
+                                <span class="cov8" title="1">err = s.Append(ctx, owner, id, added...)
+</span>                        }
+                default:
+                        <span class="cov8" title="1">err = s.Replace(ctx, owner, id, msgs)</span>
+                }
+                <span class="cov8" title="1">if err == nil </span>{
+                        <span class="cov8" title="1">saved = append([]afagent.Message(nil), msgs...)
+</span>                }
+                <span class="cov8" title="1">return err</span>
+        }
+        <span class="cov8" title="1">msgs := append([]afagent.Message(nil), saved...)
+        for _, in := range claimed </span>{
+                <span class="cov8" title="1">msgs = append(msgs, in.Message())
+</span>        }
+        <span class="cov8" title="1">before := func(ctx context.Context, turn int, msgs []afagent.Message) ([]afagent.Message, error) </span>{
+                <span class="cov8" title="1">if turn &gt; 1 </span>{
+                        <span class="cov8" title="1">in, err := s.Claim(ctx, owner, id)
+                        if err != nil </span>{
+                                <span class="cov0" title="0">return nil, err
+</span>                        }
+                        <span class="cov8" title="1">claimed = append(claimed, in...)
+                        for _, m := range in </span>{
+                                <span class="cov8" title="1">msgs = append(msgs, m.Message())
+</span>                        }
+                }
+                <span class="cov8" title="1">return msgs, save(ctx, msgs)</span>
+        }
+        <span class="cov8" title="1">res, runErr := agent(ctx, msgs, before)
+        var saveErr error
+        if len(res.Messages) &gt; 0 </span>{
+                <span class="cov8" title="1">saveErr = save(context.WithoutCancel(ctx), res.Messages)
+</span>        }
+        <span class="cov8" title="1">failure := errors.Join(runErr, saveErr)
+        return res, errors.Join(failure, finish(ctx, s, owner, id, claimed, failure))</span>
+}
+
+func finish(ctx context.Context, s Store, owner, id string, claimed []Incoming, failure error) error {
+        <span class="cov8" title="1">ids := make([]int64, len(claimed))
+        for i, in := range claimed </span>{
+                <span class="cov8" title="1">ids[i] = in.ID
+</span>        }
+        // Record the outcome even if the run's context was canceled.
+        <span class="cov8" title="1">return s.Finish(context.WithoutCancel(ctx), owner, id, ids, failure)</span>
+}
+
+// sameStart reports whether msgs begins with prefix, provider-native
+// payloads included.
+func sameStart(msgs, prefix []afagent.Message) bool {
+        <span class="cov8" title="1">for i := range prefix </span>{
+                <span class="cov8" title="1">if !reflect.DeepEqual(msgs[i], prefix[i]) </span>{
+                        <span class="cov8" title="1">return false
+</span>                }
+        }
+        <span class="cov8" title="1">return true</span>
+}
+</pre>
+		
+		<pre class="file" id="file70" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
+// expects. Run it against an adapter's test database:
+//
+//        func TestStore(t *testing.T) {
+//                afthreadtest.Run(t, func() afthread.Store { return newStore(t, db) })
+//        }
+package afthreadtest
+
+import (
+        "context"
+        "errors"
+        "fmt"
+        "slices"
+        "sync"
+        "testing"
+        "time"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+        "github.com/omniaura/agentflow/runtime/afthread"
+)
+
+// Run checks the Store newStore returns; each subtest gets a new one.
+func Run(t *testing.T, newStore func() afthread.Store) {
+        <span class="cov8" title="1">ctx := context.Background()
+        create := func(t *testing.T, s afthread.Store, owner string) afthread.Thread </span>{
+                <span class="cov8" title="1">t.Helper()
+                th, err := s.Create(ctx, afthread.Thread{Owner: owner, Agent: "support", Title: "help", Metadata: map[string]string{"k": "v"}})
+                if err != nil </span>{
+                        <span class="cov0" title="0">t.Fatal(err)
+</span>                }
+                <span class="cov8" title="1">if th.ID == "" </span>{
+                        <span class="cov0" title="0">t.Fatal("Create gave no ID")
+</span>                }
+                <span class="cov8" title="1">return th</span>
+        }
+
+        <span class="cov8" title="1">t.Run("threads", func(t *testing.T) </span>{
+                <span class="cov8" title="1">s := newStore()
+                th := create(t, s, "ann")
+                got, err := s.Get(ctx, "ann", th.ID)
+                if err != nil || got.Agent != "support" || got.Title != "help" || got.Metadata["k"] != "v" </span>{
+                        <span class="cov0" title="0">t.Fatalf("Get = %+v, %v", got, err)
+</span>                }
+                <span class="cov8" title="1">if _, err := s.Get(ctx, "ann", "nope"); !errors.Is(err, afthread.ErrNotFound) </span>{
+                        <span class="cov0" title="0">t.Errorf("missing thread: %v", err)
+</span>                }
+        })
+
+        <span class="cov8" title="1">t.Run("owners", func(t *testing.T) </span>{
+                <span class="cov8" title="1">s := newStore()
+                th := create(t, s, "ann")
+</span>                // Another owner can't read, write or queue on it.
+                <span class="cov8" title="1">checks := map[string]error{}
+                _, checks["Get"] = s.Get(ctx, "bob", th.ID)
+                _, checks["Transcript"] = s.Transcript(ctx, "bob", th.ID)
+                checks["Append"] = s.Append(ctx, "bob", th.ID, afagent.Message{Role: afagent.User, Content: "x"})
+                checks["Replace"] = s.Replace(ctx, "bob", th.ID, nil)
+                _, checks["Send"] = s.Send(ctx, "bob", th.ID, afthread.Incoming{Content: "x"})
+                _, checks["Claim"] = s.Claim(ctx, "bob", th.ID)
+                checks["Finish"] = s.Finish(ctx, "bob", th.ID, []int64{1}, nil)
+                _, checks["Reclaim"] = s.Reclaim(ctx, "bob", th.ID, time.Now())
+                for name, err := range checks </span>{
+                        <span class="cov8" title="1">if !errors.Is(err, afthread.ErrNotFound) </span>{
+                                <span class="cov0" title="0">t.Errorf("%s by another owner: %v", name, err)
+</span>                        }
+                }
+                <span class="cov8" title="1">if msgs, _ := s.Transcript(ctx, "ann", th.ID); len(msgs) != 0 </span>{
+                        <span class="cov0" title="0">t.Errorf("another owner wrote %+v", msgs)
+</span>                }
+        })
+
+        <span class="cov8" title="1">t.Run("transcript", func(t *testing.T) </span>{
+                <span class="cov8" title="1">s := newStore()
+                th := create(t, s, "ann")
+                a := afagent.Message{Role: afagent.User, Content: "hi"}
+                b := afagent.Message{Role: afagent.Assistant, ToolCalls: []afagent.ToolCall{{ID: "1", Name: "look", Arguments: `{"x":1}`}}}
+                c := afagent.Message{Role: afagent.Tool, ToolCallID: "1", Content: "no", IsError: true}
+                if err := s.Append(ctx, "ann", th.ID, a, b); err != nil </span>{
+                        <span class="cov0" title="0">t.Fatal(err)
+</span>                }
+                <span class="cov8" title="1">if err := s.Append(ctx, "ann", th.ID, c); err != nil </span>{
+                        <span class="cov0" title="0">t.Fatal(err)
+</span>                }
+                <span class="cov8" title="1">got, err := s.Transcript(ctx, "ann", th.ID)
+                if err != nil || len(got) != 3 || got[0].Content != "hi" || got[1].ToolCalls[0] != b.ToolCalls[0] || got[2].ToolCallID != "1" || !got[2].IsError </span>{
+                        <span class="cov0" title="0">t.Fatalf("Transcript = %+v, %v", got, err)
+</span>                }
+                <span class="cov8" title="1">summary := afagent.Message{Role: afagent.User, Content: "summary"}
+                if err := s.Replace(ctx, "ann", th.ID, []afagent.Message{summary}); err != nil </span>{
+                        <span class="cov0" title="0">t.Fatal(err)
+</span>                }
+                <span class="cov8" title="1">if got, _ := s.Transcript(ctx, "ann", th.ID); len(got) != 1 || got[0].Content != "summary" </span>{
+                        <span class="cov0" title="0">t.Fatalf("after Replace = %+v", got)
+</span>                }
+        })
+
+        <span class="cov8" title="1">t.Run("inbox", func(t *testing.T) </span>{
+                <span class="cov8" title="1">s := newStore()
+                th := create(t, s, "ann")
+                first, err := s.Send(ctx, "ann", th.ID, afthread.Incoming{Key: "k1", Content: "one"})
+                if err != nil || first.Status != afthread.Queued || first.ID == 0 </span>{
+                        <span class="cov0" title="0">t.Fatalf("Send = %+v, %v", first, err)
+</span>                }
+                // The same key again is the same message.
+                <span class="cov8" title="1">again, err := s.Send(ctx, "ann", th.ID, afthread.Incoming{Key: "k1", Content: "changed"})
+                if err != nil || again.ID != first.ID || again.Content != "one" </span>{
+                        <span class="cov0" title="0">t.Fatalf("Send again = %+v, %v", again, err)
+</span>                }
+                <span class="cov8" title="1">if _, err := s.Send(ctx, "ann", th.ID, afthread.Incoming{Key: "k2", From: "tracker", Content: "two"}); err != nil </span>{
+                        <span class="cov0" title="0">t.Fatal(err)
+</span>                }
+                <span class="cov8" title="1">claimed, err := s.Claim(ctx, "ann", th.ID)
+                if err != nil || len(claimed) != 2 || claimed[0].Content != "one" || claimed[1].From != "tracker" || claimed[0].ID &gt;= claimed[1].ID || claimed[0].Status != afthread.Started </span>{
+                        <span class="cov0" title="0">t.Fatalf("Claim = %+v, %v", claimed, err)
+</span>                }
+                <span class="cov8" title="1">if more, err := s.Claim(ctx, "ann", th.ID); err != nil || len(more) != 0 </span>{
+                        <span class="cov0" title="0">t.Fatalf("second Claim = %+v, %v", more, err)
+</span>                }
+                <span class="cov8" title="1">if err := s.Finish(ctx, "ann", th.ID, []int64{claimed[0].ID}, nil); err != nil </span>{
+                        <span class="cov0" title="0">t.Fatal(err)
+</span>                }
+                <span class="cov8" title="1">if err := s.Finish(ctx, "ann", th.ID, []int64{claimed[1].ID}, errors.New("model down")); err != nil </span>{
+                        <span class="cov0" title="0">t.Fatal(err)
+</span>                }
+                // A finished key is still the same message: a retry doesn't run
+                // it again.
+                <span class="cov8" title="1">if again, _ := s.Send(ctx, "ann", th.ID, afthread.Incoming{Key: "k2"}); again.Status != afthread.Failed || again.Error != "model down" </span>{
+                        <span class="cov0" title="0">t.Fatalf("finished message = %+v", again)
+</span>                }
+                <span class="cov8" title="1">if done, _ := s.Send(ctx, "ann", th.ID, afthread.Incoming{Key: "k1"}); done.Status != afthread.Done </span>{
+                        <span class="cov0" title="0">t.Fatalf("done message = %+v", done)
+</span>                }
+        })
+
+        <span class="cov8" title="1">t.Run("reclaim", func(t *testing.T) </span>{
+                <span class="cov8" title="1">s := newStore()
+                th := create(t, s, "ann")
+                s.Send(ctx, "ann", th.ID, afthread.Incoming{Key: "a", Content: "a"})
+                s.Send(ctx, "ann", th.ID, afthread.Incoming{Key: "b", Content: "b"})
+                claimed, _ := s.Claim(ctx, "ann", th.ID)
+                if len(claimed) != 2 || claimed[0].Claimed.IsZero() </span>{
+                        <span class="cov0" title="0">t.Fatalf("Claim = %+v", claimed)
+</span>                }
+                <span class="cov8" title="1">s.Finish(ctx, "ann", th.ID, []int64{claimed[0].ID}, nil)
+</span>                // A lease that hasn't expired reclaims nothing.
+                <span class="cov8" title="1">if n, err := s.Reclaim(ctx, "ann", th.ID, claimed[1].Claimed.Add(-time.Hour)); err != nil || n != 0 </span>{
+                        <span class="cov0" title="0">t.Fatalf("early Reclaim = %d, %v", n, err)
+</span>                }
+                // Past it, the unfinished message is queued again; the finished one
+                // stays done.
+                <span class="cov8" title="1">if n, err := s.Reclaim(ctx, "ann", th.ID, time.Now().Add(time.Second)); err != nil || n != 1 </span>{
+                        <span class="cov0" title="0">t.Fatalf("Reclaim = %d, %v", n, err)
+</span>                }
+                <span class="cov8" title="1">again, _ := s.Claim(ctx, "ann", th.ID)
+                if len(again) != 1 || again[0].Key != "b" </span>{
+                        <span class="cov0" title="0">t.Fatalf("Claim after Reclaim = %+v", again)
+</span>                }
+        })
+
+        <span class="cov8" title="1">t.Run("copies", func(t *testing.T) </span>{
+                <span class="cov8" title="1">s := newStore()
+                th, _ := s.Create(ctx, afthread.Thread{Owner: "ann", Metadata: map[string]string{"k": "v"}})
+                th.Metadata["k"] = "changed"
+                in := []afagent.Message{{Role: afagent.Assistant, ToolCalls: []afagent.ToolCall{{ID: "1", Name: "look"}}}}
+                s.Append(ctx, "ann", th.ID, in...)
+                in[0].ToolCalls[0].Name = "changed"
+                got, _ := s.Transcript(ctx, "ann", th.ID)
+                got[0].ToolCalls[0].ID = "changed"
+                again, _ := s.Transcript(ctx, "ann", th.ID)
+                if stored, _ := s.Get(ctx, "ann", th.ID); stored.Metadata["k"] != "v" || again[0].ToolCalls[0] != (afagent.ToolCall{ID: "1", Name: "look"}) </span>{
+                        <span class="cov0" title="0">t.Fatalf("the store shares data with callers: %+v, %+v", stored.Metadata, again)
+</span>                }
+        })
+
+        <span class="cov8" title="1">t.Run("concurrent claims", func(t *testing.T) </span>{
+                <span class="cov8" title="1">s := newStore()
+                th := create(t, s, "ann")
+                for i := range 50 </span>{
+                        <span class="cov8" title="1">if _, err := s.Send(ctx, "ann", th.ID, afthread.Incoming{Key: fmt.Sprint(i), Content: fmt.Sprint(i)}); err != nil </span>{
+                                <span class="cov0" title="0">t.Fatal(err)
+</span>                        }
+                }
+                <span class="cov8" title="1">var mu sync.Mutex
+                var ids []int64
+                var wg sync.WaitGroup
+                for range 8 </span>{
+                        <span class="cov8" title="1">wg.Go(func() </span>{
+                                <span class="cov8" title="1">in, err := s.Claim(ctx, "ann", th.ID)
+                                if err != nil </span>{
+                                        <span class="cov0" title="0">t.Error(err)
+</span>                                }
+                                <span class="cov8" title="1">mu.Lock()
+                                for _, m := range in </span>{
+                                        <span class="cov8" title="1">ids = append(ids, m.ID)
+</span>                                }
+                                <span class="cov8" title="1">mu.Unlock()</span>
+                        })
+                }
+                <span class="cov8" title="1">wg.Wait()
+                slices.Sort(ids)
+                if len(ids) != 50 || len(slices.Compact(slices.Clone(ids))) != 50 </span>{
+                        <span class="cov0" title="0">t.Fatalf("claimed %d messages, %d distinct", len(ids), len(slices.Compact(ids)))
+</span>                }
+        })
+}
+</pre>
+		
+		<pre class="file" id="file71" style="display: none">package afthread
+
+import (
+        "context"
+        "fmt"
+        "maps"
+        "slices"
+        "sync"
+        "time"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+// Memory is a Store in memory, for tests and examples. The zero value is
+// ready to use.
+type Memory struct {
+        mu      sync.Mutex
+        threads map[string]*memThread
+        next    int
+}
+
+type memThread struct {
+        t          Thread
+        transcript []afagent.Message
+        inbox      []Incoming
+}
+
+func (m *Memory) thread(owner, id string) (*memThread, error) {
+        <span class="cov8" title="1">t, ok := m.threads[id]
+        if !ok || t.t.Owner != owner </span>{
+                <span class="cov8" title="1">return nil, ErrNotFound
+</span>        }
+        <span class="cov8" title="1">return t, nil</span>
+}
+
+func (m *Memory) Create(ctx context.Context, t Thread) (Thread, error) {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        if m.threads == nil </span>{
+                <span class="cov8" title="1">m.threads = map[string]*memThread{}
+</span>        }
+        <span class="cov8" title="1">if t.ID == "" </span>{
+                <span class="cov8" title="1">m.next++
+                t.ID = fmt.Sprintf("thread-%d", m.next)
+</span>        }
+        <span class="cov8" title="1">if _, ok := m.threads[t.ID]; ok </span>{
+                <span class="cov0" title="0">return Thread{}, fmt.Errorf("afthread: thread %s exists", t.ID)
+</span>        }
+        <span class="cov8" title="1">now := time.Now()
+        t.Created, t.Updated = now, now
+        t.Metadata = maps.Clone(t.Metadata)
+        m.threads[t.ID] = &amp;memThread{t: t}
+</span>        // The caller's copy shares nothing with the stored one.
+        <span class="cov8" title="1">t.Metadata = maps.Clone(t.Metadata)
+        return t, nil</span>
+}
+
+func (m *Memory) Get(ctx context.Context, owner, id string) (Thread, error) {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        t, err := m.thread(owner, id)
+        if err != nil </span>{
+                <span class="cov8" title="1">return Thread{}, err
+</span>        }
+        <span class="cov8" title="1">out := t.t
+        out.Metadata = maps.Clone(out.Metadata)
+        return out, nil</span>
+}
+
+func (m *Memory) Transcript(ctx context.Context, owner, id string) ([]afagent.Message, error) {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        t, err := m.thread(owner, id)
+        if err != nil </span>{
+                <span class="cov8" title="1">return nil, err
+</span>        }
+        <span class="cov8" title="1">return cloneMessages(t.transcript), nil</span>
+}
+
+func (m *Memory) Append(ctx context.Context, owner, id string, msgs ...afagent.Message) error {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        t, err := m.thread(owner, id)
+        if err != nil </span>{
+                <span class="cov8" title="1">return err
+</span>        }
+        <span class="cov8" title="1">t.transcript = append(t.transcript, cloneMessages(msgs)...)
+        t.t.Updated = time.Now()
+        return nil</span>
+}
+
+func (m *Memory) Replace(ctx context.Context, owner, id string, msgs []afagent.Message) error {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        t, err := m.thread(owner, id)
+        if err != nil </span>{
+                <span class="cov8" title="1">return err
+</span>        }
+        <span class="cov8" title="1">t.transcript = cloneMessages(msgs)
+        t.t.Updated = time.Now()
+        return nil</span>
+}
+
+func (m *Memory) Send(ctx context.Context, owner, id string, in Incoming) (Incoming, error) {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        t, err := m.thread(owner, id)
+        if err != nil </span>{
+                <span class="cov8" title="1">return Incoming{}, err
+</span>        }
+        <span class="cov8" title="1">if in.Key != "" </span>{
+                <span class="cov8" title="1">if i := slices.IndexFunc(t.inbox, func(x Incoming) bool </span>{ <span class="cov8" title="1">return x.Key == in.Key }</span>); i &gt;= 0 {
+                        <span class="cov8" title="1">return t.inbox[i], nil
+</span>                }
+        }
+        <span class="cov8" title="1">in.ID = int64(len(t.inbox) + 1)
+        in.Status, in.Error, in.At = Queued, "", time.Now()
+        t.inbox = append(t.inbox, in)
+        return in, nil</span>
+}
+
+func (m *Memory) Claim(ctx context.Context, owner, id string) ([]Incoming, error) {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        t, err := m.thread(owner, id)
+        if err != nil </span>{
+                <span class="cov8" title="1">return nil, err
+</span>        }
+        <span class="cov8" title="1">var out []Incoming
+        for i := range t.inbox </span>{
+                <span class="cov8" title="1">if t.inbox[i].Status == Queued </span>{
+                        <span class="cov8" title="1">t.inbox[i].Status, t.inbox[i].Claimed = Started, time.Now()
+                        out = append(out, t.inbox[i])
+</span>                }
+        }
+        <span class="cov8" title="1">return out, nil</span>
+}
+
+func (m *Memory) Finish(ctx context.Context, owner, id string, ids []int64, failure error) error {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        t, err := m.thread(owner, id)
+        if err != nil </span>{
+                <span class="cov8" title="1">return err
+</span>        }
+        <span class="cov8" title="1">for i := range t.inbox </span>{
+                <span class="cov8" title="1">if t.inbox[i].Status == Started &amp;&amp; slices.Contains(ids, t.inbox[i].ID) </span>{
+                        <span class="cov8" title="1">t.inbox[i].Status = Done
+                        if failure != nil </span>{
+                                <span class="cov8" title="1">t.inbox[i].Status, t.inbox[i].Error = Failed, failure.Error()
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">return nil</span>
+}
+
+func (m *Memory) Reclaim(ctx context.Context, owner, id string, before time.Time) (int, error) {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        t, err := m.thread(owner, id)
+        if err != nil </span>{
+                <span class="cov8" title="1">return 0, err
+</span>        }
+        <span class="cov8" title="1">n := 0
+        for i := range t.inbox </span>{
+                <span class="cov8" title="1">if t.inbox[i].Status == Started &amp;&amp; t.inbox[i].Claimed.Before(before) </span>{
+                        <span class="cov8" title="1">t.inbox[i].Status = Queued
+                        n++
+</span>                }
+        }
+        <span class="cov8" title="1">return n, nil</span>
+}
+
+// cloneMessages copies msgs, their tool calls and native payloads, so the
+// store and its callers share nothing they could change.
+func cloneMessages(msgs []afagent.Message) []afagent.Message {
+        <span class="cov8" title="1">out := slices.Clone(msgs)
+        for i := range out </span>{
+                <span class="cov8" title="1">out[i].ToolCalls = slices.Clone(out[i].ToolCalls)
+                if n := out[i].Native; n != nil </span>{
+                        <span class="cov8" title="1">out[i].Native = &amp;afagent.Native{Provider: n.Provider, Data: slices.Clone(n.Data)}
+</span>                }
+        }
+        <span class="cov8" title="1">return out</span>
+}
+
+// Inbox returns the thread's incoming messages, for tests.
+func (m *Memory) Inbox(owner, id string) []Incoming {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        t, err := m.thread(owner, id)
+        if err != nil </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov8" title="1">return slices.Clone(t.inbox)</span>
+}
+</pre>
+		
+		<pre class="file" id="file72" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -23491,7 +24116,7 @@ func (e *Error) Error() string { <span class="cov0" title="0">return e.Msg }</sp
 func (e *Error) Unwrap() error { <span class="cov0" title="0">return e.Err }</span>
 </pre>
 		
-		<pre class="file" id="file70" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file73" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
@@ -23503,7 +24128,7 @@ import (
         "strings"
 )
 
-//go:embed aftool/*.go afhttp/*.go afagent/*.go afanthropic/*.go afopenai/*.go afmodel/*.go
+//go:embed aftool/*.go afhttp/*.go afagent/*.go afanthropic/*.go afopenai/*.go afmodel/*.go afthread/*.go
 var sources embed.FS
 
 // Packages are the runtime packages generated code imports, by name, as
@@ -23512,10 +24137,11 @@ var sources embed.FS
 var Packages = []string{"afagent", "afhttp", "aftool"}
 
 // Adapters are the packages generated code doesn't import, ejected only
-// when named: afanthropic and afopenai run agents on a provider's SDK, and
-// afmodel adds retries, fallback and metering to any model. They import
-// afagent, and the SDK or go-kit's errs.
-var Adapters = []string{"afanthropic", "afopenai", "afmodel"}
+// when named: afanthropic and afopenai run agents on a provider's SDK,
+// afmodel adds retries, fallback and metering to any model, and afthread
+// keeps threads in a database. They import afagent, and the SDK or
+// go-kit's errs.
+var Adapters = []string{"afanthropic", "afopenai", "afmodel", "afthread"}
 
 // ImportPrefix is the import path of this directory, plus a slash.
 const ImportPrefix = "github.com/omniaura/agentflow/runtime/"
