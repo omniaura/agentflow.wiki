@@ -121,7 +121,7 @@
 				
 				<option value="file32">github.com/omniaura/agentflow/pkg/decl/route.go (96.8%)</option>
 				
-				<option value="file33">github.com/omniaura/agentflow/pkg/eject/eject.go (82.2%)</option>
+				<option value="file33">github.com/omniaura/agentflow/pkg/eject/eject.go (83.6%)</option>
 				
 				<option value="file34">github.com/omniaura/agentflow/pkg/errs/errors.go (6.7%)</option>
 				
@@ -171,11 +171,15 @@
 				
 				<option value="file57">github.com/omniaura/agentflow/runtime/afagent/afagent.go (100.0%)</option>
 				
-				<option value="file58">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.2%)</option>
+				<option value="file58">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.9%)</option>
 				
-				<option value="file59">github.com/omniaura/agentflow/runtime/aftool/aftool.go (90.8%)</option>
+				<option value="file59">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.2%)</option>
 				
-				<option value="file60">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file60">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (88.7%)</option>
+				
+				<option value="file61">github.com/omniaura/agentflow/runtime/aftool/aftool.go (90.8%)</option>
+				
+				<option value="file62">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -1032,6 +1036,7 @@ func CMD() *cobra.Command <span class="cov8" title="1">{
                 Long: `Copy agentflow's runtime packages (` + strings.Join(runtime.Packages, ", ") + `) into this module, so
 generated code imports your copy instead of github.com/omniaura/agentflow. The
 copy is yours to edit. With no arguments, eject copies every runtime package.
+The model adapters (` + strings.Join(runtime.Adapters, ", ") + `) are copied only when named.
 
 Run it again after upgrading af. Files you have not edited are replaced. Files
 you have edited are merged three ways with the version they came from, and any
@@ -9416,7 +9421,9 @@ import (
         "os/exec"
         "path"
         "path/filepath"
+        "slices"
         "sort"
+        "strconv"
         "strings"
         "sync"
 
@@ -9516,12 +9523,28 @@ func Imports(dir string) (map[string]string, error) <span class="cov8" title="1"
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov8" title="1">m := map[string]string{}
-        for pkg, d := range cfg.Runtime </span><span class="cov8" title="1">{
-                m[runtime.ImportPrefix+pkg] = mod.path + "/" + path.Clean(filepath.ToSlash(d))
-        }</span>
-        <span class="cov8" title="1">importsCache[mod.root] = m
+        <span class="cov8" title="1">m := imports(mod.path, cfg.Runtime)
+        importsCache[mod.root] = m
         return m, nil</span>
+}
+
+// imports maps the import path of each ejected package in dirs, by name,
+// to its copy's in module modPath.
+func imports(modPath string, dirs map[string]string) map[string]string <span class="cov8" title="1">{
+        m := map[string]string{}
+        for pkg, d := range dirs </span><span class="cov8" title="1">{
+                m[runtime.ImportPrefix+pkg] = modPath + "/" + path.Clean(filepath.ToSlash(d))
+        }</span>
+        <span class="cov8" title="1">return m</span>
+}
+
+// rewriteImports points the imports of runtime packages in src at their
+// copies.
+func rewriteImports(src []byte, m map[string]string) []byte <span class="cov8" title="1">{
+        for from, to := range m </span><span class="cov8" title="1">{
+                src = bytes.ReplaceAll(src, []byte(strconv.Quote(from)), []byte(strconv.Quote(to)))
+        }</span>
+        <span class="cov8" title="1">return src</span>
 }
 
 // Result is what happened to one file.
@@ -9571,26 +9594,51 @@ func Eject(dir string, pkgs []string, opts Options) ([]Result, error) <span clas
         <span class="cov8" title="1">if opts.Files == nil </span><span class="cov8" title="1">{
                 opts.Files = runtime.Files
         }</span>
-        <span class="cov8" title="1">var results []Result
+        // Ejected packages import each other's copies. Copies made before a
+        // package they import was ejected are redone, so they switch over.
+        <span class="cov8" title="1">before := imports(mod.path, cfg.Runtime)
+        pkgs = slices.Clone(pkgs)
         for _, pkg := range pkgs </span><span class="cov8" title="1">{
-                files, err := opts.Files(pkg)
-                if err != nil </span><span class="cov8" title="1">{
-                        return results, fmt.Errorf("unknown runtime package %q (have %s)", pkg, strings.Join(runtime.Packages, ", "))
+                if _, err := opts.Files(pkg); err != nil </span><span class="cov8" title="1">{
+                        return nil, fmt.Errorf("unknown runtime package %q (have %s)", pkg, strings.Join(append(slices.Clone(runtime.Packages), runtime.Adapters...), ", "))
                 }</span>
                 <span class="cov8" title="1">rel, ok := cfg.Runtime[pkg]
                 if !ok </span><span class="cov8" title="1">{
                         rel = path.Join(filepath.ToSlash(opts.Dir), pkg)
                 }</span>
                 <span class="cov8" title="1">if path.Base(rel) != pkg </span><span class="cov8" title="1">{
-                        return results, fmt.Errorf("%s: the directory of package %s must be named %s", rel, pkg, pkg)
+                        return nil, fmt.Errorf("%s: the directory of package %s must be named %s", rel, pkg, pkg)
                 }</span>
-                <span class="cov8" title="1">pkgDir := filepath.Join(mod.root, filepath.FromSlash(rel))
-                rs, err := ejectPackage(pkgDir, pkg, files, opts)
+                <span class="cov8" title="1">cfg.Runtime[pkg] = rel</span>
+        }
+        <span class="cov8" title="1">after := imports(mod.path, cfg.Runtime)
+        for pkg := range cfg.Runtime </span><span class="cov8" title="1">{
+                if slices.Contains(pkgs, pkg) </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">files, err := opts.Files(pkg)
+                if err != nil </span><span class="cov0" title="0">{
+                        continue</span> // Gone from this af version; leave the copy alone.
+                }
+                <span class="cov8" title="1">for _, src := range files </span><span class="cov8" title="1">{
+                        if !bytes.Equal(rewriteImports(src, before), rewriteImports(src, after)) </span><span class="cov8" title="1">{
+                                pkgs = append(pkgs, pkg)
+                                break</span>
+                        }
+                }
+        }
+        <span class="cov8" title="1">var results []Result
+        for _, pkg := range pkgs </span><span class="cov8" title="1">{
+                files, err := opts.Files(pkg)
+                if err != nil </span><span class="cov0" title="0">{
+                        return results, err
+                }</span>
+                <span class="cov8" title="1">pkgDir := filepath.Join(mod.root, filepath.FromSlash(cfg.Runtime[pkg]))
+                rs, err := ejectPackage(pkgDir, pkg, files, opts, before, after)
                 results = append(results, rs...)
                 if err != nil </span><span class="cov0" title="0">{
                         return results, err
                 }</span>
-                <span class="cov8" title="1">cfg.Runtime[pkg] = rel</span>
         }
         <span class="cov8" title="1">if err := writeConfig(mod.root, cfg); err != nil </span><span class="cov0" title="0">{
                 return results, err
@@ -9609,11 +9657,14 @@ func header(pkg string) string <span class="cov8" title="1">{
                 "// %s%s\n\n", Module, pkg, vendored.Marker, vendored.Placeholder)
 }</span>
 
-func render(pkg string, src []byte, version string) ([]byte, error) <span class="cov8" title="1">{
-        return vendored.Stamp(append([]byte(header(pkg)), src...), version)
+// render makes the ejected copy of src, with runtime imports remapped by m.
+func render(pkg string, src []byte, version string, m map[string]string) ([]byte, error) <span class="cov8" title="1">{
+        return vendored.Stamp(append([]byte(header(pkg)), rewriteImports(src, m)...), version)
 }</span>
 
-func ejectPackage(dir, pkg string, files map[string][]byte, opts Options) ([]Result, error) <span class="cov8" title="1">{
+// ejectPackage ejects files into dir. Imports are remapped by after; an
+// edited copy was made with them remapped by before.
+func ejectPackage(dir, pkg string, files map[string][]byte, opts Options, before, after map[string]string) ([]Result, error) <span class="cov8" title="1">{
         var results []Result
         names := make([]string, 0, len(files))
         for name := range files </span><span class="cov8" title="1">{
@@ -9621,7 +9672,7 @@ func ejectPackage(dir, pkg string, files map[string][]byte, opts Options) ([]Res
         }</span>
         <span class="cov8" title="1">sort.Strings(names)
         for _, name := range names </span><span class="cov8" title="1">{
-                r, err := ejectFile(filepath.Join(dir, name), pkg, name, files[name], opts)
+                r, err := ejectFile(filepath.Join(dir, name), pkg, name, files[name], opts, before, after)
                 if err != nil </span><span class="cov0" title="0">{
                         return results, err
                 }</span>
@@ -9654,8 +9705,8 @@ func ejectPackage(dir, pkg string, files map[string][]byte, opts Options) ([]Res
         <span class="cov8" title="1">return results, nil</span>
 }
 
-func ejectFile(p, pkg, name string, src []byte, opts Options) (Result, error) <span class="cov8" title="1">{
-        next, err := render(pkg, src, opts.Version)
+func ejectFile(p, pkg, name string, src []byte, opts Options, before, after map[string]string) (Result, error) <span class="cov8" title="1">{
+        next, err := render(pkg, src, opts.Version, after)
         if err != nil </span><span class="cov0" title="0">{
                 return Result{}, err
         }</span>
@@ -9673,22 +9724,25 @@ func ejectFile(p, pkg, name string, src []byte, opts Options) (Result, error) <s
                 return Result{Path: p, Action: "unchanged"}, nil
         }</span>
         <span class="cov8" title="1">info, stamped := vendored.Read(cur)
-        switch </span>{
+        change := "v" + info.Version + " -&gt; v" + opts.Version
+        if info.Version == opts.Version </span><span class="cov8" title="1">{
+                change = "imports point at the ejected copies"
+        }</span>
+        <span class="cov8" title="1">switch </span>{
         case stamped &amp;&amp; !info.Edited:<span class="cov8" title="1">
-                return Result{Path: p, Action: "upgraded", Note: "v" + info.Version + " -&gt; v" + opts.Version}, os.WriteFile(p, next, 0o644)</span>
+                return Result{Path: p, Action: "upgraded", Note: change}, os.WriteFile(p, next, 0o644)</span>
         case opts.Force:<span class="cov8" title="1">
                 return Result{Path: p, Action: "overwritten"}, os.WriteFile(p, next, 0o644)</span>
         case !stamped:<span class="cov8" title="1">
                 return Result{Path: p, Action: "kept", Note: "not written by af eject; rerun with --force to replace it"}, nil</span>
         }
-        <span class="cov8" title="1">if info.Version == opts.Version </span><span class="cov8" title="1">{
-                // Edited, and already this version: nothing to upgrade.
-                return Result{Path: p, Action: "unchanged", Note: "edited"}, nil
+        <span class="cov8" title="1">baseSrc, err := src, error(nil)
+        if info.Version != opts.Version </span><span class="cov8" title="1">{
+                baseSrc, err = opts.Base(info.Version, pkg, name)
         }</span>
-        <span class="cov8" title="1">baseSrc, err := opts.Base(info.Version, pkg, name)
-        var base []byte
+        <span class="cov8" title="1">var base []byte
         if err == nil </span><span class="cov8" title="1">{
-                base, err = render(pkg, baseSrc, info.Version)
+                base, err = render(pkg, baseSrc, info.Version, before)
         }</span>
         <span class="cov8" title="1">if err != nil </span><span class="cov8" title="1">{
                 side := p + ".af-new"
@@ -9697,6 +9751,10 @@ func ejectFile(p, pkg, name string, src []byte, opts Options) (Result, error) <s
                 }</span>
                 <span class="cov8" title="1">return Result{Path: p, Action: "kept", Note: fmt.Sprintf("edited, and the v%s original is unavailable (%v); the new version is in %s", info.Version, err, filepath.Base(side))}, nil</span>
         }
+        <span class="cov8" title="1">if bytes.Equal(base, next) </span><span class="cov8" title="1">{
+                // Edited, and nothing new to merge in.
+                return Result{Path: p, Action: "unchanged", Note: "edited"}, nil
+        }</span>
         <span class="cov8" title="1">merged, conflicts, err := merge3(cur, base, next, info.Version, opts.Version)
         if err != nil </span><span class="cov0" title="0">{
                 return Result{}, err
@@ -9707,7 +9765,7 @@ func ejectFile(p, pkg, name string, src []byte, opts Options) (Result, error) <s
         <span class="cov8" title="1">if conflicts &gt; 0 </span><span class="cov8" title="1">{
                 return Result{Path: p, Action: "conflict", Note: fmt.Sprintf("%d conflict(s) to resolve between your edits and v%s", conflicts, opts.Version)}, nil
         }</span>
-        <span class="cov8" title="1">return Result{Path: p, Action: "merged", Note: "your edits kept, v" + info.Version + " -&gt; v" + opts.Version}, nil</span>
+        <span class="cov8" title="1">return Result{Path: p, Action: "merged", Note: "your edits kept, " + change}, nil</span>
 }
 
 // merge3 merges the changes from base to theirs into ours with git
@@ -17852,6 +17910,16 @@ type Message struct {
         // failed call.
         ToolCallID string `json:"tool_call_id,omitempty"`
         IsError    bool   `json:"is_error,omitempty"`
+        // Native is the provider's own encoding of an assistant message. Its
+        // adapter sends it back as is, keeping what Message can't express,
+        // such as thinking blocks; other providers ignore it.
+        Native *Native `json:"native,omitempty"`
+}
+
+// Native is a message as a provider encodes it.
+type Native struct {
+        Provider string          `json:"provider"`
+        Data     json.RawMessage `json:"data"`
 }
 
 // ToolCall is a model's request to run a tool.
@@ -17878,12 +17946,16 @@ type Request struct {
 
 // Usage counts the tokens of model calls.
 type Usage struct {
-        InputTokens  int `json:"input_tokens"`
-        OutputTokens int `json:"output_tokens"`
+        // InputTokens counts all input tokens, CachedInputTokens the ones
+        // read from the provider's prompt cache.
+        InputTokens       int `json:"input_tokens"`
+        CachedInputTokens int `json:"cached_input_tokens,omitempty"`
+        OutputTokens      int `json:"output_tokens"`
 }
 
 func (u *Usage) add(o Usage) <span class="cov8" title="1">{
         u.InputTokens += o.InputTokens
+        u.CachedInputTokens += o.CachedInputTokens
         u.OutputTokens += o.OutputTokens
 }</span>
 
@@ -17935,6 +18007,15 @@ type Result struct {
         Turns    int
         Usage    Usage
 }
+
+// Model adapters wrap these errors for answers the loop can't use.
+var (
+        // ErrTruncated means the answer hit the output token limit or the
+        // context window, so its text or tool calls may be cut off.
+        ErrTruncated = errors.New("afagent: the model's answer was cut off")
+        // ErrRefused means the model declined to answer.
+        ErrRefused = errors.New("afagent: the model refused")
+)
 
 // ErrMaxTurns means the model kept calling tools for MaxTurns model calls.
 var ErrMaxTurns = errors.New("afagent: the agent did not finish within its turn limit")
@@ -18048,7 +18129,228 @@ func (l *Loop) dispatch(ctx context.Context, call ToolCall) (out string, err err
 }
 </pre>
 		
-		<pre class="file" id="file58" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
+		<pre class="file" id="file58" style="display: none">// Package afanthropic runs agentflow agents on Claude through the official
+// Anthropic Go SDK. Model implements afagent.Model:
+//
+//        agent := &amp;SupportAgent{Model: &amp;afanthropic.Model{}, Tools: impl}
+//
+// Requests stream, so long answers don't time out, and use automatic prompt
+// caching, so each turn of an agent reuses the conversation before it.
+// Assistant messages keep Claude's own content blocks in Message.Native, so
+// thinking blocks go back to Claude unchanged on the next turn.
+package afanthropic
+
+import (
+        "context"
+        "encoding/json"
+        "fmt"
+        "strings"
+
+        "github.com/anthropics/anthropic-sdk-go"
+        "github.com/anthropics/anthropic-sdk-go/option"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+// Provider names this adapter in afagent.Native.
+const Provider = "anthropic"
+
+// DefaultModel and DefaultMaxTokens apply when Model leaves them zero.
+const (
+        DefaultModel     = "claude-opus-5-5"
+        DefaultMaxTokens = 16000
+)
+
+// Model is a Claude model.
+type Model struct {
+        // Client is the API client. When nil, Complete uses one built from
+        // Options, which reads ANTHROPIC_API_KEY from the environment.
+        Client  *anthropic.Client
+        Options []option.RequestOption
+        // Model is the model ID; DefaultModel when empty.
+        Model string
+        // MaxTokens caps each answer; DefaultMaxTokens when 0.
+        MaxTokens int64
+        // Params, when set, adjusts each request before it is sent: to set
+        // thinking, effort, metadata or tool_choice, or to turn caching off.
+        Params func(*anthropic.MessageNewParams)
+}
+
+// Complete sends one turn of the conversation to Claude.
+func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Response, error) <span class="cov8" title="1">{
+        params, err := m.params(req)
+        if err != nil </span><span class="cov8" title="1">{
+                return afagent.Response{}, err
+        }</span>
+        <span class="cov8" title="1">client := m.Client
+        if client == nil </span><span class="cov0" title="0">{
+                c := anthropic.NewClient(m.Options...)
+                client = &amp;c
+        }</span>
+        <span class="cov8" title="1">stream := client.Messages.NewStreaming(ctx, params)
+        defer stream.Close()
+        var msg anthropic.Message
+        for stream.Next() </span><span class="cov8" title="1">{
+                if err := msg.Accumulate(stream.Current()); err != nil </span><span class="cov0" title="0">{
+                        return afagent.Response{}, fmt.Errorf("afanthropic: %w", err)
+                }</span>
+        }
+        <span class="cov8" title="1">if err := stream.Err(); err != nil </span><span class="cov8" title="1">{
+                return afagent.Response{}, fmt.Errorf("afanthropic: %w", err)
+        }</span>
+        <span class="cov8" title="1">return response(msg)</span>
+}
+
+func (m *Model) params(req afagent.Request) (anthropic.MessageNewParams, error) <span class="cov8" title="1">{
+        p := anthropic.MessageNewParams{
+                Model:        anthropic.Model(m.Model),
+                MaxTokens:    m.MaxTokens,
+                CacheControl: anthropic.NewCacheControlEphemeralParam(),
+        }
+        if p.Model == "" </span><span class="cov8" title="1">{
+                p.Model = DefaultModel
+        }</span>
+        <span class="cov8" title="1">if p.MaxTokens == 0 </span><span class="cov8" title="1">{
+                p.MaxTokens = DefaultMaxTokens
+        }</span>
+        <span class="cov8" title="1">if req.System != "" </span><span class="cov8" title="1">{
+                p.System = []anthropic.TextBlockParam{{Text: req.System}}
+        }</span>
+        <span class="cov8" title="1">for _, t := range req.Tools </span><span class="cov8" title="1">{
+                tool, err := toolParam(t)
+                if err != nil </span><span class="cov8" title="1">{
+                        return p, err
+                }</span>
+                <span class="cov8" title="1">p.Tools = append(p.Tools, anthropic.ToolUnionParam{OfTool: &amp;tool})</span>
+        }
+        <span class="cov8" title="1">msgs, err := messages(req.Messages)
+        if err != nil </span><span class="cov0" title="0">{
+                return p, err
+        }</span>
+        <span class="cov8" title="1">p.Messages = msgs
+        if m.Params != nil </span><span class="cov8" title="1">{
+                m.Params(&amp;p)
+        }</span>
+        <span class="cov8" title="1">return p, nil</span>
+}
+
+// toolParam converts a tool's JSON Schema into Claude's input_schema, which
+// spells out properties and required and passes the rest through.
+func toolParam(t afagent.ToolSpec) (anthropic.ToolParam, error) <span class="cov8" title="1">{
+        var schema map[string]any
+        if err := json.Unmarshal(t.Schema, &amp;schema); err != nil </span><span class="cov8" title="1">{
+                return anthropic.ToolParam{}, fmt.Errorf("afanthropic: tool %s: schema: %w", t.Name, err)
+        }</span>
+        <span class="cov8" title="1">in := anthropic.ToolInputSchemaParam{Properties: schema["properties"], ExtraFields: map[string]any{}}
+        if req, ok := schema["required"].([]any); ok </span><span class="cov8" title="1">{
+                for _, r := range req </span><span class="cov8" title="1">{
+                        if s, ok := r.(string); ok </span><span class="cov8" title="1">{
+                                in.Required = append(in.Required, s)
+                        }</span>
+                }
+        }
+        <span class="cov8" title="1">for k, v := range schema </span><span class="cov8" title="1">{
+                if k != "type" &amp;&amp; k != "properties" &amp;&amp; k != "required" </span><span class="cov8" title="1">{
+                        in.ExtraFields[k] = v
+                }</span>
+        }
+        <span class="cov8" title="1">tool := anthropic.ToolParam{Name: t.Name, InputSchema: in}
+        if t.Description != "" </span><span class="cov8" title="1">{
+                tool.Description = anthropic.String(t.Description)
+        }</span>
+        <span class="cov8" title="1">return tool, nil</span>
+}
+
+// messages converts a conversation. Consecutive tool results go back in one
+// user message, as Claude expects.
+func messages(in []afagent.Message) ([]anthropic.MessageParam, error) <span class="cov8" title="1">{
+        var out []anthropic.MessageParam
+        for i, m := range in </span><span class="cov8" title="1">{
+                switch m.Role </span>{
+                case afagent.User:<span class="cov8" title="1">
+                        out = append(out, anthropic.NewUserMessage(anthropic.NewTextBlock(m.Content)))</span>
+                case afagent.Assistant:<span class="cov8" title="1">
+                        msg, err := assistant(m)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return nil, fmt.Errorf("afanthropic: message %d: %w", i, err)
+                        }</span>
+                        <span class="cov8" title="1">out = append(out, msg)</span>
+                case afagent.Tool:<span class="cov8" title="1">
+                        block := anthropic.NewToolResultBlock(m.ToolCallID, m.Content, m.IsError)
+                        if n := len(out); n &gt; 0 &amp;&amp; i &gt; 0 &amp;&amp; in[i-1].Role == afagent.Tool </span><span class="cov8" title="1">{
+                                out[n-1].Content = append(out[n-1].Content, block)
+                                continue</span>
+                        }
+                        <span class="cov8" title="1">out = append(out, anthropic.NewUserMessage(block))</span>
+                default:<span class="cov0" title="0">
+                        return nil, fmt.Errorf("afanthropic: message %d has unknown role %q", i, m.Role)</span>
+                }
+        }
+        <span class="cov8" title="1">return out, nil</span>
+}
+
+func assistant(m afagent.Message) (anthropic.MessageParam, error) <span class="cov8" title="1">{
+        if m.Native != nil &amp;&amp; m.Native.Provider == Provider </span><span class="cov8" title="1">{
+                var p anthropic.MessageParam
+                if err := json.Unmarshal(m.Native.Data, &amp;p); err != nil </span><span class="cov0" title="0">{
+                        return p, err
+                }</span>
+                <span class="cov8" title="1">return p, nil</span>
+        }
+        <span class="cov8" title="1">var blocks []anthropic.ContentBlockParamUnion
+        if m.Content != "" </span><span class="cov8" title="1">{
+                blocks = append(blocks, anthropic.NewTextBlock(m.Content))
+        }</span>
+        <span class="cov8" title="1">for _, c := range m.ToolCalls </span><span class="cov8" title="1">{
+                args := json.RawMessage(c.Arguments)
+                if strings.TrimSpace(c.Arguments) == "" </span><span class="cov8" title="1">{
+                        args = json.RawMessage("{}")
+                }</span>
+                <span class="cov8" title="1">blocks = append(blocks, anthropic.NewToolUseBlock(c.ID, args, c.Name))</span>
+        }
+        <span class="cov8" title="1">return anthropic.NewAssistantMessage(blocks...), nil</span>
+}
+
+func response(msg anthropic.Message) (afagent.Response, error) <span class="cov8" title="1">{
+        u := msg.Usage
+        resp := afagent.Response{Usage: afagent.Usage{
+                InputTokens:       int(u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens),
+                CachedInputTokens: int(u.CacheReadInputTokens),
+                OutputTokens:      int(u.OutputTokens),
+        }}
+        switch msg.StopReason </span>{
+        case anthropic.StopReasonMaxTokens, anthropic.StopReasonModelContextWindowExceeded:<span class="cov8" title="1">
+                return resp, fmt.Errorf("afanthropic: stop reason %s: %w", msg.StopReason, afagent.ErrTruncated)</span>
+        case anthropic.StopReasonRefusal:<span class="cov8" title="1">
+                err := afagent.ErrRefused
+                if d := msg.StopDetails.Explanation; d != "" </span><span class="cov0" title="0">{
+                        err = fmt.Errorf("%w: %s", err, d)
+                }</span>
+                <span class="cov8" title="1">return resp, fmt.Errorf("afanthropic: %w", err)</span>
+        }
+        <span class="cov8" title="1">var text []string
+        for _, block := range msg.Content </span><span class="cov8" title="1">{
+                switch b := block.AsAny().(type) </span>{
+                case anthropic.TextBlock:<span class="cov8" title="1">
+                        text = append(text, b.Text)</span>
+                case anthropic.ToolUseBlock:<span class="cov8" title="1">
+                        resp.Message.ToolCalls = append(resp.Message.ToolCalls, afagent.ToolCall{ID: b.ID, Name: b.Name, Arguments: string(b.Input)})</span>
+                }
+        }
+        <span class="cov8" title="1">resp.Message.Role = afagent.Assistant
+        resp.Message.Content = strings.Join(text, "")
+        native, err := json.Marshal(msg.ToParam())
+        if err != nil </span><span class="cov0" title="0">{
+                return resp, fmt.Errorf("afanthropic: %w", err)
+        }</span>
+        <span class="cov8" title="1">resp.Message.Native = &amp;afagent.Native{Provider: Provider, Data: native}
+        return resp, nil</span>
+}
+
+var _ afagent.Model = (*Model)(nil)
+</pre>
+		
+		<pre class="file" id="file59" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
 // files: strict request decoding, argument parsing, and JSON responses and
 // errors. It has no dependencies, so it is safe to import from generated
 // code and to eject into a repository.
@@ -18244,7 +18546,163 @@ func ParseQuery(r *http.Request, name string, v any) error <span class="cov8" ti
 }
 </pre>
 		
-		<pre class="file" id="file59" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file60" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
+// or any gateway that speaks it, through the official OpenAI Go SDK. Model
+// implements afagent.Model:
+//
+//        agent := &amp;SupportAgent{Model: &amp;afopenai.Model{Model: modelID}, Tools: impl}
+//
+// Point Options at another base URL (option.WithBaseURL) to use an
+// OpenAI-compatible gateway.
+package afopenai
+
+import (
+        "context"
+        "encoding/json"
+        "errors"
+        "fmt"
+
+        "github.com/openai/openai-go/v3"
+        "github.com/openai/openai-go/v3/option"
+        "github.com/openai/openai-go/v3/shared"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+// Model is a chat model.
+type Model struct {
+        // Client is the API client. When nil, Complete uses one built from
+        // Options, which reads OPENAI_API_KEY from the environment.
+        Client  *openai.Client
+        Options []option.RequestOption
+        // Model is the model ID. It is required.
+        Model string
+        // MaxCompletionTokens caps each answer; 0 leaves it to the model.
+        MaxCompletionTokens int64
+        // Params, when set, adjusts each request before it is sent: to set
+        // reasoning effort, tool_choice or parallel tool calls, for example.
+        Params func(*openai.ChatCompletionNewParams)
+}
+
+// errorPrefix marks failed tool results, which Chat Completions has no
+// field for.
+const errorPrefix = "Error: "
+
+// Complete sends one turn of the conversation to the model.
+func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Response, error) <span class="cov8" title="1">{
+        if m.Model == "" </span><span class="cov8" title="1">{
+                return afagent.Response{}, errors.New("afopenai: Model.Model is empty")
+        }</span>
+        <span class="cov8" title="1">params, err := m.params(req)
+        if err != nil </span><span class="cov8" title="1">{
+                return afagent.Response{}, err
+        }</span>
+        <span class="cov8" title="1">client := m.Client
+        if client == nil </span><span class="cov0" title="0">{
+                c := openai.NewClient(m.Options...)
+                client = &amp;c
+        }</span>
+        <span class="cov8" title="1">cc, err := client.Chat.Completions.New(ctx, params)
+        if err != nil </span><span class="cov8" title="1">{
+                return afagent.Response{}, fmt.Errorf("afopenai: %w", err)
+        }</span>
+        <span class="cov8" title="1">return response(cc)</span>
+}
+
+func (m *Model) params(req afagent.Request) (openai.ChatCompletionNewParams, error) <span class="cov8" title="1">{
+        p := openai.ChatCompletionNewParams{Model: shared.ChatModel(m.Model)}
+        if m.MaxCompletionTokens &gt; 0 </span><span class="cov8" title="1">{
+                p.MaxCompletionTokens = openai.Int(m.MaxCompletionTokens)
+        }</span>
+        <span class="cov8" title="1">if req.System != "" </span><span class="cov8" title="1">{
+                p.Messages = append(p.Messages, openai.SystemMessage(req.System))
+        }</span>
+        <span class="cov8" title="1">for i, msg := range req.Messages </span><span class="cov8" title="1">{
+                switch msg.Role </span>{
+                case afagent.User:<span class="cov8" title="1">
+                        p.Messages = append(p.Messages, openai.UserMessage(msg.Content))</span>
+                case afagent.Assistant:<span class="cov8" title="1">
+                        p.Messages = append(p.Messages, assistant(msg))</span>
+                case afagent.Tool:<span class="cov8" title="1">
+                        content := msg.Content
+                        if msg.IsError </span><span class="cov8" title="1">{
+                                content = errorPrefix + content
+                        }</span>
+                        <span class="cov8" title="1">p.Messages = append(p.Messages, openai.ToolMessage(content, msg.ToolCallID))</span>
+                default:<span class="cov8" title="1">
+                        return p, fmt.Errorf("afopenai: message %d has unknown role %q", i, msg.Role)</span>
+                }
+        }
+        <span class="cov8" title="1">for _, t := range req.Tools </span><span class="cov8" title="1">{
+                var schema shared.FunctionParameters
+                if err := json.Unmarshal(t.Schema, &amp;schema); err != nil </span><span class="cov0" title="0">{
+                        return p, fmt.Errorf("afopenai: tool %s: schema: %w", t.Name, err)
+                }</span>
+                <span class="cov8" title="1">fn := shared.FunctionDefinitionParam{Name: t.Name, Parameters: schema}
+                if t.Description != "" </span><span class="cov8" title="1">{
+                        fn.Description = openai.String(t.Description)
+                }</span>
+                <span class="cov8" title="1">p.Tools = append(p.Tools, openai.ChatCompletionFunctionTool(fn))</span>
+        }
+        <span class="cov8" title="1">if m.Params != nil </span><span class="cov8" title="1">{
+                m.Params(&amp;p)
+        }</span>
+        <span class="cov8" title="1">return p, nil</span>
+}
+
+func assistant(msg afagent.Message) openai.ChatCompletionMessageParamUnion <span class="cov8" title="1">{
+        var a openai.ChatCompletionAssistantMessageParam
+        if msg.Content != "" </span><span class="cov0" title="0">{
+                a.Content.OfString = openai.String(msg.Content)
+        }</span>
+        <span class="cov8" title="1">for _, c := range msg.ToolCalls </span><span class="cov8" title="1">{
+                args := c.Arguments
+                if args == "" </span><span class="cov0" title="0">{
+                        args = "{}"
+                }</span>
+                <span class="cov8" title="1">a.ToolCalls = append(a.ToolCalls, openai.ChatCompletionMessageToolCallUnionParam{
+                        OfFunction: &amp;openai.ChatCompletionMessageFunctionToolCallParam{
+                                ID:       c.ID,
+                                Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{Name: c.Name, Arguments: args},
+                        },
+                })</span>
+        }
+        <span class="cov8" title="1">return openai.ChatCompletionMessageParamUnion{OfAssistant: &amp;a}</span>
+}
+
+func response(cc *openai.ChatCompletion) (afagent.Response, error) <span class="cov8" title="1">{
+        u := cc.Usage
+        resp := afagent.Response{Usage: afagent.Usage{
+                InputTokens:       int(u.PromptTokens),
+                CachedInputTokens: int(u.PromptTokensDetails.CachedTokens),
+                OutputTokens:      int(u.CompletionTokens),
+        }}
+        if len(cc.Choices) == 0 </span><span class="cov0" title="0">{
+                return resp, errors.New("afopenai: the response has no choices")
+        }</span>
+        <span class="cov8" title="1">choice := cc.Choices[0]
+        switch </span>{
+        case choice.FinishReason == "length":<span class="cov8" title="1">
+                return resp, fmt.Errorf("afopenai: finish reason length: %w", afagent.ErrTruncated)</span>
+        case choice.FinishReason == "content_filter":<span class="cov8" title="1">
+                return resp, fmt.Errorf("afopenai: finish reason content_filter: %w", afagent.ErrRefused)</span>
+        case choice.Message.Refusal != "":<span class="cov8" title="1">
+                return resp, fmt.Errorf("afopenai: %w: %s", afagent.ErrRefused, choice.Message.Refusal)</span>
+        }
+        <span class="cov8" title="1">resp.Message = afagent.Message{Role: afagent.Assistant, Content: choice.Message.Content}
+        for _, c := range choice.Message.ToolCalls </span><span class="cov8" title="1">{
+                if c.Type != "function" </span><span class="cov0" title="0">{
+                        return resp, fmt.Errorf("afopenai: unsupported %s tool call %s", c.Type, c.ID)
+                }</span>
+                <span class="cov8" title="1">resp.Message.ToolCalls = append(resp.Message.ToolCalls, afagent.ToolCall{ID: c.ID, Name: c.Function.Name, Arguments: c.Function.Arguments})</span>
+        }
+        <span class="cov8" title="1">return resp, nil</span>
+}
+
+var _ afagent.Model = (*Model)(nil)
+</pre>
+		
+		<pre class="file" id="file61" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -18624,7 +19082,7 @@ func (o *Output[T]) Anthropic() json.RawMessage <span class="cov8" title="1">{
 }</span>
 </pre>
 		
-		<pre class="file" id="file60" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file62" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
@@ -18636,19 +19094,23 @@ import (
         "strings"
 )
 
-//go:embed aftool/*.go afhttp/*.go afagent/*.go
+//go:embed aftool/*.go afhttp/*.go afagent/*.go afanthropic/*.go afopenai/*.go
 var sources embed.FS
 
-// Packages are the runtime packages, by name. Generated code imports
-// ImportPrefix + name.
+// Packages are the runtime packages generated code imports, by name, as
+// ImportPrefix + name. They have no dependencies.
 var Packages = []string{"afagent", "afhttp", "aftool"}
+
+// Adapters are the packages that run agents on a provider's SDK. They
+// import afagent and the SDK, and are ejected only when named.
+var Adapters = []string{"afanthropic", "afopenai"}
 
 // ImportPrefix is the import path of this directory, plus a slash.
 const ImportPrefix = "github.com/omniaura/agentflow/runtime/"
 
 // Files returns the non-test source files of package pkg, by file name.
 func Files(pkg string) (map[string][]byte, error) <span class="cov8" title="1">{
-        if !slices.Contains(Packages, pkg) </span><span class="cov8" title="1">{
+        if !slices.Contains(Packages, pkg) &amp;&amp; !slices.Contains(Adapters, pkg) </span><span class="cov8" title="1">{
                 return nil, fs.ErrNotExist
         }</span>
         <span class="cov8" title="1">entries, err := sources.ReadDir(pkg)
