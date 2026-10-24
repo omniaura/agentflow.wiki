@@ -87,7 +87,7 @@
 				
 				<option value="file15">github.com/omniaura/agentflow/cmd/af/upgrade/upgrade.go (74.2%)</option>
 				
-				<option value="file16">github.com/omniaura/agentflow/examples/agent/support_af.go (93.0%)</option>
+				<option value="file16">github.com/omniaura/agentflow/examples/agent/support_af.go (90.5%)</option>
 				
 				<option value="file17">github.com/omniaura/agentflow/examples/api-docs/api-generator_af.go (0.0%)</option>
 				
@@ -117,7 +117,7 @@
 				
 				<option value="file30">github.com/omniaura/agentflow/pkg/ast/ast.go (65.9%)</option>
 				
-				<option value="file31">github.com/omniaura/agentflow/pkg/decl/agent.go (97.3%)</option>
+				<option value="file31">github.com/omniaura/agentflow/pkg/decl/agent.go (97.6%)</option>
 				
 				<option value="file32">github.com/omniaura/agentflow/pkg/decl/decl.go (98.0%)</option>
 				
@@ -129,7 +129,7 @@
 				
 				<option value="file36">github.com/omniaura/agentflow/pkg/format/format.go (92.7%)</option>
 				
-				<option value="file37">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (98.4%)</option>
+				<option value="file37">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (96.0%)</option>
 				
 				<option value="file38">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (85.4%)</option>
 				
@@ -141,13 +141,13 @@
 				
 				<option value="file42">github.com/omniaura/agentflow/pkg/gonames/gonames.go (100.0%)</option>
 				
-				<option value="file43">github.com/omniaura/agentflow/pkg/lint/lint.go (92.2%)</option>
+				<option value="file43">github.com/omniaura/agentflow/pkg/lint/lint.go (92.4%)</option>
 				
 				<option value="file44">github.com/omniaura/agentflow/pkg/logger/logger.go (100.0%)</option>
 				
 				<option value="file45">github.com/omniaura/agentflow/pkg/lsp/document.go (75.0%)</option>
 				
-				<option value="file46">github.com/omniaura/agentflow/pkg/lsp/features.go (89.0%)</option>
+				<option value="file46">github.com/omniaura/agentflow/pkg/lsp/features.go (88.8%)</option>
 				
 				<option value="file47">github.com/omniaura/agentflow/pkg/lsp/granular_tokens.go (88.0%)</option>
 				
@@ -2720,10 +2720,13 @@ package agent
 
 import (
         "context"
+        "errors"
         "fmt"
+        "net/http"
         "strings"
 
         "github.com/omniaura/agentflow/runtime/afagent"
+        "github.com/omniaura/agentflow/runtime/afhttp"
         "github.com/omniaura/agentflow/runtime/aftool"
 )
 
@@ -2947,6 +2950,87 @@ func (a *TriagerAgent) dispatch(ctx context.Context, call afagent.ToolCall) (str
                 <span class="cov8" title="1">return a.Tools.LookupOrder(ctx, args)</span>
         }
         <span class="cov0" title="0">return "", fmt.Errorf("there is no tool named %q", call.Name)</span>
+}
+
+// TriagerAgentRequest is the body of POST /triage.
+type TriagerAgentRequest struct {
+        // Message is the user's new message.
+        Message string `json:"message"`
+}
+
+// TriagerAgentResponse is the answer to POST /triage.
+type TriagerAgentResponse struct {
+        Output TriageOutput  `json:"output"`
+        Usage  afagent.Usage `json:"usage"`
+}
+
+// TriagerAgentServer serves the triager agent at POST /triage. Set its fields, then call
+// Register.
+type TriagerAgentServer struct {
+        Agent *TriagerAgent
+        // Prepare authenticates the request and returns the system prompt and the
+        // conversation so far, which the new message continues. An error
+        // fails the request with its *afhttp.Error status, or 500; wrap
+        // authentication failures with afhttp.Unauthorized.
+        Prepare func(r *http.Request) (*Support, []afagent.Message, error)
+        // Done, when set, runs after a successful run, to store the
+        // conversation (res.Messages) for the next request.
+        Done func(r *http.Request, res TriagerAgentResult) error
+        // MaxBytes caps the request body; 0 means 1 MiB.
+        MaxBytes int64
+        // OnError writes a failed request's error; nil means afhttp.WriteError.
+        OnError func(w http.ResponseWriter, r *http.Request, err error)
+}
+
+// Register adds POST /triage to mux.
+func (s *TriagerAgentServer) Register(mux *http.ServeMux) <span class="cov8" title="1">{
+        mux.HandleFunc("POST /triage", s.serve)
+}</span>
+
+func (s *TriagerAgentServer) fail(w http.ResponseWriter, r *http.Request, err error) <span class="cov8" title="1">{
+        if s.OnError != nil </span><span class="cov0" title="0">{
+                s.OnError(w, r, err)
+                return
+        }</span>
+        <span class="cov8" title="1">afhttp.WriteError(w, r, err)</span>
+}
+
+func (s *TriagerAgentServer) serve(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
+        system, history, err := s.Prepare(r)
+        if err != nil </span><span class="cov8" title="1">{
+                s.fail(w, r, err)
+                return
+        }</span>
+        <span class="cov8" title="1">maxBytes := s.MaxBytes
+        if maxBytes &lt;= 0 </span><span class="cov8" title="1">{
+                maxBytes = 1 &lt;&lt; 20
+        }</span>
+        <span class="cov8" title="1">var body TriagerAgentRequest
+        if err := afhttp.DecodeBody(w, r, maxBytes, &amp;body); err != nil </span><span class="cov8" title="1">{
+                s.fail(w, r, err)
+                return
+        }</span>
+        <span class="cov8" title="1">if body.Message == "" </span><span class="cov8" title="1">{
+                s.fail(w, r, afhttp.Errorf(http.StatusBadRequest, "message is required"))
+                return
+        }</span>
+        <span class="cov8" title="1">messages := append(history[:len(history):len(history)], afagent.Message{Role: afagent.User, Content: body.Message})
+        res, err := s.Agent.Run(r.Context(), system, messages...)
+        if err != nil </span><span class="cov8" title="1">{
+                if errors.Is(err, afagent.ErrMaxTurns) || errors.Is(err, afagent.ErrTruncated) || errors.Is(err, afagent.ErrRefused) </span><span class="cov8" title="1">{
+                        // The model, not the server, failed.
+                        err = &amp;afhttp.Error{Status: http.StatusBadGateway, Msg: "the model could not answer", Err: err}
+                }</span>
+                <span class="cov8" title="1">s.fail(w, r, err)
+                return</span>
+        }
+        <span class="cov8" title="1">if s.Done != nil </span><span class="cov8" title="1">{
+                if err := s.Done(r, res); err != nil </span><span class="cov0" title="0">{
+                        s.fail(w, r, err)
+                        return
+                }</span>
+        }
+        <span class="cov8" title="1">afhttp.WriteJSON(w, http.StatusOK, TriagerAgentResponse{Output: res.Output, Usage: res.Usage})</span>
 }
 
 type Support struct {
@@ -8882,7 +8966,7 @@ import (
 )
 
 // AgentDirectives are the directives allowed inside an agent section.
-var AgentDirectives = []string{".system", ".tools", ".maxturns", ".returns"}
+var AgentDirectives = []string{".system", ".tools", ".maxturns", ".returns", ".serve"}
 
 // Agent is a parsed .agent section: a tool-calling loop over the file's
 // prompts and tools.
@@ -8895,7 +8979,8 @@ var AgentDirectives = []string{".system", ".tools", ".maxturns", ".returns"}
 //
 // Without .system, the system prompt is the file's only .title prompt, if it
 // has exactly one. Without .tools, the agent can call every tool declared
-// in the file. With .returns, its final answer is the named .output.
+// in the file. With .returns, its final answer is the named .output. With
+// .serve METHOD /path, it is also served over HTTP.
 type Agent struct {
         Name string
         // System is the title of the system prompt, or "" when inferred.
@@ -8904,9 +8989,11 @@ type Agent struct {
         Tools    []string
         MaxTurns int
         // Returns names the .output the final answer must be, or "" for text.
-        Returns     string
-        Description string
-        Start, End  int
+        Returns string
+        // ServeMethod and ServePath are the HTTP route of .serve, if any.
+        ServeMethod, ServePath string
+        Description            string
+        Start, End             int
 }
 
 // ParseAgent parses the agent section src[start:end], whose first line is
@@ -8951,6 +9038,12 @@ func ParseAgent(src []byte, start, end int) (*Agent, error) <span class="cov8" t
                         if !toolNameRE.MatchString(a.Returns) </span><span class="cov8" title="1">{
                                 return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".returns needs the name of an .output in this file, got %q", a.Returns)}
                         }</span>
+                case hasDirective(b, ".serve"):<span class="cov8" title="1">
+                        fields := strings.Fields(strings.TrimPrefix(l, ".serve"))
+                        if len(fields) != 2 || (fields[0] != "POST" &amp;&amp; fields[0] != "PUT") || !strings.HasPrefix(fields[1], "/") </span><span class="cov8" title="1">{
+                                return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".serve needs POST or PUT and a path, such as .serve POST /support/chat; got %q", strings.TrimSpace(strings.TrimPrefix(l, ".serve")))}
+                        }</span>
+                        <span class="cov8" title="1">a.ServeMethod, a.ServePath = fields[0], fields[1]</span>
                 case hasDirective(b, ".maxturns"):<span class="cov8" title="1">
                         v := strings.TrimSpace(strings.TrimPrefix(l, ".maxturns"))
                         n, err := strconv.Atoi(v)
@@ -10581,6 +10674,9 @@ func genAgents(buf *bytes.Buffer, f ast.File, imports map[string]bool) error <sp
                         }</span>
                         <span class="cov8" title="1">buf.WriteString("}\nreturn \"\", fmt.Errorf(\"there is no tool named %q\", call.Name)\n}\n\n")</span>
                 }
+                <span class="cov8" title="1">if a.ServePath != "" </span><span class="cov8" title="1">{
+                        genAgentServer(buf, a, name, system, returns, imports)
+                }</span>
         }
         <span class="cov8" title="1">return nil</span>
 }
@@ -10657,6 +10753,78 @@ func agentTools(f ast.File, a *decl.Agent) ([]*decl.Tool, error) <span class="co
                 <span class="cov8" title="1">out = append(out, f.Tools[i])</span>
         }
         <span class="cov8" title="1">return out, nil</span>
+}
+
+// genAgentServer writes &lt;Name&gt;AgentServer, which serves an agent with
+// .serve over HTTP. The client sends only its new message: the system
+// prompt's values and the conversation so far come from Prepare, on the
+// server, so a client can't forge the model's or a tool's messages.
+func genAgentServer(buf *bytes.Buffer, a *decl.Agent, name, system string, returns *decl.Tool, imports map[string]bool) <span class="cov8" title="1">{
+        imports["net/http"] = true
+        imports["errors"] = true
+        imports[AfhttpImport] = true
+        route := a.ServeMethod + " " + a.ServePath
+        server := name + "AgentServer"
+
+        fmt.Fprintf(buf, "// %sAgentRequest is the body of %s.\n", name, route)
+        fmt.Fprintf(buf, "type %sAgentRequest struct {\n// Message is the user's new message.\nMessage string `json:\"message\"`\n}\n\n", name)
+        fmt.Fprintf(buf, "// %sAgentResponse is the answer to %s.\n", name, route)
+        fmt.Fprintf(buf, "type %sAgentResponse struct {\n", name)
+        if returns != nil </span><span class="cov8" title="1">{
+                fmt.Fprintf(buf, "Output %sOutput `json:\"output\"`\n", camel(returns.Name))
+        }</span> else<span class="cov0" title="0"> {
+                buf.WriteString("Answer string `json:\"answer\"`\n")
+        }</span>
+        <span class="cov8" title="1">buf.WriteString("Usage afagent.Usage `json:\"usage\"`\n}\n\n")
+
+        result := "afagent.Result"
+        if returns != nil </span><span class="cov8" title="1">{
+                result = name + "AgentResult"
+        }</span>
+        <span class="cov8" title="1">fmt.Fprintf(buf, "// %s serves the %s agent at %s. Set its fields, then call\n// Register.\n", server, a.Name, route)
+        fmt.Fprintf(buf, "type %s struct {\nAgent *%sAgent\n", server, name)
+        buf.WriteString("// Prepare authenticates the request and returns ")
+        if system != "" </span><span class="cov8" title="1">{
+                buf.WriteString("the system prompt and ")
+        }</span>
+        <span class="cov8" title="1">buf.WriteString("the\n// conversation so far, which the new message continues. An error\n// fails the request with its *afhttp.Error status, or 500; wrap\n// authentication failures with afhttp.Unauthorized.\n")
+        if system != "" </span><span class="cov8" title="1">{
+                fmt.Fprintf(buf, "Prepare func(r *http.Request) (*%s, []afagent.Message, error)\n", system)
+        }</span> else<span class="cov0" title="0"> {
+                buf.WriteString("Prepare func(r *http.Request) ([]afagent.Message, error)\n")
+        }</span>
+        <span class="cov8" title="1">fmt.Fprintf(buf, "// Done, when set, runs after a successful run, to store the\n// conversation (res.Messages) for the next request.\nDone func(r *http.Request, res %s) error\n", result)
+        buf.WriteString("// MaxBytes caps the request body; 0 means 1 MiB.\nMaxBytes int64\n")
+        buf.WriteString("// OnError writes a failed request's error; nil means afhttp.WriteError.\nOnError func(w http.ResponseWriter, r *http.Request, err error)\n}\n\n")
+
+        fmt.Fprintf(buf, "// Register adds %s to mux.\nfunc (s *%s) Register(mux *http.ServeMux) {\nmux.HandleFunc(%q, s.serve)\n}\n\n", route, server, route)
+
+        fmt.Fprintf(buf, "func (s *%s) fail(w http.ResponseWriter, r *http.Request, err error) {\nif s.OnError != nil {\ns.OnError(w, r, err)\nreturn\n}\nafhttp.WriteError(w, r, err)\n}\n\n", server)
+
+        fmt.Fprintf(buf, "func (s *%s) serve(w http.ResponseWriter, r *http.Request) {\n", server)
+        if system != "" </span><span class="cov8" title="1">{
+                buf.WriteString("system, history, err := s.Prepare(r)\n")
+        }</span> else<span class="cov0" title="0"> {
+                buf.WriteString("history, err := s.Prepare(r)\n")
+        }</span>
+        <span class="cov8" title="1">buf.WriteString("if err != nil {\ns.fail(w, r, err)\nreturn\n}\n")
+        fmt.Fprintf(buf, "maxBytes := s.MaxBytes\nif maxBytes &lt;= 0 {\nmaxBytes = 1 &lt;&lt; 20\n}\nvar body %sAgentRequest\nif err := afhttp.DecodeBody(w, r, maxBytes, &amp;body); err != nil {\ns.fail(w, r, err)\nreturn\n}\n", name)
+        buf.WriteString("if body.Message == \"\" {\ns.fail(w, r, afhttp.Errorf(http.StatusBadRequest, \"message is required\"))\nreturn\n}\n")
+        buf.WriteString("messages := append(history[:len(history):len(history)], afagent.Message{Role: afagent.User, Content: body.Message})\n")
+        if system != "" </span><span class="cov8" title="1">{
+                buf.WriteString("res, err := s.Agent.Run(r.Context(), system, messages...)\n")
+        }</span> else<span class="cov0" title="0"> {
+                buf.WriteString("res, err := s.Agent.Run(r.Context(), messages...)\n")
+        }</span>
+        <span class="cov8" title="1">buf.WriteString("if err != nil {\n")
+        buf.WriteString("if errors.Is(err, afagent.ErrMaxTurns) || errors.Is(err, afagent.ErrTruncated) || errors.Is(err, afagent.ErrRefused) {\n")
+        buf.WriteString("// The model, not the server, failed.\nerr = &amp;afhttp.Error{Status: http.StatusBadGateway, Msg: \"the model could not answer\", Err: err}\n}\ns.fail(w, r, err)\nreturn\n}\n")
+        buf.WriteString("if s.Done != nil {\nif err := s.Done(r, res); err != nil {\ns.fail(w, r, err)\nreturn\n}\n}\n")
+        if returns != nil </span><span class="cov8" title="1">{
+                fmt.Fprintf(buf, "afhttp.WriteJSON(w, http.StatusOK, %sAgentResponse{Output: res.Output, Usage: res.Usage})\n}\n\n", name)
+        }</span> else<span class="cov0" title="0"> {
+                fmt.Fprintf(buf, "afhttp.WriteJSON(w, http.StatusOK, %sAgentResponse{Answer: res.Final, Usage: res.Usage})\n}\n\n", name)
+        }</span>
 }
 </pre>
 		
@@ -12866,7 +13034,16 @@ func (l *linter) checkSection(tok token.T) <span class="cov8" title="1">{
                 key = "route " + s.Method + " " + s.Path</span>
         case *decl.Agent:<span class="cov8" title="1">
                 key = fmt.Sprintf("agent %q", s.Name)
-                l.agents = append(l.agents, s)</span>
+                l.agents = append(l.agents, s)
+                if s.ServePath != "" </span><span class="cov8" title="1">{
+                        // An agent's route shares the mux with .route sections.
+                        route := "route " + s.ServeMethod + " " + s.ServePath
+                        if l.sections[route] </span><span class="cov8" title="1">{
+                                off := l.directiveOffset(s, ".serve")
+                                l.add(token.T{Start: off, End: off}, SeverityError, "AF011", route+" is declared twice")
+                        }</span>
+                        <span class="cov8" title="1">l.sections[route] = true</span>
+                }
         }
         <span class="cov8" title="1">if l.sections[key] </span><span class="cov8" title="1">{
                 l.add(tok, SeverityError, "AF011", key+" is declared twice")
@@ -14353,6 +14530,9 @@ func (d *Document) SectionSymbols() []protocol.DocumentSymbol <span class="cov8"
                         <span class="cov8" title="1">if s.Returns != "" </span><span class="cov0" title="0">{
                                 detail += " ⇒ " + s.Returns
                         }</span>
+                        <span class="cov8" title="1">if s.ServePath != "" </span><span class="cov0" title="0">{
+                                detail += " @ " + s.ServeMethod + " " + s.ServePath
+                        }</span>
                         <span class="cov8" title="1">sym.Detail = &amp;detail</span>
                 }
                 <span class="cov8" title="1">out = append(out, sym)</span>
@@ -14426,7 +14606,8 @@ func (d *Document) directiveCompletions(pos Position, beforeCursor []byte) []Com
                 add(".system", "the system prompt's title (default: the file's only prompt)")
                 add(".tools", "the tools it may call (default: every tool in the file)")
                 add(".maxturns", "bound the model calls of a run")
-                add(".returns", "the .output its final answer must be (default: text)")</span>
+                add(".returns", "the .output its final answer must be (default: text)")
+                add(".serve", "serve it over HTTP: .serve POST /path")</span>
         case ".output":<span class="cov8" title="1">
                 add(".field", "output field: .field name [type] [description]")
                 add(".maxbytes", "cap the output's size")</span>
