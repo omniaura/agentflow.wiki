@@ -3147,6 +3147,9 @@ type SupportAgent struct {
         // OnEvent, when set, sees each model response and tool call. With
         // Concurrency above 1 it is called concurrently.
         OnEvent func(afagent.Event)
+        // BeforeTurn, when set, may replace the conversation before each model
+        // call: to compact a long one, or add messages that arrived meanwhile.
+        BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
 }
 
 // SupportAgentTools describes the tools of the support agent to the model.
@@ -3171,6 +3174,7 @@ func (a *SupportAgent) Run(ctx context.Context, system *Support, messages ...afa
                 MaxTurns:     maxTurns,
                 Concurrency:  a.Concurrency,
                 OnEvent:      a.OnEvent,
+                BeforeTurn:   a.BeforeTurn,
                 MaxToolCalls: maxToolCalls,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
                         <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
@@ -3270,6 +3274,9 @@ type TriagerAgent struct {
         // OnEvent, when set, sees each model response and tool call. With
         // Concurrency above 1 it is called concurrently.
         OnEvent func(afagent.Event)
+        // BeforeTurn, when set, may replace the conversation before each model
+        // call: to compact a long one, or add messages that arrived meanwhile.
+        BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
         // Check, when set, vets a decoded answer beyond its schema, such as
         // that it covers every input. Its error goes back to the model as
         // written, and the model answers again within MaxTurns.
@@ -3304,6 +3311,7 @@ func (a *TriagerAgent) Run(ctx context.Context, system *Support, messages ...afa
                 MaxTurns:     maxTurns,
                 Concurrency:  a.Concurrency,
                 OnEvent:      a.OnEvent,
+                BeforeTurn:   a.BeforeTurn,
                 MaxToolCalls: maxToolCalls,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
                         <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
@@ -3519,6 +3527,9 @@ type TrackerAgent struct {
         // OnEvent, when set, sees each model response and tool call. With
         // Concurrency above 1 it is called concurrently.
         OnEvent func(afagent.Event)
+        // BeforeTurn, when set, may replace the conversation before each model
+        // call: to compact a long one, or add messages that arrived meanwhile.
+        BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
 }
 
 // TrackerAgentTools describes the tools of the tracker agent to the model.
@@ -3546,6 +3557,7 @@ func (a *TrackerAgent) Run(ctx context.Context, system *Support, messages ...afa
                 MaxTurns:     maxTurns,
                 Concurrency:  a.Concurrency,
                 OnEvent:      a.OnEvent,
+                BeforeTurn:   a.BeforeTurn,
                 MaxToolCalls: maxToolCalls,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
                         <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
@@ -3650,6 +3662,9 @@ type ConciergeAgent struct {
         // OnEvent, when set, sees each model response and tool call. With
         // Concurrency above 1 it is called concurrently.
         OnEvent func(afagent.Event)
+        // BeforeTurn, when set, may replace the conversation before each model
+        // call: to compact a long one, or add messages that arrived meanwhile.
+        BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
 }
 
 // ConciergeAgentTools describes the tools of the concierge agent to the model.
@@ -3674,6 +3689,7 @@ func (a *ConciergeAgent) Run(ctx context.Context, system *Support, messages ...a
                 MaxTurns:     maxTurns,
                 Concurrency:  a.Concurrency,
                 OnEvent:      a.OnEvent,
+                BeforeTurn:   a.BeforeTurn,
                 MaxToolCalls: maxToolCalls,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
                         <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
@@ -11845,6 +11861,7 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                         <span class="cov8" title="1">buf.WriteString("// Allow, when set, picks the tools of a run, such as the ones a\n// workspace enabled: only tools it allows are offered to the model,\n// and a call to another is refused. Nil allows every tool.\nAllow func(ctx context.Context, tool string) bool\n")
 </span>                }
                 <span class="cov8" title="1">buf.WriteString("// OnEvent, when set, sees each model response and tool call. With\n// Concurrency above 1 it is called concurrently.\nOnEvent func(afagent.Event)\n")
+                buf.WriteString("// BeforeTurn, when set, may replace the conversation before each model\n// call: to compact a long one, or add messages that arrived meanwhile.\nBeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)\n")
                 if returns != nil </span>{
                         <span class="cov8" title="1">fmt.Fprintf(buf, "// Check, when set, vets a decoded answer beyond its schema, such as\n// that it covers every input. Its error goes back to the model as\n// written, and the model answers again within MaxTurns.\nCheck func(ctx context.Context, out %sOutput) error\n", camel(returns.Name))
 </span>                }
@@ -11892,7 +11909,7 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                         <span class="cov8" title="1">buf.WriteString("tools := a.tools(ctx)\n")
                         toolsExpr = "tools"
 </span>                }
-                <span class="cov8" title="1">fmt.Fprintf(buf, "loop := afagent.Loop{\nModel: a.Model,\nSystem: %s,\nTools: %s,\nMaxTurns: maxTurns,\nConcurrency: a.Concurrency,\nOnEvent: a.OnEvent,\n", systemExpr, toolsExpr)
+                <span class="cov8" title="1">fmt.Fprintf(buf, "loop := afagent.Loop{\nModel: a.Model,\nSystem: %s,\nTools: %s,\nMaxTurns: maxTurns,\nConcurrency: a.Concurrency,\nOnEvent: a.OnEvent,\nBeforeTurn: a.BeforeTurn,\n", systemExpr, toolsExpr)
                 if len(tools) &gt; 0 </span>{
                         // The last turn answers with what the tools found, rather than
                         // failing with ErrMaxTurns.
@@ -21485,6 +21502,12 @@ type Loop struct {
         Check func(answer string) error
         // MaxTurns bounds the model calls; 0 means DefaultMaxTurns.
         MaxTurns int
+        // BeforeTurn, when set, is called before each model call with the
+        // turn about to start (1 for the first) and the conversation so far.
+        // The messages it returns are the conversation from then on, so it
+        // can compact a long one, or add messages that arrived during the run.
+        // Its error ends the run.
+        BeforeTurn func(ctx context.Context, turn int, messages []Message) ([]Message, error)
         // MaxToolCalls, when above 0, bounds the tool calls of a run. Calls a
         // turn makes beyond it are refused, and later turns withhold the
         // tools, so the model answers with what it has; Result.OutOfToolCalls
@@ -21516,7 +21539,14 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
                         <span class="cov8" title="1">return res, err
 </span>                }
                 <span class="cov8" title="1">res.Turns++
-                req := Request{System: l.System, Messages: res.Messages, Tools: l.Tools, Output: l.Output}
+                if l.BeforeTurn != nil </span>{
+                        <span class="cov8" title="1">msgs, err := l.BeforeTurn(ctx, res.Turns, res.Messages)
+                        if err != nil </span>{
+                                <span class="cov8" title="1">return res, err
+</span>                        }
+                        <span class="cov8" title="1">res.Messages = msgs</span>
+                }
+                <span class="cov8" title="1">req := Request{System: l.System, Messages: res.Messages, Tools: l.Tools, Output: l.Output}
                 spent := l.MaxToolCalls &gt; 0 &amp;&amp; res.ToolCalls &gt;= l.MaxToolCalls
                 last := l.AnswerOnLastTurn &amp;&amp; res.Turns == maxTurns
                 req.NoToolCalls = len(l.Tools) &gt; 0 &amp;&amp; (spent || last)
