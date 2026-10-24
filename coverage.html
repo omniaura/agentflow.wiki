@@ -89,7 +89,7 @@
 				
 				<option value="file16">github.com/omniaura/agentflow/cmd/af/upgrade/upgrade.go (74.2%)</option>
 				
-				<option value="file17">github.com/omniaura/agentflow/examples/agent/support_af.go (84.0%)</option>
+				<option value="file17">github.com/omniaura/agentflow/examples/agent/support_af.go (84.6%)</option>
 				
 				<option value="file18">github.com/omniaura/agentflow/examples/api-docs/api-generator_af.go (0.0%)</option>
 				
@@ -121,7 +121,7 @@
 				
 				<option value="file32">github.com/omniaura/agentflow/pkg/ast/siblings.go (95.2%)</option>
 				
-				<option value="file33">github.com/omniaura/agentflow/pkg/decl/agent.go (97.6%)</option>
+				<option value="file33">github.com/omniaura/agentflow/pkg/decl/agent.go (97.8%)</option>
 				
 				<option value="file34">github.com/omniaura/agentflow/pkg/decl/decl.go (98.1%)</option>
 				
@@ -133,7 +133,7 @@
 				
 				<option value="file38">github.com/omniaura/agentflow/pkg/format/format.go (92.7%)</option>
 				
-				<option value="file39">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (96.1%)</option>
+				<option value="file39">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (95.3%)</option>
 				
 				<option value="file40">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (85.6%)</option>
 				
@@ -3134,6 +3134,9 @@ type SupportAgent struct {
         Tools SupportTools
         // MaxTurns bounds the model calls of a run; 0 or less means 6.
         MaxTurns int
+        // MaxToolCalls bounds the tool calls of a run; once they have run, the
+        // model answers without tools. 0 or less means no bound.
+        MaxToolCalls int
         // Concurrency is how many tool calls of a turn run at once.
         Concurrency int
         // Allow, when set, picks the tools of a run, such as the ones a
@@ -3158,14 +3161,16 @@ func (a *SupportAgent) Run(ctx context.Context, system *Support, messages ...afa
         if maxTurns &lt;= 0 </span>{
                 <span class="cov8" title="1">maxTurns = 6
 </span>        }
-        <span class="cov8" title="1">tools := a.tools(ctx)
+        <span class="cov8" title="1">maxToolCalls := a.MaxToolCalls
+        tools := a.tools(ctx)
         loop := afagent.Loop{
-                Model:       a.Model,
-                System:      system.String(),
-                Tools:       tools,
-                MaxTurns:    maxTurns,
-                Concurrency: a.Concurrency,
-                OnEvent:     a.OnEvent,
+                Model:        a.Model,
+                System:       system.String(),
+                Tools:        tools,
+                MaxTurns:     maxTurns,
+                Concurrency:  a.Concurrency,
+                OnEvent:      a.OnEvent,
+                MaxToolCalls: maxToolCalls,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
                         <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
                                 // The model may name a tool it wasn't offered.
@@ -3225,6 +3230,9 @@ type TriagerAgent struct {
         Tools TriagerTools
         // MaxTurns bounds the model calls of a run; 0 or less means 3.
         MaxTurns int
+        // MaxToolCalls bounds the tool calls of a run; once they have run, the
+        // model answers without tools. 0 or less means no bound.
+        MaxToolCalls int
         // Concurrency is how many tool calls of a turn run at once.
         Concurrency int
         // Allow, when set, picks the tools of a run, such as the ones a
@@ -3259,14 +3267,16 @@ func (a *TriagerAgent) Run(ctx context.Context, system *Support, messages ...afa
         if maxTurns &lt;= 0 </span>{
                 <span class="cov8" title="1">maxTurns = 3
 </span>        }
-        <span class="cov8" title="1">tools := a.tools(ctx)
+        <span class="cov8" title="1">maxToolCalls := a.MaxToolCalls
+        tools := a.tools(ctx)
         loop := afagent.Loop{
-                Model:       a.Model,
-                System:      system.String(),
-                Tools:       tools,
-                MaxTurns:    maxTurns,
-                Concurrency: a.Concurrency,
-                OnEvent:     a.OnEvent,
+                Model:        a.Model,
+                System:       system.String(),
+                Tools:        tools,
+                MaxTurns:     maxTurns,
+                Concurrency:  a.Concurrency,
+                OnEvent:      a.OnEvent,
+                MaxToolCalls: maxToolCalls,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
                         <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
                                 // The model may name a tool it wasn't offered.
@@ -3440,6 +3450,9 @@ type TrackerAgent struct {
         Tools TrackerTools
         // MaxTurns bounds the model calls of a run; 0 or less means 4.
         MaxTurns int
+        // MaxToolCalls bounds the tool calls of a run; once they have run, the
+        // model answers without tools. 0 or less means 3.
+        MaxToolCalls int
         // Concurrency is how many tool calls of a turn run at once.
         Concurrency int
         // Allow, when set, picks the tools of a run, such as the ones a
@@ -3464,14 +3477,19 @@ func (a *TrackerAgent) Run(ctx context.Context, system *Support, messages ...afa
         if maxTurns &lt;= 0 </span>{
                 <span class="cov8" title="1">maxTurns = 4
 </span>        }
+        <span class="cov8" title="1">maxToolCalls := a.MaxToolCalls
+        if maxToolCalls &lt;= 0 </span>{
+                <span class="cov8" title="1">maxToolCalls = 3
+</span>        }
         <span class="cov8" title="1">tools := a.tools(ctx)
         loop := afagent.Loop{
-                Model:       a.Model,
-                System:      system.String(),
-                Tools:       tools,
-                MaxTurns:    maxTurns,
-                Concurrency: a.Concurrency,
-                OnEvent:     a.OnEvent,
+                Model:        a.Model,
+                System:       system.String(),
+                Tools:        tools,
+                MaxTurns:     maxTurns,
+                Concurrency:  a.Concurrency,
+                OnEvent:      a.OnEvent,
+                MaxToolCalls: maxToolCalls,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
                         <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
                                 // The model may name a tool it wasn't offered.
@@ -9548,7 +9566,7 @@ import (
 )
 
 // AgentDirectives are the directives allowed inside an agent section.
-var AgentDirectives = []string{".system", ".tools", ".maxturns", ".returns", ".serve"}
+var AgentDirectives = []string{".system", ".tools", ".maxturns", ".maxcalls", ".returns", ".serve"}
 
 // Agent is a parsed .agent section: a tool-calling loop over the file's
 // prompts and tools.
@@ -9570,6 +9588,9 @@ type Agent struct {
         // Tools are the tool names, or nil for every tool in the file.
         Tools    []string
         MaxTurns int
+        // MaxToolCalls, from .maxcalls, bounds the tool calls of a run; 0 means
+        // no bound.
+        MaxToolCalls int
         // Returns names the .output the final answer must be, or "" for text.
         Returns string
         // ServeMethod and ServePath are the HTTP route of .serve, if any.
@@ -9626,6 +9647,13 @@ func ParseAgent(src []byte, start, end int) (*Agent, error) {
                                 <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".serve needs POST or PUT and a path, such as .serve POST /support/chat; got %q", strings.TrimSpace(strings.TrimPrefix(l, ".serve")))}
 </span>                        }
                         <span class="cov8" title="1">a.ServeMethod, a.ServePath = fields[0], fields[1]</span>
+                case hasDirective(b, ".maxcalls"):
+                        <span class="cov8" title="1">v := strings.TrimSpace(strings.TrimPrefix(l, ".maxcalls"))
+                        n, err := strconv.Atoi(v)
+                        if err != nil || n &lt; 1 </span>{
+                                <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".maxcalls needs a positive integer, got %q", v)}
+</span>                        }
+                        <span class="cov8" title="1">a.MaxToolCalls = n</span>
                 case hasDirective(b, ".maxturns"):
                         <span class="cov8" title="1">v := strings.TrimSpace(strings.TrimPrefix(l, ".maxturns"))
                         n, err := strconv.Atoi(v)
@@ -11496,7 +11524,16 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                         <span class="cov8" title="1">buf.WriteString("; 0 or less means afagent.DefaultMaxTurns.\n")
 </span>                }
                 <span class="cov8" title="1">buf.WriteString("MaxTurns int\n")
-                buf.WriteString("// Concurrency is how many tool calls of a turn run at once.\nConcurrency int\n")
+                if len(tools) &gt; 0 </span>{
+                        <span class="cov8" title="1">buf.WriteString("// MaxToolCalls bounds the tool calls of a run; once they have run, the\n// model answers without tools")
+                        if a.MaxToolCalls &gt; 0 </span>{
+                                <span class="cov0" title="0">fmt.Fprintf(buf, ". 0 or less means %d.\n", a.MaxToolCalls)
+</span>                        } else {
+                                <span class="cov8" title="1">buf.WriteString(". 0 or less means no bound.\n")
+</span>                        }
+                        <span class="cov8" title="1">buf.WriteString("MaxToolCalls int\n")</span>
+                }
+                <span class="cov8" title="1">buf.WriteString("// Concurrency is how many tool calls of a turn run at once.\nConcurrency int\n")
                 if len(tools) &gt; 0 </span>{
                         <span class="cov8" title="1">buf.WriteString("// Allow, when set, picks the tools of a run, such as the ones a\n// workspace enabled: only tools it allows are offered to the model,\n// and a call to another is refused. Nil allows every tool.\nAllow func(ctx context.Context, tool string) bool\n")
 </span>                }
@@ -11535,6 +11572,12 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                 if a.MaxTurns &gt; 0 </span>{
                         <span class="cov8" title="1">fmt.Fprintf(buf, "if maxTurns &lt;= 0 {\nmaxTurns = %d\n}\n", a.MaxTurns)
 </span>                }
+                <span class="cov8" title="1">if len(tools) &gt; 0 </span>{
+                        <span class="cov8" title="1">buf.WriteString("maxToolCalls := a.MaxToolCalls\n")
+                        if a.MaxToolCalls &gt; 0 </span>{
+                                <span class="cov0" title="0">fmt.Fprintf(buf, "if maxToolCalls &lt;= 0 {\nmaxToolCalls = %d\n}\n", a.MaxToolCalls)
+</span>                        }
+                }
                 <span class="cov8" title="1">toolsExpr := name + "AgentTools"
                 if len(tools) &gt; 0 </span>{
                         // Allow is asked once per run: dispatch then enforces the very
@@ -11547,6 +11590,7 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                         // The last turn answers with what the tools found, rather than
                         // failing with ErrMaxTurns.
                         <span class="cov8" title="1">imports["slices"] = true
+                        buf.WriteString("MaxToolCalls: maxToolCalls,\n")
                         buf.WriteString("Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) {\nif !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool { return t.Name == call.Name }) {\n// The model may name a tool it wasn't offered.\nreturn \"\", fmt.Errorf(\"tool %s is not available in this conversation\", call.Name)\n}\nreturn a.dispatch(ctx, call)\n},\nAnswerOnLastTurn: true,\n")
 </span>                }
                 <span class="cov8" title="1">if returns == nil </span>{
@@ -16226,6 +16270,7 @@ func (d *Document) directiveCompletions(pos Position, beforeCursor []byte) []Com
                 <span class="cov8" title="1">add(".system", "the system prompt's title (default: the file's only prompt)")
                 add(".tools", "the tools it may call, from any .af file of the directory (default: every tool in this file)")
                 add(".maxturns", "bound the model calls of a run")
+                add(".maxcalls", "bound the tool calls of a run; then the model answers without tools")
                 add(".returns", "the .output its final answer must be (default: text)")
                 add(".serve", "serve it over HTTP: .serve POST /path")</span>
         case ".output":
@@ -20972,6 +21017,10 @@ type Result struct {
         // withheld by AnswerOnLastTurn: the model may have stopped short of
         // what it meant to do.
         OutOfTurns bool
+        // ToolCalls counts the tool calls run, and OutOfToolCalls means the
+        // answer came with tools withheld because MaxToolCalls were run.
+        ToolCalls      int
+        OutOfToolCalls bool
 }
 
 // Model adapters wrap these errors for answers the loop can't use.
@@ -20988,6 +21037,10 @@ var (
 // error also wraps Check's. With AnswerOnLastTurn, only a rejected last
 // answer, or tool calls the model made anyway, end the loop with it.
 var ErrMaxTurns = errors.New("afagent: the agent did not finish within its turn limit")
+
+// ErrMaxToolCalls means the model kept calling tools after MaxToolCalls
+// were run, when the tools were withheld.
+var ErrMaxToolCalls = errors.New("afagent: the agent called tools beyond its tool-call limit")
 
 // DefaultMaxTurns bounds a loop whose MaxTurns is 0.
 const DefaultMaxTurns = 10
@@ -21008,6 +21061,11 @@ type Loop struct {
         Check func(answer string) error
         // MaxTurns bounds the model calls; 0 means DefaultMaxTurns.
         MaxTurns int
+        // MaxToolCalls, when above 0, bounds the tool calls of a run. Calls a
+        // turn makes beyond it are refused, and later turns withhold the
+        // tools, so the model answers with what it has; Result.OutOfToolCalls
+        // reports such an answer.
+        MaxToolCalls int
         // AnswerOnLastTurn withholds the tools on the last turn, so the model
         // answers with what it has instead of the loop ending in ErrMaxTurns.
         // Result.OutOfTurns reports such an answer.
@@ -21035,7 +21093,9 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
 </span>                }
                 <span class="cov8" title="1">res.Turns++
                 req := Request{System: l.System, Messages: res.Messages, Tools: l.Tools, Output: l.Output}
-                req.NoToolCalls = l.AnswerOnLastTurn &amp;&amp; len(l.Tools) &gt; 0 &amp;&amp; res.Turns == maxTurns
+                spent := l.MaxToolCalls &gt; 0 &amp;&amp; res.ToolCalls &gt;= l.MaxToolCalls
+                last := l.AnswerOnLastTurn &amp;&amp; res.Turns == maxTurns
+                req.NoToolCalls = len(l.Tools) &gt; 0 &amp;&amp; (spent || last)
 </span>                // held is the turn's text while Check may still reject it. The
                 // mutex keeps a Model that breaks OnText's contract from racing.
                 <span class="cov8" title="1">var (
@@ -21090,15 +21150,30 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
                                 continue</span>
                         }
                         <span class="cov8" title="1">res.Final = resp.Message.Content
-                        res.OutOfTurns = req.NoToolCalls
+</span>                        // Both limits may hold on the last turn; each reports itself.
+                        <span class="cov8" title="1">res.OutOfToolCalls = req.NoToolCalls &amp;&amp; spent
+                        res.OutOfTurns = req.NoToolCalls &amp;&amp; last
                         return res, nil</span>
                 }
+                <span class="cov8" title="1">if req.NoToolCalls &amp;&amp; spent </span>{
+                        <span class="cov8" title="1">return res, fmt.Errorf("%w: the model called tools after running %d", ErrMaxToolCalls, res.ToolCalls)
+</span>                }
                 <span class="cov8" title="1">if req.NoToolCalls </span>{
                         // The model called tools it was told it couldn't; running them
                         // would leave their results unanswered.
                         <span class="cov8" title="1">return res, fmt.Errorf("%w: the model called tools on its last turn, when it was to answer", ErrMaxTurns)
 </span>                }
-                <span class="cov8" title="1">res.Messages = append(res.Messages, l.runTools(ctx, res.Turns, resp.Message.ToolCalls)...)</span>
+                <span class="cov8" title="1">calls := resp.Message.ToolCalls
+                allowed := len(calls)
+                if l.MaxToolCalls &gt; 0 </span>{
+                        <span class="cov8" title="1">allowed = min(allowed, l.MaxToolCalls-res.ToolCalls)
+</span>                }
+                <span class="cov8" title="1">res.Messages = append(res.Messages, l.runTools(ctx, res.Turns, calls[:allowed])...)
+                res.ToolCalls += allowed
+                for _, call := range calls[allowed:] </span>{
+                        // Every call gets a result, as providers expect.
+                        <span class="cov8" title="1">res.Messages = append(res.Messages, Message{Role: Tool, ToolCallID: call.ID, Content: fmt.Sprintf("not run: the limit of %d tool calls is reached; answer with what you have", l.MaxToolCalls), IsError: true})
+</span>                }
         }
         <span class="cov8" title="1">return res, ErrMaxTurns</span>
 }
