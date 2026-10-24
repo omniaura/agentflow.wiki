@@ -197,7 +197,7 @@
 				
 				<option value="file70">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.6%)</option>
 				
-				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (75.2%)</option>
+				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (75.5%)</option>
 				
 				<option value="file72">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.1%)</option>
 				
@@ -23733,8 +23733,10 @@ package afthreadtest
 
 import (
         "context"
+        "encoding/json"
         "errors"
         "fmt"
+        "reflect"
         "slices"
         "sync"
         "testing"
@@ -23914,7 +23916,7 @@ func Run(t *testing.T, newStore func() afthread.Store) {
 </span>                        }
                 }
                 <span class="cov8" title="1">all, err := runs.Events(ctx, "ann", r.ID, 0)
-                if err != nil || len(all) != 3 || all[0].Seq &gt;= all[1].Seq || all[2].Kind != "compacted" || string(all[0].Data) != `{"turn":1}` </span>{
+                if err != nil || len(all) != 3 || all[0].Seq &gt;= all[1].Seq || all[2].Kind != "compacted" || !sameJSON(all[0].Data, `{"turn":1}`) </span>{
                         <span class="cov0" title="0">t.Fatalf("Events = %+v, %v", all, err)
 </span>                }
                 // Resume after a seen event, as a client following the run would.
@@ -23975,6 +23977,13 @@ func Run(t *testing.T, newStore func() afthread.Store) {
 </span>                }
         })
 }
+
+// sameJSON reports whether data holds the JSON value want, however a
+// database formatted it (jsonb drops and adds spaces).
+func sameJSON(data []byte, want string) bool {
+        <span class="cov8" title="1">var a, b any
+        return json.Unmarshal(data, &amp;a) == nil &amp;&amp; json.Unmarshal([]byte(want), &amp;b) == nil &amp;&amp; reflect.DeepEqual(a, b)
+</span>}
 </pre>
 		
 		<pre class="file" id="file72" style="display: none">package afthread
