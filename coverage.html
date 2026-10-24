@@ -127,7 +127,7 @@
 				
 				<option value="file35">github.com/omniaura/agentflow/pkg/format/format.go (92.7%)</option>
 				
-				<option value="file36">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (79.8%)</option>
+				<option value="file36">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (83.2%)</option>
 				
 				<option value="file37">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (85.4%)</option>
 				
@@ -139,7 +139,7 @@
 				
 				<option value="file41">github.com/omniaura/agentflow/pkg/gonames/gonames.go (100.0%)</option>
 				
-				<option value="file42">github.com/omniaura/agentflow/pkg/lint/lint.go (45.6%)</option>
+				<option value="file42">github.com/omniaura/agentflow/pkg/lint/lint.go (46.8%)</option>
 				
 				<option value="file43">github.com/omniaura/agentflow/pkg/logger/logger.go (100.0%)</option>
 				
@@ -157,7 +157,7 @@
 				
 				<option value="file50">github.com/omniaura/agentflow/pkg/sqlcgo/sqlcgo.go (87.5%)</option>
 				
-				<option value="file51">github.com/omniaura/agentflow/pkg/survey/survey.go (88.2%)</option>
+				<option value="file51">github.com/omniaura/agentflow/pkg/survey/survey.go (42.3%)</option>
 				
 				<option value="file52">github.com/omniaura/agentflow/pkg/token/coarse/coarse.go (91.1%)</option>
 				
@@ -2515,7 +2515,7 @@ func write(w io.Writer, r *survey.Report, top int) <span class="cov0" title="0">
         for _, c := range []survey.Category{survey.GenAgentflow, survey.GenSqlc, survey.GenOther} </span><span class="cov0" title="0">{
                 fmt.Fprintf(w, "  %-32s %7d %8d %s\n", c, len(r.Sites[c]), r.LinesOf(c), pct(r.LinesOf(c), r.Lines))
         }</span>
-        <span class="cov0" title="0">directive := map[survey.Category]string{survey.Tools: ".tool", survey.Outputs: ".output", survey.Routes: ".route", survey.Prompts: ".title"}
+        <span class="cov0" title="0">directive := map[survey.Category]string{survey.Tools: ".tool", survey.Outputs: ".output", survey.Routes: ".route", survey.Prompts: ".title", survey.Agents: ".agent"}
         fmt.Fprintf(w, "\n%-34s %7s %8s %s\n", "candidates for .af", "sites", "lines", "of hand-written")
         total := 0
         for _, c := range survey.Candidates </span><span class="cov0" title="0">{
@@ -10321,7 +10321,7 @@ func agentTools(f ast.File, a *decl.Agent) ([]*decl.Tool, error) <span class="co
                                 have = append(have, t.Name)
                         }</span>
                         <span class="cov0" title="0">list := "it declares none"
-                        if len(have) &gt; 0 </span></span></span></span></span></span></span></span></span></span></span></span></span></span></span><span class="cov8" title="1">{
+                        if len(have) &gt; 0 </span></span></span></span></span></span></span></span></span></span></span></span><span class="cov8" title="1">{
                                 list = "have " + strings.Join(have, ", ")
                         }</span></span>
         <span class="cov0" title="0">                return nil, f</span>mt.Errorf("agent %s: no tool %s in this file (%s)", a.Name, name, list)</span>
@@ -12439,7 +12439,7 @@ type linter struct {
         }
 </span>
         <span class="cov0" title="0">for _, f := range l.stack {
-</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>                if f.loop </span>{
+</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>                if f.loop </span>{
                 </span>        l.add(f.tok, SeverityError, "AF003", fmt.Sprintf("unclosed loop &lt;*%s&gt;", f.path))
                 }</span> else<span class="cov8" title="1"> {
                         l.add(f.tok, SeverityError, "AF003", fmt.Sprintf("unclosed conditional &lt;?%s&gt;", f.path))
@@ -12606,7 +12606,7 @@ func (l *linter) check</span><span class="cov0" title="0">Cond(tokens token.Slic
 
 </span>        <span class="cov8" title="1">path := parts[0]
         l.checkPath(tokens[start], path)
-        if len(parts) == 2 </span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>{
+        if len(parts) == 2 </span></span></span></span></span></span></span></span></span></span></span></span></span></span>{
 </span>                if isSymbolicOperator(parts[1]) </span>{
                         l.add(to</span>kens[start], SeverityError, "AF009", fmt.Sprintf("invalid comparison operator %q", parts[1]))
                 }</span> else<span class="cov8" title="1"> {
@@ -12674,7 +12674,7 @@ func (l *linter) checkEnd(tokens token.Slice, start i<span class="cov0" title="0
                 end++
         }</span></span>
         <span class="cov0" title="0">if end &gt;= len(tokens) {
-</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>                return start, ""
+</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>                return start, ""
         }</span>
         <span class="cov8" title="1">contentStart := tokens[start+2].Start
         contentEnd := tokens[end].Start
@@ -15987,6 +15987,7 @@ const (
         Outputs Category = "structured outputs"
         Routes  Category = "single-query handlers"
         Prompts Category = "prompt strings"
+        Agents  Category = "tool-calling loops"
 
         // Code already generated.
         GenAgentflow Category = "generated by agentflow"
@@ -15995,7 +15996,7 @@ const (
 )
 
 // Candidates are the categories agentflow could take over.
-var Candidates = []Category{Tools, Outputs, Routes, Prompts}
+var Candidates = []Category{Tools, Outputs, Routes, Prompts, Agents}
 
 // Site is one counted piece of code.
 type Site struct {
@@ -16017,122 +16018,122 @@ type Report struct {
         Sites   map[Category][]Site `json:"sites"`
 }
 
-// LinesOf sums the lines of the sites in c.
-func (r *Report) LinesOf(c Category) int <span class="cov8" title="1">{
+// LinesOf sums the lines of the sites in<span class="cov0" title="0"> c.
+func (r *Report) LinesOf(c Category) int {
         n := 0
-        for _, s := range r.Sites[c] </span><span class="cov8" title="1">{
-                n += s.Lines
+</span>        for _, s := range r.Sites[c] </span>{
+                </span>n += s.Lines
         }</span>
-        <span class="cov8" title="1">return n</span>
+</span>        <span class="cov8" title="1">return n</span>
 }
 
 // generatedRE matches the generated-code comment go generate tools write.
 // Some, such as swag, put it after other text on the line.
 var generatedRE = regexp.MustCompile(`(?m)^//.*Code generated .* DO NOT EDIT\.?`)
 
-// Run surveys the Go module rooted at root.
-func Run(root string) (*Report, error) <span class="cov8" title="1">{
+// Run surveys the Go module rooted at <span class="cov0" title="0">root.
+func Run(root string) (*Report, error) {
         r := &amp;Report{Root: root, Sites: map[Category][]Site{}}
         queries := sqlcQueries(root)
-        err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error </span><span class="cov8" title="1">{
-                if err != nil </span><span class="cov0" title="0">{
-                        return err
+</span>        err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error </span>{
+</span>                if err != nil {
+                        </span></span>return err
                 }</span>
-                <span class="cov8" title="1">if d.IsDir() </span><span class="cov8" title="1">{
-                        if path != root &amp;&amp; (strings.HasPrefix(d.Name(), ".") || d.Name() == "vendor" || d.Name() == "testdata" || d.Name() == "node_modules") </span><span class="cov0" title="0">{
-                                return filepath.SkipDir
+</span>                if d.IsDir() {
+</span></span>                        if path != root &amp;&amp; (strings.HasPrefix(d.Name(), ".") || d.Name() == "vendor" || d.Name() == "testdata" || d.Name() == "node_modules") </span>{
+                                </span>return filepath.SkipDir
                         }</span>
-                        <span class="cov8" title="1">return nil</span>
-                }
-                <span class="cov8" title="1">switch </span>{
-                case strings.HasSuffix(path, ".af"):<span class="cov8" title="1">
-                        b, err := os.ReadFile(path)
-                        if err != nil </span><span class="cov0" title="0">{
-                                return err
+</span>                        <span class="cov8" title="1">return nil</span>
+                <span class="cov0" title="0">}
+</span>                <span class="cov8" title="1">switch </span>{
+                case strings.HasSuffix(path, ".af"):
+                        b, err := os.R</span>eadFile(path)
+                        if err != nil </span>{
+                                </span>return err
                         }</span>
-                        <span class="cov8" title="1">r.AFLines += lineCount(b)</span>
-                case strings.HasSuffix(path, ".go") &amp;&amp; !strings.HasSuffix(path, "_test.go"):<span class="cov8" title="1">
+</span>                        <span class="cov8" title="1">r.AFLines += lineCount(b)</span>
+                case strings.HasSuffix(path, ".go")</span> &amp;&amp; !strings.HasSuffix(path, "_test.go"):<span class="cov8" title="1">
                         return r.file(root, path, queries)</span>
-                }
-                <span class="cov8" title="1">return nil</span>
-        })
-        <span class="cov8" title="1">for c := range r.Sites </span><span class="cov8" title="1">{
-                sort.Slice(r.Sites[c], func(i, j int) bool </span><span class="cov8" title="1">{ return r.Sites[c][i].Lines &gt; r.Sites[c][j].Lines }</span>)
-        }
-        <span class="cov8" title="1">return r, err</span>
+                <span class="cov0" title="0">}
+</span>                <span class="cov8" title="1">return nil</span>
+        <span class="cov0" title="0">})
+</span>        for c := range r.Sites {
+</span></span>                sort.Slice(r.Sites[c], func(i, j int) bool </span></span><span class="cov8" title="1">{ return r.Sites[c][i].Lines &gt; r.Sites[c][j].Lines }</span>)
+        <span class="cov0" title="0">}
+</span>        <span class="cov8" title="1">return r, err</span>
 }
 
-func lineCount(b []byte) int <span class="cov8" title="1">{
+func lineCount(b []byte) int {
         n := bytes.Count(b, []byte("\n"))
-        if len(b) &gt; 0 &amp;&amp; b[len(b)-1] != '\n' </span><span class="cov0" title="0">{
-                n++
+</span>        if len(b) &gt; 0 &amp;&amp; b[len(b)-1] != '\n' </span>{
+                </span>n++
         }</span>
-        <span class="cov8" title="1">return n</span>
+</span>        <span class="cov8" title="1">return n</span>
 }
 
 // sqlcQueries returns the names of the sqlc queries in the module, by the
 // import path of their package.
-func sqlcQueries(root string) map[string]map[string]bool <span class="cov8" title="1">{
+func sqlcQueries(root string) map[string]map[string]bool {
         out := map[string]map[string]bool{}
-        repo, err := sqlcgo.Find(root)
-        if err != nil </span><span class="cov0" title="0">{
-                return out
+        repo, err := s</span>qlcgo.Find(root)
+        if err != nil </span>{
+                </span>return out
         }</span>
-        <span class="cov8" title="1">for _, p := range repo.Packages </span><span class="cov8" title="1">{
+</span>        for _, p := range repo.Packages {
                 names := map[string]bool{}
-                for name := range p.Queries </span><span class="cov8" title="1">{
-                        names[name] = true
+</span></span>                for name := range p.Queries </span>{
+                        </span>names[name] = true
                 }</span>
-                <span class="cov8" title="1">out[p.ImportPath] = names</span>
-        }
-        <span class="cov8" title="1">return out</span>
+</span>                <span class="cov8" title="1">out[p.ImportPath] = names</span>
+        <span class="cov0" title="0">}
+</span>        <span class="cov8" title="1">return out</span>
 }
 
-func (r *Report) file(root, path string, queries map[string]map[string]bool) error <span class="cov8" title="1">{
-        src, err := os.ReadFile(path)
-        if err != nil </span><span class="cov0" title="0">{
-                return err
+func (r *Report) file(root, path string, queries map[string]map[string]bool) error {
+        src, err := os</span>.ReadFile(path)
+        if err != nil </span>{
+                </span>return err
         }</span>
-        <span class="cov8" title="1">rel, _ := filepath.Rel(root, path)
+        rel, _ := filepath.Rel(root, path)
         n := lineCount(src)
         r.Lines += n
-        if head := src[:min(len(src), 4096)]; generatedRE.Match(head) </span><span class="cov8" title="1">{
-                c := GenOther
+</span>        if head := src[:min(len(src), 4096)]; generatedRE.Match(head) </span>{
+                c := Ge</span>nOther
                 switch </span>{
-                case bytes.Contains(head, []byte("Code generated by agentflow")):<span class="cov8" title="1">
+                case bytes.Contai</span>ns(head, []byte("Code generated by agentflow")):<span class="cov8" title="1">
                         c = GenAgentflow</span>
-                case bytes.Contains(head, []byte("Code generated by sqlc")):<span class="cov8" title="1">
+                case bytes.C</span>ontains(head, []byte("Code generated by sqlc")):<span class="cov8" title="1">
                         c = GenSqlc</span>
-                }
-                <span class="cov8" title="1">r.Sites[c] = append(r.Sites[c], Site{File: rel, Line: 1, Lines: n})
+                <span class="cov0" title="0">}
+                r.Sites[c]</span> = append(r.Sites[c], Site{File: rel, Line: 1, Lines: n})
                 return nil</span>
-        }
-        <span class="cov8" title="1">r.HandWritten += n
+        <span class="cov0" title="0">}
+        r.HandWritten += n
         fset := token.NewFileSet()
-        f, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
-        if err != nil </span><span class="cov0" title="0">{
-                return nil // Not ours to report.
+        f, err := pars</span>er.ParseFile(fset, path, src, parser.SkipObjectResolution)
+        if err != nil </span>{
+                </span>return nil // Not ours to report.
         }</span>
-        <span class="cov8" title="1">s := scanner{r: r, fset: fset, file: rel, src: src}
-        s.sqlcNames = map[string]map[string]bool{}
-        for _, imp := range f.Imports </span><span class="cov8" title="1">{
-                p, _ := strconv.Unquote(imp.Path.Value)
-                if names, ok := queries[p]; ok </span><span class="cov8" title="1">{
-                        name := p[strings.LastIndexByte(p, '/')+1:]
-                        if imp.Name != nil </span><span class="cov0" title="0">{
-                                name = imp.Name.Name
+        s := scanner{r: r, fset: fset, file: rel, src: src}
+        s.sqlcNames = map[string]map[s</span>tring]bool{}
+        for _, imp := range f.Imports </span>{
+                p, _ := strconv.Unquote(imp.Pat</span>h.Value)
+                if names, ok := queries[p]; ok </span>{
+                        name := p[strings.L</span>astIndexByte(p, '/')+1:]
+                        if imp.Name != nil </span>{
+                                </span>name = imp.Name.Name
                         }</span>
-                        <span class="cov8" title="1">s.sqlcNames[name] = names</span>
+</span>                        <span class="cov8" title="1">s.sqlcNames[name] = names</span>
                 }
         }
-        // A file in a sqlc package calls its queries unqualified.
-        <span class="cov8" title="1">for p, names := range queries </span><span class="cov8" title="1">{
-                if strings.HasSuffix(p, "/"+f.Name.Name) </span><span class="cov0" title="0">{
-                        s.localQueries = names
+        <span class="cov0" title="0">// A file in a sqlc package ca</span><span class="cov0" title="0">lls its queries unqualified.
+        for p, names := range queries {
+</span></span>                if strings.HasSuffix(p, "/"+f.Name.Name) </span>{
+                        </span>s.localQueries = names
                 }</span>
-        }
-        <span class="cov8" title="1">s.scan(f)
-        return nil</span>
+        <span class="cov0" title="0">}
+        s.scan(f)
+</span>        return nil</span>
 }
 
 type scanner struct {
@@ -16147,57 +16148,139 @@ type scanner struct {
         counted [][2]token.Pos
 }
 
-func (s *scanner) add(c Category, n ast.Node, name string) <span class="cov8" title="1">{
-        for _, r := range s.counted </span><span class="cov8" title="1">{
-                if n.Pos() &gt;= r[0] &amp;&amp; n.End() &lt;= r[1] </span><span class="cov8" title="1">{
-                        return
+func (s *scanner) add(c Categ</span><span class="cov0" title="0">ory, n ast.Node, name string) {
+        for _, r := range s.counted {
+</span></span>                if n.Pos() &gt;= r[0] &amp;&amp; n.End() &lt;= r[1] </span>{
+                        </span>return
                 }</span>
-        }
-        <span class="cov8" title="1">s.counted = append(s.counted, [2]token.Pos{n.Pos(), n.End()})
+        <span class="cov0" title="0">}
+        s.counted = append(s.counted, [2]token.Pos{n.Pos(), n.End()})
         start, end := s.fset.Position(n.Pos()), s.fset.Position(n.End())
-        s.r.Sites[c] = append(s.r.Sites[c], Site{File: s.file, Line: start.Line, Name: name, Lines: end.Line - start.Line + 1})</span>
+</span>        s.r.Sites[c] = append(s.r.Sites[c], Site{File: s.file, Line: start.Line, Name: name, Lines: end.Line - start.Line + 1})</span>
 }
 
-func (s *scanner) scan(f *ast.File) <span class="cov8" title="1">{
-        for _, d := range f.Decls </span><span class="cov8" title="1">{
-                if fn, ok := d.(*ast.FuncDecl); ok &amp;&amp; isHandler(fn.Type) &amp;&amp; fn.Body != nil </span><span class="cov8" title="1">{
-                        if q := s.singleQuery(fn.Body); q != "" </span><span class="cov8" title="1">{
-                                s.add(Routes, fn, fn.Name.Name+" → "+q)
+func (s *scanner) scan(f *a</span><span class="cov0" title="0">st.File) {
+        for _, d := range f.Decls {
+</span></span>                if fn, ok := d.(*ast.FuncDecl); ok &amp;&amp; isHandler(fn.Type) &amp;&amp; fn.Body != nil </span>{
+</span>                        if q := s.singleQuery(fn.Body); q != "" {
+                                </span></span>s.add(Routes, fn, fn.Name.Name+" → "+q)
                         }</span>
                 }
         }
         // stack holds the enclosing nodes, so a schema is counted with the
         // declaration or statement that builds it, such as helper calls that
-        // add its parameters.
-        <span class="cov8" title="1">var stack []ast.Node
-        ast.Inspect(f, func(n ast.Node) bool </span><span class="cov8" title="1">{
-                if n == nil </span><span class="cov8" title="1">{
+        <span class="cov0" title="0">// add its parameters.
+        var stack []ast.Node
+</span>        ast.Inspect(f, func(n ast.Node) bool </span>{
+</span>                if n == nil {
                         stack = stack[:len(stack)-1]
-                        return true
+                        </span></span>return true
                 }</span>
-                <span class="cov8" title="1">stack = append(stack, n)
+                stack = append(stack,</span> n)
                 switch n := n.(type) </span>{
-                case *ast.CompositeLit:<span class="cov8" title="1">
-                        if c, ok := s.schemaKind(n); ok </span><span class="cov8" title="1">{
-                                s.add(c, enclosing(stack), typeName(n.Type))
+                case *ast.CompositeLit:
+</span>                        if c, ok := s.schemaKind(n); ok </span>{
+                                </span>s.add(c, enclosing(stack), typeName(n.Type))
                         }</span>
-                case *ast.BasicLit:<span class="cov8" title="1">
-                        if n.Kind == token.STRING &amp;&amp; isPrompt(n.Value) </span><span class="cov8" title="1">{
-                                s.add(Prompts, n, "")
+                case *ast.BasicLit:
+</span>                        if n.Kind == token.STRING &amp;&amp; isPrompt(n.Value) </span>{
+                                </span>s.add(Prompts, n, "")
+                        }</span>
+                <span class="cov0" title="0">case *ast.F</span>orStmt, *ast.RangeStmt:<span class="cov8" title="1">
+                        if isAgentLoop(n) </span><span class="cov8" title="1">{
+                                site, name := s.agentSite(stack)
+                                s.add(Agents, site, name)
                         }</span>
                 }
                 <span class="cov8" title="1">return true</span>
         })
-}
+</span>}
+</span>
+// </span>Names that mark code reading a model's tool calls, and code answering
+// them, across the provider SDKs.
+v<span class="cov0" title="0">ar (
+</span>        toolCallNames   = []string{"ToolCalls"</span><span class="cov0" title="0">, "ToolUse", "ToolUseBlock", "FunctionCall", "FunctionCalls"}
+        toolResultNames = []string{"NewToolResultBloc</span><span class="cov0" title="0">k", "ToolResultBlockParam", "ToolMessage", "ToolCallID", "ToolUseID", "NewPartFromFunctionResponse", "FunctionResponse"}
+)
 
-// enclosing returns the outermost variable declaration in stack, or else
+</span>// isAgentLoop reports whether a loop calls a model, reads its tool calls
+// and builds results for them: the core of a hand-written tool-calling
+/<span class="cov0" title="0">/ loop. Code that only con</span>verts transcripts reads calls and results too,
+// but sends no request.
+func isAgentLoop(loop ast.Node) bool <span class="cov8" title="1">{
+        var calls, results, ctxCall bool
+        ast.Inspect(loop, func(n ast.Node) bool </span>{
+                var name string
+                switch n := n.(type) {
+</span></span>                case *ast.Ident:
+</span>                        name = n.Name</span>
+                c</span>ase *ast.BasicLit:<span class="cov8" title="1">
+                        // Hand-built JSON maps: {"role": "tool", "tool_call_id": ...}.
+                        name = stringLit(n)</span>
+</span>                case *ast.CallExpr:
+                </span>        ctxCall = ctxCall || isContextCall(n)</span>
+        <span class="cov0" title="0">        }
+                calls = calls || slices.Contains(toolCallNames, name) || name == "tool_calls" || name == "tool_use"
+                results = results || slices.Contains(toolResultNa</span>mes, name) || name == "tool_call_id" || name == "tool_result"
+                return !(calls &amp;&amp; results &amp;&amp; ctxCall)</span>
+        }</span>)
+        <span class="cov0" title="0">return calls &amp;&amp; results &amp;&amp; ctxCall
+}
+</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>
+// modelCallWords are words in the names of methods that send a request
+// to a model.
+var modelCallWords = []string{"new", "create", "complet", "chat", "stream", "generat", "infer", "send"}
+
+// isContextCall reports whether call looks like a model request: a method
+// named like one, whose first argument i</span><span class="cov0" title="0">s a context (ctx, turnCtx, or
+// r.Context()).
+func isCo</span><span class="cov0" title="0">ntextCall(call *ast.CallExpr) bool {
+        sel, ok := call.Fun.(*ast.SelectorExpr)
+        if</span> !ok || len(call.Args) == 0 </span><span class="cov8" title="1">{
+                return false
+        }</span>
+</span>        name := strings.ToLower(sel.Sel.Name)
+        if</span> !slices.ContainsFunc(modelCallWords, func(w string) bool </span><span class="cov8" title="1">{ return strings.Contains(name, w) }</span>) <span class="cov8" title="1">{
+                return false
+        }</span></span>
+        sw</span>itch a := call.Args[0].(type) </span>{
+        c<span class="cov0" title="0">ase *ast.Id</span>ent:<span class="cov8" title="1">
+                // ctx, or a derived turnCtx, reqCtx...
+                return strings.Contains(strings.ToLower(a.Name), "ctx")</span>
+</span>        case *ast.CallExpr:
+                </span>sel, ok := a.Fun.(*ast.SelectorExpr)
+                return ok &amp;&amp; sel.Sel.Name == "Context"</span>
+        }
+</span>        return false
+}
+</span></span>
+</span>// agentSite returns the function that holds the loop at the top of stack,
+// which is the agent's setup, loop and result, or just the loop when the
+// function is too long to be only that.
+func (s *scanner) agentSite(stack []ast.Node) (ast.Node, string) <span class="cov8" title="1">{
+        loop := stack[len(stack)-1]
+        for i := len(stack) - 2; i &gt;= 0; i-- </span><span class="cov8" title="1">{
+                switch fn := stack[i].(type) </span>{
+</span>                case *ast.FuncDecl:
+                </span>        if s.fset.Position(fn.End()).Line-s.fset.Position(fn.Pos()).Line &gt; 150 </span><span class="cov0" title="0">{
+                                return loop, fn.Name.Name
+                        }</span></span>
+</span>                        return f</span>n, fn.Name.Name</span>
+                case *ast.FuncLit:<span class="cov0" title="0">
+                        return fn, ""</span>
+</span>                }
+</span>        }
+</span>        return loop, ""
+</span></span>}
+
+</span>// enclosing returns the outermost variable declaration in stack, or else
 // the innermost statement, or else the last node.
 func enclosing(stack []ast.Node) ast.Node <span class="cov8" title="1">{
         for _, n := range stack </span><span class="cov8" title="1">{
-                if v, ok := n.(*ast.ValueSpec); ok </span><span class="cov8" title="1">{
-                        return v
+                if v, ok := n.(*ast.ValueSpec); ok </span>{
+</span>                        return v
                 }</span>
-        }
+</span>        }
         <span class="cov8" title="1">for i := len(stack) - 1; i &gt;= 0; i-- </span><span class="cov8" title="1">{
                 if st, ok := stack[i].(ast.Stmt); ok </span><span class="cov8" title="1">{
                         if _, block := st.(*ast.BlockStmt); !block </span><span class="cov8" title="1">{
@@ -16205,18 +16288,18 @@ func enclosing(stack []ast.Node) ast.Node <span class="cov8" title="1">{
                         }</span>
                 }
         }
-        <span class="cov0" title="0">return stack[len(stack)-1]</span>
+        return stack[len(stac</span>k)-1]</span>
 }
 
-// isHandler reports whether ft is func(http.ResponseWriter, *http.Request).
-func isHandler(ft *ast.FuncType) bool <span class="cov8" title="1">{
-        var params []ast.Expr
-        for _, p := range ft.Params.List </span><span class="cov8" title="1">{
-                for range max(1, len(p.Names)) </span><span class="cov8" title="1">{
-                        params = append(params, p.Type)
+</span>// isHandler reports whe<span class="cov0" title="0">ther ft is func(http.ResponseWriter, *http.Request).
+func isHandler(ft *ast.FuncType) bool {
+</span>        var params []ast.Expr
+        for _, p := range ft.Params.List </span>{
+</span>                for range max(1, len(p.Names)) </span>{
+                        params = ap</span>pend(params, p.Type)
                 }</span>
-        }
-        <span class="cov8" title="1">if len(params) != 2 || ft.Results != nil </span><span class="cov8" title="1">{
+        <span class="cov0" title="0">}
+</span>        <span class="cov8" title="1">if len(params) != 2 || ft.Results != nil </span><span class="cov8" title="1">{
                 return false
         }</span>
         <span class="cov8" title="1">w, ok1 := params[0].(*ast.SelectorExpr)
@@ -16224,72 +16307,72 @@ func isHandler(ft *ast.FuncType) bool <span class="cov8" title="1">{
         if !ok1 || !ok2 || w.Sel.Name != "ResponseWriter" </span><span class="cov0" title="0">{
                 return false
         }</span>
-        <span class="cov8" title="1">rs, ok := r.X.(*ast.SelectorExpr)
-        return ok &amp;&amp; rs.Sel.Name == "Request"</span>
+        rs, ok := r.X.(*ast.SelectorExpr)
+        return </span>ok &amp;&amp; rs.Sel.Name == "Request"</span>
 }
 
-// singleQuery returns the sqlc query a handler body calls, when it calls
-// exactly one and is short enough to be glue: decode, query, respond.
-func (s *scanner) singleQuery(body *ast.BlockStmt) string <span class="cov8" title="1">{
+</span>// singleQuery returns the sqlc query a h<span class="cov0" title="0">andler body calls, when it calls
+// exactly one and is </span>short enough to be glue: decode, query, respond.
+func (s *scanner) si<span class="cov0" title="0">ngleQuery(body *ast.BlockStmt) string {
         var calls []string
-        ast.Inspect(body, func(n ast.Node) bool </span><span class="cov8" title="1">{
+        ast.Inspect(body, func(n ast</span>.Node) bool </span>{
                 call, ok := n.(*ast.CallExpr)
-                if !ok </span><span class="cov8" title="1">{
-                        return true
-                }</span>
+                if !ok {</span>
+</span>                        return true
+                }</span></span>
                 <span class="cov8" title="1">sel, ok := call.Fun.(*ast.SelectorExpr)
-                if !ok </span><span class="cov0" title="0">{
+                if !ok </span>{
                         return true
-                }</span>
-                <span class="cov8" title="1">if s.isQuery(sel.Sel.Name, call) </span><span class="cov8" title="1">{
-                        calls = append(calls, sel.Sel.Name)
-                }</span>
+</span>                }</span>
+                <span class="cov0" title="0">if s.isQuery(sel.Sel.Name, call) </span>{
+</span></span></span></span></span></span></span></span></span></span></span></span></span>                        calls = append(calls, sel.Sel.Name)
+                }</span></span>
                 <span class="cov8" title="1">return true</span>
-        })
-        <span class="cov8" title="1">if len(calls) != 1 </span><span class="cov8" title="1">{
+        <span class="cov0" title="0">})
+</span>        <span class="cov8" title="1">if len(calls) != 1 </span><span class="cov8" title="1">{
                 return ""
         }</span>
-        <span class="cov8" title="1">start, end := s.fset.Position(body.Lbrace), s.fset.Position(body.Rbrace)
-        if end.Line-start.Line &gt; 60 </span><span class="cov0" title="0">{
+        start, end := s.fset.Position(body.Lbrace), s.fset.Position(</span>body.Rbrace)
+        if end.Line-start.Line &gt; 60 </span>{
                 return "" // Too much else going on to be a plain route.
-        }</span>
-        <span class="cov8" title="1">return calls[0]</span>
-}
+        }</span></span>
+        <span class="cov0" title="0">return ca</span>lls[0]</span>
+</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>}
 
 // isQuery reports whether a call to a method named name is a sqlc query:
 // the name is a query and an argument is the package's Params type, or the
-// file is in or imports the sqlc package and the name is unambiguous.
-func (s *scanner) isQuery(name string, call *ast.CallExpr) bool <span class="cov8" title="1">{
-        if s.localQueries[name] </span><span class="cov0" title="0">{
-                return true
+// file is in or imports the sq<span class="cov0" title="0">lc package and the name is unambiguous.
+func (s *scanner) i</span><span class="cov0" title="0">sQuery(name string, call *ast.CallExpr) bool {
+        if s.localQueries[name] {
+                </span></span>return true
         }</span>
-        <span class="cov8" title="1">for pkg, names := range s.sqlcNames </span><span class="cov8" title="1">{
-                if !names[name] </span><span class="cov8" title="1">{
-                        continue</span>
-                }
-                <span class="cov8" title="1">for _, a := range call.Args </span><span class="cov8" title="1">{
-                        if lit, ok := a.(*ast.CompositeLit); ok </span><span class="cov8" title="1">{
-                                if sel, ok := lit.Type.(*ast.SelectorExpr); ok </span><span class="cov8" title="1">{
-                                        if x, ok := sel.X.(*ast.Ident); ok &amp;&amp; x.Name == pkg </span><span class="cov8" title="1">{
+        for pkg, names</span> := range s.sqlcNames </span>{
+                if !names[name] {
+                </span></span>        continue</span>
+        <span class="cov0" title="0">        }
+                for _, a := range c</span>all.Args </span>{
+                        if lit</span>, ok := a.(*ast.CompositeLit); ok </span><span class="cov8" title="1">{
+                                if sel, ok := lit.Type.(*ast.SelectorExpr); ok </span>{
+                                        if x, o</span>k := sel.X.(*ast.Ident); ok &amp;&amp; x.Name == pkg </span><span class="cov8" title="1">{
                                                 return true
                                         }</span>
-                                }
+</span>                                }
                         }
-                }
-                // Single-argument queries take no Params struct.
-                <span class="cov0" title="0">return len(call.Args) &lt;= 2</span>
-        }
-        <span class="cov8" title="1">return false</span>
+        <span class="cov0" title="0">        }
+</span>                // Single-argument queries take no Params struct.
+                </span><span class="cov0" title="0">return len(call.Args) &lt;= 2</span>
+        <span class="cov0" title="0">}
+        return false
 }
-
-var (
-        toolTypes   = []string{"FunctionDefinitionParam", "ToolParam", "ToolUnionParam", "ChatCompletionToolParam", "FunctionTool", "FunctionDeclaration"}
-        outputTypes = []string{"ResponseFormatJSONSchemaParam", "ResponseFormatJSONSchemaJSONSchemaParam", "JSONSchemaOutputFormatParam", "OutputFormatParam"}
+</span></span>
+va</span>r (
+        <span class="cov0" title="0">toolTypes   = []string{"FunctionDefinitionParam", "ToolParam", "ToolUnionParam", "ChatCompletionToolParam", "FunctionTool",</span><span class="cov0" title="0"> "FunctionDeclaration"}
+        outputTypes = []string{"ResponseF</span><span class="cov0" title="0">ormatJSONSchemaParam", "ResponseFormatJSONSchemaJSONSchemaParam", "JSONSchemaOutputFormatParam", "OutputFormatParam"}
 )
 
-func typeName(e ast.Expr) string <span class="cov8" title="1">{
+</span>func typeName(e ast.Expr) string <span class="cov8" title="1">{
         switch e := e.(type) </span>{
-        case *ast.Ident:<span class="cov8" title="1">
+</span>        case *ast.Ident:<span class="cov8" title="1">
                 return e.Name</span>
         case *ast.SelectorExpr:<span class="cov8" title="1">
                 return typeName(e.X) + "." + e.Sel.Name</span>
@@ -16336,7 +16419,7 @@ func stringLit(e ast.Expr) string <span class="cov8" title="1">{
                 s, _ := strconv.Unquote(b.Value)
                 return s
         }</span>
-        <span class="cov0" title="0">return ""</span>
+        <span class="cov8" title="1">return ""</span>
 }
 
 // isPrompt reports whether a string literal reads like a prompt: long,
