@@ -161,9 +161,9 @@
 				
 				<option value="file52">github.com/omniaura/agentflow/pkg/sqlcgo/queryfile.go (88.9%)</option>
 				
-				<option value="file53">github.com/omniaura/agentflow/pkg/sqlcgo/sqlcgo.go (87.5%)</option>
+				<option value="file53">github.com/omniaura/agentflow/pkg/sqlcgo/sqlcgo.go (87.9%)</option>
 				
-				<option value="file54">github.com/omniaura/agentflow/pkg/survey/survey.go (88.2%)</option>
+				<option value="file54">github.com/omniaura/agentflow/pkg/survey/survey.go (88.6%)</option>
 				
 				<option value="file55">github.com/omniaura/agentflow/pkg/token/coarse/coarse.go (91.1%)</option>
 				
@@ -2607,8 +2607,10 @@ func CMD() *cobra.Command {
                 Short: "Estimate how much of a Go module could be defined in .af files",
                 Long: `Survey a Go module for hand-written code agentflow could generate: LLM tool
 schemas (.tool), structured-output schemas (.output), HTTP handlers that only
-serve one sqlc query (.route), and long prompt strings (.title), next to the code
-agentflow and sqlc already generate.
+serve one sqlc query (.route), handlers that run a sqlc read, check it, then run
+a sqlc write (.route + .empty, the check moved into the SQL), tool-calling loops
+(.agent) and long prompt strings (.title), next to the code agentflow and sqlc
+already generate.
 
 The numbers come from syntactic heuristics: an estimate to steer migration,
 not a measurement.`,
@@ -2645,19 +2647,19 @@ func pct(n, of int) string {
 
 func write(w io.Writer, r *survey.Report, top int) {
         <span class="cov0" title="0">fmt.Fprintf(w, "Go lines (non-test): %d, hand-written: %d, .af lines: %d\n\n", r.Lines, r.HandWritten, r.AFLines)
-        fmt.Fprintf(w, "%-34s %7s %8s %s\n", "already generated", "files", "lines", "of all")
+        fmt.Fprintf(w, "%-46s %7s %8s %s\n", "already generated", "files", "lines", "of all")
         for _, c := range []survey.Category{survey.GenAgentflow, survey.GenSqlc, survey.GenOther} </span>{
-                <span class="cov0" title="0">fmt.Fprintf(w, "  %-32s %7d %8d %s\n", c, len(r.Sites[c]), r.LinesOf(c), pct(r.LinesOf(c), r.Lines))
+                <span class="cov0" title="0">fmt.Fprintf(w, "  %-44s %7d %8d %s\n", c, len(r.Sites[c]), r.LinesOf(c), pct(r.LinesOf(c), r.Lines))
 </span>        }
-        <span class="cov0" title="0">directive := map[survey.Category]string{survey.Tools: ".tool", survey.Outputs: ".output", survey.Routes: ".route", survey.Prompts: ".title", survey.Agents: ".agent"}
-        fmt.Fprintf(w, "\n%-34s %7s %8s %s\n", "candidates for .af", "sites", "lines", "of hand-written")
+        <span class="cov0" title="0">directive := map[survey.Category]string{survey.Tools: ".tool", survey.Outputs: ".output", survey.Routes: ".route", survey.Checks: ".route + .empty", survey.Prompts: ".title", survey.Agents: ".agent"}
+        fmt.Fprintf(w, "\n%-46s %7s %8s %s\n", "candidates for .af", "sites", "lines", "of hand-written")
         total := 0
         for _, c := range survey.Candidates </span>{
                 <span class="cov0" title="0">n := r.LinesOf(c)
                 total += n
-                fmt.Fprintf(w, "  %-32s %7d %8d %s\n", string(c)+" ("+directive[c]+")", len(r.Sites[c]), n, pct(n, r.HandWritten))
+                fmt.Fprintf(w, "  %-44s %7d %8d %s\n", string(c)+" ("+directive[c]+")", len(r.Sites[c]), n, pct(n, r.HandWritten))
 </span>        }
-        <span class="cov0" title="0">fmt.Fprintf(w, "  %-32s %7s %8d %s\n", "total", "", total, pct(total, r.HandWritten))
+        <span class="cov0" title="0">fmt.Fprintf(w, "  %-44s %7s %8d %s\n", "total", "", total, pct(total, r.HandWritten))
         if top &lt;= 0 </span>{
                 <span class="cov0" title="0">return
 </span>        }
@@ -16858,6 +16860,65 @@ type Query struct {
         // File and Line locate the query's method in sqlc's output.
         File string
         Line int
+        // SQL is the query's text, as sqlc's output holds it.
+        SQL string
+}
+
+var (
+        // sqlSkipRE matches the parts of SQL that hold no keywords: comments,
+        // string literals and quoted identifiers.
+        sqlSkipRE = regexp.MustCompile(`(?s)--[^\n]*|/\*.*?\*/|'(?:[^']|'')*'|"(?:[^"]|"")*"`)
+        // sqlCTEWriteRE matches a data-modifying statement in a WITH query: a
+        // CTE body, or the statement after the CTEs.
+        sqlCTEWriteRE = regexp.MustCompile(`(?i)[()]\s*(insert|update|delete|merge)\b`)
+)
+
+// dollarTagRE matches the delimiter of a PostgreSQL dollar-quoted string:
+// $$ or $tag$.
+var dollarTagRE = regexp.MustCompile(`\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$`)
+
+// skipDollarQuotes blanks dollar-quoted strings, each up to the same
+// delimiter that opened it.
+func skipDollarQuotes(sql string) string {
+        <span class="cov8" title="1">var b strings.Builder
+        for </span>{
+                <span class="cov8" title="1">loc := dollarTagRE.FindStringIndex(sql)
+                if loc == nil </span>{
+                        <span class="cov8" title="1">b.WriteString(sql)
+                        return b.String()
+</span>                }
+                <span class="cov8" title="1">tag := sql[loc[0]:loc[1]]
+                end := strings.Index(sql[loc[1]:], tag)
+                b.WriteString(sql[:loc[0]])
+                b.WriteByte(' ')
+                if end &lt; 0 </span>{
+                        <span class="cov0" title="0">return b.String()
+</span>                }
+                <span class="cov8" title="1">sql = sql[loc[1]+end+len(tag):]</span>
+        }
+}
+
+// Writes reports whether q changes rows: an :exec-style query, or one
+// that returns rows from SQL that is, or whose WITH clause holds, an
+// INSERT, UPDATE, DELETE or MERGE.
+func (q *Query) Writes() bool {
+        <span class="cov8" title="1">switch q.Kind </span>{
+        case One, Many, ":batchone", ":batchmany":<span class="cov8" title="1"></span>
+        default:
+                <span class="cov8" title="1">return true</span>
+        }
+        <span class="cov8" title="1">sql := sqlSkipRE.ReplaceAllString(skipDollarQuotes(q.SQL), " ")
+        fields := strings.Fields(sql)
+        if len(fields) == 0 </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="1">switch strings.ToUpper(fields[0]) </span>{
+        case "INSERT", "UPDATE", "DELETE", "MERGE":
+                <span class="cov8" title="1">return true</span>
+        case "WITH":
+                <span class="cov8" title="1">return sqlCTEWriteRE.MatchString(sql)</span>
+        }
+        <span class="cov8" title="1">return false</span>
 }
 
 // Package is one sqlc-generated Go package.
@@ -17106,6 +17167,7 @@ func LoadPackage(dir string) (*Package, error) {
 </span>        }
         <span class="cov8" title="1">p := &amp;Package{Dir: dir, ImportPath: importPath, Queries: map[string]*Query{}}
         kinds := map[string]Kind{}
+        sqls := map[string]string{}
         structs := map[string]*ast.StructType{}
         type method struct {
                 decl *ast.FuncDecl
@@ -17141,6 +17203,7 @@ func LoadPackage(dir string) (*Package, error) {
                                                         <span class="cov8" title="1">if lit, ok := v.(*ast.BasicLit); ok &amp;&amp; lit.Kind == token.STRING </span>{
                                                                 <span class="cov8" title="1">if m := nameRE.FindStringSubmatch(lit.Value); m != nil </span>{
                                                                         <span class="cov8" title="1">kinds[m[1]] = Kind(m[2])
+                                                                        sqls[m[1]], _ = strconv.Unquote(lit.Value)
 </span>                                                                }
                                                         }
                                                 }
@@ -17164,7 +17227,7 @@ func LoadPackage(dir string) (*Package, error) {
                         <span class="cov8" title="1">continue</span>
                 }
                 <span class="cov8" title="1">pos := fset.Position(m.decl.Name.Pos())
-                query := &amp;Query{Name: name, Kind: kind, File: pos.Filename, Line: pos.Line}
+                query := &amp;Query{Name: name, Kind: kind, File: pos.Filename, Line: pos.Line, SQL: sqls[name]}
                 params := m.decl.Type.Params.List[1:]
                 switch </span>{
                 case len(params) == 0:<span class="cov8" title="1"></span>
@@ -17351,8 +17414,9 @@ func modulePath(gomod []byte) string {
 		
 		<pre class="file" id="file54" style="display: none">// Package survey estimates how much of a Go module could be defined in .af
 // files: hand-written LLM tool schemas, structured-output schemas, HTTP
-// handlers that only serve one sqlc query, and long prompt strings, next to
-// the code agentflow and sqlc already generate.
+// handlers that serve one sqlc query or read, check and write with two,
+// and long prompt strings, next to the code agentflow and sqlc already
+// generate.
 //
 // It reads source syntactically and uses heuristics, so its numbers are an
 // estimate to steer migration, not a measurement.
@@ -17384,6 +17448,10 @@ const (
         Tools   Category = "tool schemas"
         Outputs Category = "structured outputs"
         Routes  Category = "single-query handlers"
+        // Checks are handlers that run a sqlc read, check its result in Go,
+        // then run a sqlc write: one .route whose SQL holds the check, with
+        // .empty naming its failure.
+        Checks  Category = "read-check-write handlers"
         Prompts Category = "prompt strings"
         Agents  Category = "tool-calling loops"
 
@@ -17394,7 +17462,7 @@ const (
 )
 
 // Candidates are the categories agentflow could take over.
-var Candidates = []Category{Tools, Outputs, Routes, Prompts, Agents}
+var Candidates = []Category{Tools, Outputs, Routes, Checks, Prompts, Agents}
 
 // Site is one counted piece of code.
 type Site struct {
@@ -17469,8 +17537,8 @@ func lineCount(b []byte) int {
         <span class="cov8" title="1">return n</span>
 }
 
-// sqlcQueries returns the names of the sqlc queries in the module, by the
-// import path of their package.
+// sqlcQueries returns the sqlc queries in the module, by the import path
+// of their package, then by name: true for a query that writes.
 func sqlcQueries(root string) map[string]map[string]bool {
         <span class="cov8" title="1">out := map[string]map[string]bool{}
         repo, err := sqlcgo.Find(root)
@@ -17479,8 +17547,8 @@ func sqlcQueries(root string) map[string]map[string]bool {
 </span>        }
         <span class="cov8" title="1">for _, p := range repo.Packages </span>{
                 <span class="cov8" title="1">names := map[string]bool{}
-                for name := range p.Queries </span>{
-                        <span class="cov8" title="1">names[name] = true
+                for name, q := range p.Queries </span>{
+                        <span class="cov8" title="1">names[name] = q.Writes()
 </span>                }
                 <span class="cov8" title="1">out[p.ImportPath] = names</span>
         }
@@ -17560,9 +17628,15 @@ func (s *scanner) add(c Category, n ast.Node, name string) {
 func (s *scanner) scan(f *ast.File) {
         <span class="cov8" title="1">for _, d := range f.Decls </span>{
                 <span class="cov8" title="1">if fn, ok := d.(*ast.FuncDecl); ok &amp;&amp; isHandler(fn.Type) &amp;&amp; fn.Body != nil </span>{
-                        <span class="cov8" title="1">if q := s.singleQuery(fn.Body); q != "" </span>{
-                                <span class="cov8" title="1">s.add(Routes, fn, fn.Name.Name+" → "+q)
-</span>                        }
+                        <span class="cov8" title="1">calls, tx := s.queryCalls(fn.Body)
+                        start, end := s.fset.Position(fn.Body.Lbrace), s.fset.Position(fn.Body.Rbrace)
+                        short := end.Line-start.Line &lt;= 60
+                        switch </span>{
+                        case len(calls) == 1 &amp;&amp; short:
+                                <span class="cov8" title="1">s.add(Routes, fn, fn.Name.Name+" → "+calls[0].name)</span>
+                        case len(calls) == 2 &amp;&amp; short &amp;&amp; !tx &amp;&amp; !calls[0].write &amp;&amp; calls[1].write &amp;&amp; !exclusive(calls[0], calls[1]) &amp;&amp; checked(fn.Body, calls[0], calls[1]):
+                                <span class="cov8" title="1">s.add(Checks, fn, fn.Name.Name+" → "+calls[0].name+", "+calls[1].name)</span>
+                        }
                 }
         }
         // stack holds the enclosing nodes, so a schema is counted with the
@@ -17709,58 +17783,222 @@ func isHandler(ft *ast.FuncType) bool {
         return ok &amp;&amp; rs.Sel.Name == "Request"</span>
 }
 
-// singleQuery returns the sqlc query a handler body calls, when it calls
-// exactly one and is short enough to be glue: decode, query, respond.
-func (s *scanner) singleQuery(body *ast.BlockStmt) string {
-        <span class="cov8" title="1">var calls []string
+type queryCall struct {
+        name  string
+        write bool
+        // path holds the call's enclosing nodes, outermost first.
+        path []ast.Node
+}
+
+// queryCalls returns the sqlc queries a handler body calls, in order, and
+// whether it opens a transaction.
+func (s *scanner) queryCalls(body *ast.BlockStmt) (calls []queryCall, tx bool) {
+        <span class="cov8" title="1">var stack []ast.Node
         ast.Inspect(body, func(n ast.Node) bool </span>{
-                <span class="cov8" title="1">call, ok := n.(*ast.CallExpr)
+                <span class="cov8" title="1">if n == nil </span>{
+                        <span class="cov8" title="1">stack = stack[:len(stack)-1]
+                        return true
+</span>                }
+                <span class="cov8" title="1">stack = append(stack, n)
+                call, ok := n.(*ast.CallExpr)
                 if !ok </span>{
                         <span class="cov8" title="1">return true
 </span>                }
                 <span class="cov8" title="1">sel, ok := call.Fun.(*ast.SelectorExpr)
                 if !ok </span>{
-                        <span class="cov0" title="0">return true
+                        <span class="cov8" title="1">return true
 </span>                }
-                <span class="cov8" title="1">if s.isQuery(sel.Sel.Name, call) </span>{
-                        <span class="cov8" title="1">calls = append(calls, sel.Sel.Name)
-</span>                }
+                <span class="cov8" title="1">switch name := sel.Sel.Name; name </span>{
+                case "Begin", "BeginTx", "WithTx":
+                        <span class="cov8" title="1">tx = true</span>
+                default:
+                        <span class="cov8" title="1">if write, ok := s.query(name, call); ok </span>{
+                                <span class="cov8" title="1">calls = append(calls, queryCall{name, write, slices.Clone(stack)})
+</span>                        }
+                }
                 <span class="cov8" title="1">return true</span>
         })
-        <span class="cov8" title="1">if len(calls) != 1 </span>{
-                <span class="cov8" title="1">return ""
-</span>        }
-        <span class="cov8" title="1">start, end := s.fset.Position(body.Lbrace), s.fset.Position(body.Rbrace)
-        if end.Line-start.Line &gt; 60 </span>{
-                <span class="cov0" title="0">return "" // Too much else going on to be a plain route.
-</span>        }
-        <span class="cov8" title="1">return calls[0]</span>
+        <span class="cov8" title="1">return calls, tx</span>
 }
 
-// isQuery reports whether a call to a method named name is a sqlc query:
-// the name is a query and an argument is the package's Params type, or the
-// file is in or imports the sqlc package and the name is unambiguous.
-func (s *scanner) isQuery(name string, call *ast.CallExpr) bool {
-        <span class="cov8" title="1">if s.localQueries[name] </span>{
-                <span class="cov0" title="0">return true
+// exclusive reports whether no run of the handler makes both calls: they
+// sit in different branches of one if, switch or select.
+func exclusive(a, b queryCall) bool {
+        <span class="cov8" title="1">i := 0
+        for i &lt; len(a.path) &amp;&amp; i &lt; len(b.path) &amp;&amp; a.path[i] == b.path[i] </span>{
+                <span class="cov8" title="1">i++
 </span>        }
+        <span class="cov8" title="1">if i == 0 || i == len(a.path) || i == len(b.path) </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="1">switch lca := a.path[i-1].(type) </span>{
+        case *ast.IfStmt:
+                // One in the body and one in the else; not the condition.
+                <span class="cov8" title="1">in := func(n ast.Node) bool </span>{ <span class="cov8" title="1">return n == lca.Body || n == lca.Else }</span>
+                <span class="cov8" title="1">return in(a.path[i]) &amp;&amp; in(b.path[i])</span>
+        case *ast.BlockStmt:
+                // Different cases of a switch or select, unless a fallthrough
+                // runs from one into the next.
+                <span class="cov8" title="1">if i &lt; 2 </span>{
+                        <span class="cov8" title="1">return false
+</span>                }
+                <span class="cov8" title="1">switch a.path[i-2].(type) </span>{
+                case *ast.SwitchStmt:
+                        <span class="cov8" title="1">x, y := -1, -1
+                        for j, st := range lca.List </span>{
+                                <span class="cov8" title="1">switch st </span>{
+                                case a.path[i]:
+                                        <span class="cov8" title="1">x = j</span>
+                                case b.path[i]:
+                                        <span class="cov8" title="1">y = j</span>
+                                }
+                        }
+                        <span class="cov8" title="1">if x &lt; 0 || y &lt; 0 </span>{
+                                <span class="cov0" title="0">return false
+</span>                        }
+                        <span class="cov8" title="1">for _, st := range lca.List[min(x, y):max(x, y)] </span>{
+                                <span class="cov8" title="1">if body := st.(*ast.CaseClause).Body; len(body) &gt; 0 </span>{
+                                        <span class="cov8" title="1">if br, ok := body[len(body)-1].(*ast.BranchStmt); ok &amp;&amp; br.Tok == token.FALLTHROUGH </span>{
+                                                <span class="cov8" title="1">return false
+</span>                                        }
+                                }
+                        }
+                        <span class="cov8" title="1">return true</span>
+                case *ast.TypeSwitchStmt, *ast.SelectStmt:
+                        <span class="cov0" title="0">return true</span>
+                }
+        }
+        <span class="cov8" title="1">return false</span>
+}
+
+// gates reports whether if statement ifs, at path in the handler, keeps
+// the write from running when its body runs: the body ends by returning,
+// panicking, or breaking out of (or continuing) a loop or switch that
+// holds the write. Labeled branches and goto are not followed.
+func gates(ifs *ast.IfStmt, path []ast.Node, write queryCall) bool {
+        <span class="cov8" title="1">b := ifs.Body.List
+        if len(b) == 0 </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="1">switch st := b[len(b)-1].(type) </span>{
+        case *ast.ReturnStmt:
+                <span class="cov8" title="1">return true</span>
+        case *ast.ExprStmt:
+                <span class="cov8" title="1">if call, ok := st.X.(*ast.CallExpr); ok </span>{
+                        <span class="cov8" title="1">if id, ok := call.Fun.(*ast.Ident); ok </span>{
+                                <span class="cov8" title="1">return id.Name == "panic"
+</span>                        }
+                }
+                <span class="cov0" title="0">return false</span>
+        case *ast.BranchStmt:
+                <span class="cov8" title="1">if st.Label != nil || (st.Tok != token.BREAK &amp;&amp; st.Tok != token.CONTINUE) </span>{
+                        <span class="cov0" title="0">return false
+</span>                }
+                // The innermost statement the branch leaves.
+                <span class="cov8" title="1">for _, n := range slices.Backward(path) </span>{
+                        <span class="cov8" title="1">switch n.(type) </span>{
+                        case *ast.ForStmt, *ast.RangeStmt:<span class="cov8" title="1"></span>
+                        case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+                                <span class="cov0" title="0">if st.Tok == token.CONTINUE </span>{
+                                        <span class="cov0" title="0">continue</span>
+                                }
+                        default:
+                                <span class="cov8" title="1">continue</span>
+                        }
+                        <span class="cov8" title="1">return slices.Contains(write.path, n)</span>
+                }
+        }
+        <span class="cov0" title="0">return false</span>
+}
+
+// checked reports whether an if between a read and a write tests what
+// the read returned and gates the write, so the write depends on a check
+// that SQL can hold: the write is inside the if, or the if keeps it from
+// running.
+func checked(body *ast.BlockStmt, read, write queryCall) bool {
+        <span class="cov8" title="1">call := read.path[len(read.path)-1]
+        var names []string
+        for _, n := range slices.Backward(read.path) </span>{
+                <span class="cov8" title="1">if as, ok := n.(*ast.AssignStmt); ok </span>{
+                        <span class="cov8" title="1">for _, l := range as.Lhs </span>{
+                                <span class="cov8" title="1">if id, ok := l.(*ast.Ident); ok &amp;&amp; id.Name != "_" </span>{
+                                        <span class="cov8" title="1">names = append(names, id.Name)
+</span>                                }
+                        }
+                        <span class="cov8" title="1">break</span>
+                }
+        }
+        <span class="cov8" title="1">if len(names) == 0 </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="1">at := write.path[len(write.path)-1].Pos()
+        found := false
+        var stack []ast.Node
+        ast.Inspect(body, func(n ast.Node) bool </span>{
+                <span class="cov8" title="1">if n == nil </span>{
+                        <span class="cov8" title="1">stack = stack[:len(stack)-1]
+                        return true
+</span>                }
+                <span class="cov8" title="1">stack = append(stack, n)
+                ifs, ok := n.(*ast.IfStmt)
+                if !ok || found || ifs.Cond.Pos() &lt; call.End() || ifs.Cond.Pos() &gt; at </span>{
+                        <span class="cov8" title="1">return true
+</span>                }
+                <span class="cov8" title="1">tests := false
+                ast.Inspect(ifs.Cond, func(c ast.Node) bool </span>{
+                        <span class="cov8" title="1">if id, ok := c.(*ast.Ident); ok &amp;&amp; slices.Contains(names, id.Name) </span>{
+                                <span class="cov8" title="1">tests = true
+</span>                        }
+                        <span class="cov8" title="1">return !tests</span>
+                })
+                <span class="cov8" title="1">found = tests &amp;&amp; (slices.Contains(write.path, ast.Node(ifs)) || gates(ifs, stack[:len(stack)-1], write))
+                return true</span>
+        })
+        <span class="cov8" title="1">return found</span>
+}
+
+// isQuery reports whether a call to a method named name is a sqlc query.
+func (s *scanner) isQuery(name string, call *ast.CallExpr) bool {
+        <span class="cov0" title="0">_, ok := s.query(name, call)
+        return ok
+</span>}
+
+// query reports whether a call to a method named name is a sqlc query,
+// and whether that query writes: the name is a query and an argument is
+// its package's Params type, or the file is in or imports the sqlc
+// package and the name is unambiguous.
+func (s *scanner) query(name string, call *ast.CallExpr) (write, ok bool) {
+        <span class="cov8" title="1">if w, ok := s.localQueries[name]; ok </span>{
+                <span class="cov0" title="0">return w, true
+</span>        }
+        // A Params argument names the package.
         <span class="cov8" title="1">for pkg, names := range s.sqlcNames </span>{
-                <span class="cov8" title="1">if !names[name] </span>{
+                <span class="cov8" title="1">w, ok := names[name]
+                if !ok </span>{
                         <span class="cov8" title="1">continue</span>
                 }
                 <span class="cov8" title="1">for _, a := range call.Args </span>{
                         <span class="cov8" title="1">if lit, ok := a.(*ast.CompositeLit); ok </span>{
                                 <span class="cov8" title="1">if sel, ok := lit.Type.(*ast.SelectorExpr); ok </span>{
                                         <span class="cov8" title="1">if x, ok := sel.X.(*ast.Ident); ok &amp;&amp; x.Name == pkg </span>{
-                                                <span class="cov8" title="1">return true
+                                                <span class="cov8" title="1">return w, true
 </span>                                        }
                                 }
                         }
                 }
-                // Single-argument queries take no Params struct.
-                <span class="cov0" title="0">return len(call.Args) &lt;= 2</span>
         }
-        <span class="cov8" title="1">return false</span>
+        // Otherwise the name has to be unambiguous. Single-argument queries
+        // take no Params struct.
+        <span class="cov8" title="1">if len(call.Args) &gt; 2 </span>{
+                <span class="cov8" title="1">return false, false
+</span>        }
+        <span class="cov8" title="1">found := 0
+        for _, names := range s.sqlcNames </span>{
+                <span class="cov8" title="1">if w, ok := names[name]; ok </span>{
+                        <span class="cov8" title="1">write, found = w, found+1
+</span>                }
+        }
+        <span class="cov8" title="1">return write, found == 1</span>
 }
 
 var (
