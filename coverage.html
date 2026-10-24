@@ -85,7 +85,7 @@
 				
 				<option value="file14">github.com/omniaura/agentflow/cmd/af/survey/survey.go (13.3%)</option>
 				
-				<option value="file15">github.com/omniaura/agentflow/examples/agent/support_af.go (96.0%)</option>
+				<option value="file15">github.com/omniaura/agentflow/examples/agent/support_af.go (58.8%)</option>
 				
 				<option value="file16">github.com/omniaura/agentflow/examples/api-docs/api-generator_af.go (0.0%)</option>
 				
@@ -115,7 +115,7 @@
 				
 				<option value="file29">github.com/omniaura/agentflow/pkg/ast/ast.go (65.9%)</option>
 				
-				<option value="file30">github.com/omniaura/agentflow/pkg/decl/agent.go (97.1%)</option>
+				<option value="file30">github.com/omniaura/agentflow/pkg/decl/agent.go (50.7%)</option>
 				
 				<option value="file31">github.com/omniaura/agentflow/pkg/decl/decl.go (98.0%)</option>
 				
@@ -127,7 +127,7 @@
 				
 				<option value="file35">github.com/omniaura/agentflow/pkg/format/format.go (92.7%)</option>
 				
-				<option value="file36">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (83.2%)</option>
+				<option value="file36">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (51.8%)</option>
 				
 				<option value="file37">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (85.4%)</option>
 				
@@ -139,13 +139,13 @@
 				
 				<option value="file41">github.com/omniaura/agentflow/pkg/gonames/gonames.go (100.0%)</option>
 				
-				<option value="file42">github.com/omniaura/agentflow/pkg/lint/lint.go (46.8%)</option>
+				<option value="file42">github.com/omniaura/agentflow/pkg/lint/lint.go (49.3%)</option>
 				
 				<option value="file43">github.com/omniaura/agentflow/pkg/logger/logger.go (100.0%)</option>
 				
 				<option value="file44">github.com/omniaura/agentflow/pkg/lsp/document.go (75.0%)</option>
 				
-				<option value="file45">github.com/omniaura/agentflow/pkg/lsp/features.go (89.2%)</option>
+				<option value="file45">github.com/omniaura/agentflow/pkg/lsp/features.go (57.9%)</option>
 				
 				<option value="file46">github.com/omniaura/agentflow/pkg/lsp/granular_tokens.go (88.0%)</option>
 				
@@ -157,7 +157,7 @@
 				
 				<option value="file50">github.com/omniaura/agentflow/pkg/sqlcgo/sqlcgo.go (87.5%)</option>
 				
-				<option value="file51">github.com/omniaura/agentflow/pkg/survey/survey.go (42.3%)</option>
+				<option value="file51">github.com/omniaura/agentflow/pkg/survey/survey.go (44.7%)</option>
 				
 				<option value="file52">github.com/omniaura/agentflow/pkg/token/coarse/coarse.go (91.1%)</option>
 				
@@ -169,13 +169,13 @@
 				
 				<option value="file56">github.com/omniaura/agentflow/pkg/vendored/vendored.go (78.6%)</option>
 				
-				<option value="file57">github.com/omniaura/agentflow/runtime/afagent/afagent.go (100.0%)</option>
+				<option value="file57">github.com/omniaura/agentflow/runtime/afagent/afagent.go (52.0%)</option>
 				
-				<option value="file58">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.9%)</option>
+				<option value="file58">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (40.7%)</option>
 				
 				<option value="file59">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.2%)</option>
 				
-				<option value="file60">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (88.7%)</option>
+				<option value="file60">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (44.0%)</option>
 				
 				<option value="file61">github.com/omniaura/agentflow/runtime/aftool/aftool.go (90.8%)</option>
 				
@@ -2600,8 +2600,44 @@ const (
         OfferRefundReasonLate    = "late"
 )
 
-// SupportTools runs the tools of the support agent. Each method gets the call's
-// decoded arguments; its result or error goes back to the model.
+// TriageOutput is the triage structured output.
+type TriageOutput struct {
+        // What the customer needs.
+        Category string `json:"category"`
+        // The order the message is about, if any.
+        OrderId string `json:"order_id,omitempty"`
+        // Whether a person should answer within the hour.
+        Urgent bool `json:"urgent"`
+}
+
+// TriageSchema is the triage structured output. Send its OpenAI or
+// Anthropic format with a request, and Decode the model's answer into
+// TriageOutput.
+var TriageSchema = &amp;aftool.Output[TriageOutput]{
+        Name:        "triage",
+        Description: `Sorts one customer message.`,
+        Schema:      []byte(`{"type":"object","properties":{"category":{"type":"string","description":"What the customer needs.","enum":["order","refund","account","other"]},"order_id":{"anyOf":[{"type":"string","description":"The order the message is about, if any."},{"type":"null"}]},"urgent":{"type":"boolean","description":"Whether a person should answer within the hour."}},"required":["category","order_id","urgent"],"additionalProperties":false}`),
+        Shape: aftool.Shape{Kind: aftool.Object, Fields: []aftool.Field{
+                {Name: "category", Required: true, Shape: aftool.Shape{Kind: aftool.String, Enum: []string{"order", "refund", "account", "other"}}},
+                {Name: "order_id", Shape: aftool.Shape{Kind: aftool.String}},
+                {Name: "urgent", Required: true, Shape: aftool.Shape{Kind: aftool.Boolean}},
+        }},
+        Fields: `- "category" (one of "order", "refund", "account", "other"): What the customer needs.
+- "order_id" (string, or null): The order the message is about, if any.
+- "urgent" (true or false): Whether a person should answer within the hour.
+`,
+}
+
+// Values of the triage tool's category parameter.
+const (
+        TriageCategoryOrder   = "order"
+        TriageCategoryRefund  = "refund"
+        TriageCategoryAccount = "account"
+        TriageCategoryOther   = "other"
+)
+</span>
+//</span> SupportTools runs the tools of the support agent. Each method gets the call's
+/<span class="cov0" title="0">/ decoded arguments; its result or error goes back to the model.
 type SupportTools interface {
         // LookupOrder: Load one order by ID. Returns its status and total.
         LookupOrder(ctx context.Context, args LookupOrderArgs) (string, error)
@@ -2611,25 +2647,25 @@ type SupportTools interface {
 
 // SupportAgent is the support agent.
 //
-// Answers customer questions about their orders.
+</span>// Answers customer questions about their orders.
 type SupportAgent struct {
         Model afagent.Model
-        Tools SupportTools
-        // MaxTurns bounds the model calls of a run; 0 or less means 6.
+        Tools SupportTool</span>s
+        // MaxTurns bounds the mod<span class="cov0" title="0">el calls of a run; 0 or less means 6.
         MaxTurns int
-        // Concurrency is how many tool calls of a turn run at once.
+        // Concurrency </span><span class="cov0" title="0">is how many tool calls of a turn run at once.
         Concurrency int
-        // OnEvent, when set, sees each model response and tool call. With
-        // Concurrency above 1 it is called concurrently.
-        OnEvent func(afagent.Event)
+        //</span> OnEvent, when set, sees each model response and tool call. With
+        /<span class="cov0" title="0">/ Concurrency above 1 it is called co</span>ncurrently.
+        OnEvent func(afagent.Event<span class="cov0" title="0">)
 }
 
-// SupportAgentTools describes the tools of the support agent to the model.
-var SupportAgentTools = []afagent.ToolSpec{
-        {Name: LookupOrderTool.Name, Description: LookupOrderTool.Description, Schema: LookupOrderTool.Schema},
+</span>// SupportAgentTools describes the tools of the support agent to the model.
+var</span> SupportAgentTools = []afagent.ToolSpec{
+        {<span class="cov0" title="0">Name: LookupOrderTool.Name, Descripti</span>on: LookupOrderTool.Description, Schema: LookupOrderTool.Schema},
         {Name: OfferRefundTool.Name, Description: OfferRefundTool.Description, Schema: OfferRefundTool.Schema},
-}
-
+}<span class="cov0" title="0">
+</span>
 // Run continues the conversation in messages until the model answers
 // without calling a tool, and returns the answer and the conversation.
 func (a *SupportAgent) Run(ctx context.Context, system *Support, messages ...afagent.Message) (afagent.Result, error) <span class="cov8" title="1">{
@@ -2637,7 +2673,7 @@ func (a *SupportAgent) Run(ctx context.Context, system *Support, messages ...afa
         if maxTurns &lt;= 0 </span><span class="cov8" title="1">{
                 maxTurns = 6
         }</span>
-        <span class="cov8" title="1">loop := afagent.Loop{
+        loop := afagent.Loop{
                 Model:       a.Model,
                 System:      system.String(),
                 Tools:       SupportAgentTools,
@@ -2646,7 +2682,7 @@ func (a *SupportAgent) Run(ctx context.Context, system *Support, messages ...afa
                 OnEvent:     a.OnEvent,
                 Dispatch:    a.dispatch,
         }
-        return loop.Run(ctx, messages)</span>
+        </span>return loop.Run(ctx, messages)</span>
 }
 
 func (a *SupportAgent) dispatch(ctx context.Context, call afagent.ToolCall) (string, error) <span class="cov8" title="1">{
@@ -2665,6 +2701,82 @@ func (a *SupportAgent) dispatch(ctx context.Context, call afagent.ToolCall) (str
                 <span class="cov8" title="1">return a.Tools.OfferRefund(ctx, args)</span>
         }
         <span class="cov8" title="1">return "", fmt.Errorf("there is no tool named %q", call.Name)</span>
+}
+
+// TriagerTools runs the tools of the triager agent. Each method gets the call's
+// decoded arguments; its result or error goes back to the model.
+type TriagerTools interface {
+        // LookupOrder: Load one order by ID. Returns its status and total.
+        LookupOrder(ctx context.Context, args LookupOrderArgs) (string, error)
+}
+
+// TriagerAgent is the triager agent.
+//
+// Sorts customer messages, looking orders up when it helps.
+type TriagerAgent struct {
+        Model afagent.Model
+        Tools TriagerTools
+        // MaxTurns bounds the model calls of a run; 0 or less means 3.
+        MaxTurns int
+        // Concurrency is how many tool calls of a turn run at once.
+        Concurrency int
+        // OnEvent, when set, sees each model response and tool call. With
+        // Concurrency above 1 it is called concurrently.
+        OnEvent func(afagent.Event)
+}
+
+// TriagerAgentTools describes the tools of the triager agent to the model.
+var TriagerAgentTools = []afagent.ToolSpec{
+        {Name: LookupOrderTool.Name, Description: LookupOrderTool.Description, Schema: LookupOrderTool.Schema},
+}
+
+// TriagerAgentResult is a finished run of the triager agent: its answer, decoded, and
+// the run.
+type TriagerAgentResult struct {
+        Output TriageOutput
+        afagent.Result
+}
+
+// Run continues the conversation in messages until the model answers
+// without calling a tool, with a valid triage output, which it decodes.
+func (a *TriagerAgent) Run(ctx context.Context, system *Support, messages ...afagent.Message) (TriagerAgentResult, error) <span class="cov8" title="1">{
+        maxTurns := a.MaxTurns
+        if maxTurns &lt;= 0 </span><span class="cov8" title="1">{
+                maxTurns = 3
+        }</span>
+        <span class="cov8" title="1">loop := afagent.Loop{
+                Model:       a.Model,
+                System:      system.String(),
+                Tools:       TriagerAgentTools,
+                MaxTurns:    maxTurns,
+                Concurrency: a.Concurrency,
+                OnEvent:     a.OnEvent,
+                Dispatch:    a.dispatch,
+                Output:      &amp;afagent.OutputSpec{Name: TriageSchema.Name, Description: TriageSchema.Description, Schema: TriageSchema.Schema},
+                Check: func(answer string) error </span><span class="cov8" title="1">{
+                        _, err := TriageSchema.Decode(answer)
+                        return err
+                }</span>,
+        }
+        <span class="cov8" title="1">res, err := loop.Run(ctx, messages)
+        out := TriagerAgentResult{Result: res}
+        if err != nil </span><span class="cov8" title="1">{
+                return out, err
+        }</span>
+        <span class="cov8" title="1">out.Output, err = TriageSchema.Decode(res.Final)
+        return out, err</span>
+}
+
+func (a *TriagerAgent) dispatch(ctx context.Context, call afagent.ToolCall) (string, error) <span class="cov8" title="1">{
+        switch call.Name </span>{
+        case LookupOrderTool.Name:<span class="cov8" title="1">
+                args, err := LookupOrderTool.Decode(call.Arguments)
+                if err != nil </span><span class="cov0" title="0">{
+                        return "", err
+                }</span>
+                <span class="cov8" title="1">return a.Tools.LookupOrder(ctx, args)</span>
+        }
+        <span class="cov0" title="0">return "", fmt.Errorf("there is no tool named %q", call.Name)</span>
 }
 
 type Support struct {
@@ -8600,7 +8712,7 @@ import (
 )
 
 // AgentDirectives are the directives allowed inside an agent section.
-var AgentDirectives = []string{".system", ".tools", ".maxturns"}
+var AgentDirectives = []string{".system", ".tools", ".maxturns", ".returns"}
 
 // Agent is a parsed .agent section: a tool-calling loop over the file's
 // prompts and tools.
@@ -8613,62 +8725,69 @@ var AgentDirectives = []string{".system", ".tools", ".maxturns"}
 //
 // Without .system, the system prompt is the file's only .title prompt, if it
 // has exactly one. Without .tools, the agent can call every tool declared
-// in the file.
+// in the file. With .returns, its final answer is the named .output.
 type Agent struct {
         Name string
         // System is the title of the system prompt, or "" when inferred.
         System string
         // Tools are the tool names, or nil for every tool in the file.
-        Tools       []string
-        MaxTurns    int
+        Tools    []string
+        MaxTurns int
+        // Returns names the .output the final answer must be, or "" for text.
+        Returns     string
         Description string
         Start, End  int
 }
 
-// ParseAgent parses the agent section src[start:end], whose first line is
+// ParseAgent parses the agent section src[start:end], whose<span class="cov0" title="0"> first line is
 // its .agent line.
-func ParseAgent(src []byte, start, end int) (*Agent, error) <span class="cov8" title="1">{
+func ParseAgent(src []byte, start, end int) (*Agent, error) {
         a := &amp;Agent{Start: start, End: end}
         header, i := line(src, start, end)
-        a.Name = strings.TrimSpace(strings.TrimPrefix(header, ".agent"))
-        if !toolNameRE.MatchString(a.Name) </span><span class="cov8" title="1">{
-                return nil, &amp;Error{Offset: start, Msg: fmt.Sprintf("agent name %q must be 1-64 letters, digits, '_' or '-'", a.Name)}
+</span>        a.Name = strings.TrimSpace(strings.TrimPrefix(header, ".agent"))
+        if !toolNameRE.MatchString(a.Name) </span>{
+</span>                return nil, &amp;Error{Offset: start, Msg: fmt.Sprintf("agent name %q must be 1-64 letters, digits, '_' or '-'", a.Name)}
         }</span>
-        <span class="cov8" title="1">var desc []string
-        for i &lt; end </span><span class="cov8" title="1">{
+</span>        var desc []string
+        for i &lt; end {
                 off := i
                 var l string
-                l, i = line(src, i, end)
+                l, i = </span></span>line(src, i, end)
                 b := []byte(l)
                 switch </span>{
-                case hasDirective(b, ".system"):<span class="cov8" title="1">
+                case hasDirective(b</span><span class="cov0" title="0">, ".system"):
                         a.System = strings.TrimSpace(strings.TrimPrefix(l, ".system"))
-                        if a.System == "" </span><span class="cov8" title="1">{
+                        i</span>f a.System == "" </span><span class="cov8" title="1">{
                                 return nil, &amp;Error{Offset: off, Msg: ".system needs the title of a prompt in this file"}
                         }</span>
-                case hasDirective(b, ".tools"):<span class="cov8" title="1">
-                        names := strings.FieldsFunc(strings.TrimPrefix(l, ".tools"), func(r rune) bool </span><span class="cov8" title="1">{ return r == ' ' || r == '\t' || r == ',' }</span>)
-                        <span class="cov8" title="1">if len(names) == 0 </span><span class="cov8" title="1">{
+</span></span>                c<span class="cov0" title="0">ase hasDirective(b,</span><span class="cov0" title="0"> ".tools"):
+                        names := strings.FieldsFunc(strings.TrimPrefix(l, ".tools"), func(r rune) bool { return r == ' ' || r == '\t' || r == ',' })
+                        i</span></span></span>f len(names) == 0 </span><span class="cov8" title="1">{
                                 return nil, &amp;Error{Offset: off, Msg: ".tools needs tool names; leave it out to use every tool in the file"}
-                        }</span>
-                        <span class="cov8" title="1">for _, n := range names </span><span class="cov8" title="1">{
-                                if !toolNameRE.MatchString(n) </span><span class="cov0" title="0">{
+                        }</span></span>
+</span>                        for _, n := range names {
+                                i</span></span>f !toolNameRE.MatchString(n) </span><span class="cov0" title="0">{
                                         return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".tools: %q is not a tool name", n)}
-                                }</span>
-                                <span class="cov8" title="1">for _, prev := range a.Tools </span><span class="cov8" title="1">{
-                                        if prev == n </span><span class="cov8" title="1">{
+                                }</span></span>
+</span>                                for _, prev := range a.Tools {
+                                        i</span></span>f prev == n </span><span class="cov8" title="1">{
                                                 return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".tools lists %s twice", n)}
                                         }</span>
-                                }
+</span>                                }
                                 <span class="cov8" title="1">a.Tools = append(a.Tools, n)</span>
                         }
-                case hasDirective(b, ".maxturns"):<span class="cov8" title="1">
-                        v := strings.TrimSpace(strings.TrimPrefix(l, ".maxturns"))
+                case hasDirective(b, ".returns"):
+                        a.Returns = strings.Trim</span>Space(strings.TrimPrefix(l, ".returns"))
+                        if !toolNameRE.MatchString(a.Returns) </span>{
+                                </span>return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".returns needs the name of an .output in this file, got %q", a.Returns)}
+                        }</span>
+</span>                case has<span class="cov0" title="0">Directive(b, ".maxturns"):
+                        v := strings.TrimSpace</span>(strings.TrimPrefix(l, ".maxturns"))
                         n, err := strconv.Atoi(v)
                         if err != nil || n &lt;= 0 </span><span class="cov8" title="1">{
                                 return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".maxturns needs a positive integer, got %q", v)}
                         }</span>
-                        <span class="cov8" title="1">a.MaxTurns = n</span>
+</span>                        <span class="cov8" title="1">a.MaxTurns = n</span>
                 default:<span class="cov8" title="1">
                         desc = append(desc, l)</span>
                 }
@@ -10194,120 +10313,159 @@ func genAgents(buf *bytes.Buffer, f ast.File, imports map[string]bool) error <sp
                 if err != nil </span><span class="cov8" title="1">{
                         return &amp;DeclError{Offset: a.Start, Err: err}
                 }</span>
-                <span class="cov8" title="1">imports["context"] = true
+                <span class="cov8" title="1">returns, err := agentReturns(f, a)
+                if err != nil </span>{
+                        return &amp;DeclError{Offset: a.Start, Err: err}
+                }
+                imports["context"]</span></span></span></span></span></span> = true
                 imports[AfagentImport] = true
                 name := camel(a.Name)
 
-                if len(tools) &gt; 0 </span><span class="cov8" title="1">{
-                        fmt.Fprintf(buf, "// %sTools runs the tools of the %s agent. Each method gets the call's\n// decoded arguments; its result or error goes back to the model.\n", name, a.Name)
+                if len(tools) &gt; 0 </span></span>{
+                        fmt.Fprintf(buf, "// %sTools runs the tools of th</span>e %s agent. Each method gets the call's\n// decoded arguments; its result or error goes back to the model.\n", name, a.Name)
                         fmt.Fprintf(buf, "type %sTools interface {\n", name)
-                        for _, t := range tools </span><span class="cov8" title="1">{
-                                tn := camel(t.Name)
-                                if desc := firstLine(t.Description); desc != "" </span><span class="cov8" title="1">{
+                        for _, t := range tools </span>{
+</span>                                tn := camel(t.Name)
+                                if desc := firstLine(t.Description); desc != "" </span></span><span class="cov8" title="1">{
                                         fmt.Fprintf(buf, "// %s: %s\n", tn, desc)
-                                }</span>
+                                }</span></span>
                                 <span class="cov8" title="1">fmt.Fprintf(buf, "%s(ctx context.Context, args %sArgs) (string, error)\n", tn, tn)</span>
-                        }
-                        <span class="cov8" title="1">buf.WriteString("}\n\n")</span>
+                <span class="cov0" title="0">        }
+                        buf.WriteString("}\n\n</span>")</span>
                 }
 
-                <span class="cov8" title="1">fmt.Fprintf(buf, "// %sAgent is the %s agent.", name, a.Name)
-                if a.Description != "" </span><span class="cov8" title="1">{
+</span>                fmt.Fprintf(buf, "// %sAgent is the %s agent.", name, a.Name)
+                if</span> a.Description != "" </span><span class="cov8" title="1">{
                         buf.WriteString("\n//\n")
-                        for _, l := range strings.Split(a.Description, "\n") </span><span class="cov8" title="1">{
-                                fmt.Fprintf(buf, "// %s\n", strings.TrimRight(l, " \t"))
+                        for _, l := range strings.Split(a.Description, "\n") </span>{
+                        </span>        fmt.Fprintf(buf, "// %s\n", strings.TrimRight(l, " \t"))
                         }</span>
-                } else<span class="cov8" title="1"> {
-                        buf.WriteString("\n")
+                } else {
+                        buf.WriteString("</span>\n")
                 }</span>
-                <span class="cov8" title="1">fmt.Fprintf(buf, "type %sAgent struct {\n", name)
+                f</span>mt.Fprintf(buf, "type %sAgent struct {\n", name)
                 buf.WriteString("Model afagent.Model\n")
-                if len(tools) &gt; 0 </span><span class="cov8" title="1">{
+                if len(tools) &gt; 0 </span></span><span class="cov8" title="1">{
                         fmt.Fprintf(buf, "Tools %sTools\n", name)
                 }</span>
-                <span class="cov8" title="1">buf.WriteString("// MaxTurns bounds the model calls of a run")
-                if a.MaxTurns &gt; 0 </span><span class="cov8" title="1">{
+                buf.WriteString("// MaxTurns bounds the model calls of a run")
+                i</span>f a.MaxTurns &gt; 0 </span><span class="cov8" title="1">{
                         fmt.Fprintf(buf, "; 0 or less means %d.\n", a.MaxTurns)
-                }</span> else<span class="cov8" title="1"> {
+                }</span> else {
                         buf.WriteString("; 0 or less means afagent.DefaultMaxTurns.\n")
-                }</span>
-                <span class="cov8" title="1">buf.WriteString("MaxTurns int\n")
+                }
+                buf.WriteString("MaxTurns int\n")
                 buf.WriteString("// Concurrency is how many tool calls of a turn run at once.\nConcurrency int\n")
                 buf.WriteString("// OnEvent, when set, sees each model response and tool call. With\n// Concurrency above 1 it is called concurrently.\nOnEvent func(afagent.Event)\n")
-                buf.WriteString("}\n\n")
+                buf.WriteString("}\n\n")</span></span>
 
                 fmt.Fprintf(buf, "// %sAgentTools describes the tools of the %s agent to the model.\n", name, a.Name)
                 fmt.Fprintf(buf, "var %sAgentTools = []afagent.ToolSpec{\n", name)
-                for _, t := range tools </span><span class="cov8" title="1">{
+                for _, t := range tools </span></span>{
                         tn := camel(t.Name)
                         fmt.Fprintf(buf, "{Name: %sTool.Name, Description: %sTool.Description, Schema: %sTool.Schema},\n", tn, tn, tn)
-                }</span>
-                <span class="cov8" title="1">buf.WriteString("}\n\n")
+                }
+                buf.WriteString(</span></span>"}\n\n")
 
                 params := "ctx context.Context, messages ...afagent.Message"
                 systemExpr := `""`
-                if system != "" </span><span class="cov8" title="1">{
+                if system != "" </span></span>{
                         params = "ctx context.Context, system *" + system + ", messages ...afagent.Message"
                         systemExpr = "system.String()"
+                }
+</span></span>                result := "afagent.Result"
+                i</span>f returns != nil </span><span class="cov8" title="1">{
+                        result = name + "AgentResult"
+                        out := camel(returns.Name)
+                        fmt.Fprintf(buf, "// %s is a finished run of the %s agent: its answer, decoded, and\n// the run.\n", result, a.Name)
+                        fmt.Fprintf(buf, "type %s struct {\nOutput %sOutput\nafagent.Result\n}\n\n", result, out)
+                        fmt.Fprintf(buf, "// Run continues the conversation in messages until the model answers\n// without calling a tool, with a valid %s output, which it decodes.\n", returns.Name)
+                }</span></span></span> else {
+                        fmt.Fprintf(buf, </span>"// Run continues the conversation in messages until the model answers\n// without calling a tool, and returns the answer and the conversation.\n")
                 }</span>
-                <span class="cov8" title="1">fmt.Fprintf(buf, "// Run continues the conversation in messages until the model answers\n// without calling a tool, and returns the answer and the conversation.\n")
-                fmt.Fprintf(buf, "func (a *%sAgent) Run(%s) (afagent.Result, error) {\n", name, params)
+                fmt.Fprintf(buf, "func (a *%sAgent) Run(%s) (%s, error) {\n", name, params, result)
                 buf.WriteString("maxTurns := a.MaxTurns\n")
-                if a.MaxTurns &gt; 0 </span><span class="cov8" title="1">{
-                        fmt.Fprintf(buf, "if maxTurns &lt;= 0 {\nmaxTurns = %d\n}\n", a.MaxTurns)
+                if a.MaxTurns &gt; 0 {
+</span></span>                        fmt.Fprintf(buf, "if maxTurns &lt;= 0 {\nmaxTurns = %d\n}\n", a.MaxTurns)
                 }</span>
-                <span class="cov8" title="1">fmt.Fprintf(buf, "loop := afagent.Loop{\nModel: a.Model,\nSystem: %s,\nTools: %sAgentTools,\nMaxTurns: maxTurns,\nConcurrency: a.Concurrency,\nOnEvent: a.OnEvent,\n", systemExpr, name)
-                if len(tools) &gt; 0 </span><span class="cov8" title="1">{
-                        buf.WriteString("Dispatch: a.dispatch,\n")
+                fm</span>t.Fprintf(buf, "loop := afagent.Loop{\nModel: a.Model,\nSystem: %s,\nTools: %sAgentTools,\nMaxTurns: maxTurns,\nConcurrency: a.Concurrency,\nOnEvent: a.OnEvent,\n", systemExpr, name)
+                if len(tools) &gt; 0 </span>{
+</span>                        buf.WriteString("Dispatch: a.dispatch,\n")
                 }</span>
-                <span class="cov8" title="1">buf.WriteString("}\nreturn loop.Run(ctx, messages)\n}\n\n")
+        <span class="cov0" title="0">        if return</span>s == nil </span><span class="cov8" title="1">{
+                        buf.WriteString("}\nreturn loop.Run(ctx, messages)\n}\n\n")
+                }</span> else<span class="cov8" title="1"> {
+                        schema := camel(returns.Name) + "Schema"
+                        fmt.Fprintf(buf, "Output: &amp;afagent.OutputSpec{Name: %s.Name, Description: %s.Description, Schema: %s.Schema},\n", schema, schema, schema)
+                        fmt.Fprintf(buf, "Check: func(answer string) error {\n_, err := %s.Decode(answer)\nreturn err\n},\n", schema)
+                        fmt.Fprintf(buf, "}\nres, err := loop.Run(ctx, messages)\nout := %s{Result: res}\nif err != nil {\nreturn out, err\n}\nout.Output, err = %s.Decode(res.Final)\nreturn out, err\n}\n\n", result, schema)
+                }</span></span>
 
-                if len(tools) &gt; 0 </span><span class="cov8" title="1">{
+                <span class="cov8" title="1">if len(tools) &gt; 0 </span><span class="cov8" title="1">{
                         imports["fmt"] = true
                         fmt.Fprintf(buf, "func (a *%sAgent) dispatch(ctx context.Context, call afagent.ToolCall) (string, error) {\n", name)
                         buf.WriteString("switch call.Name {\n")
-                        for _, t := range tools </span><span class="cov8" title="1">{
-                                tn := camel(t.Name)
+                        for _, t := range tools </span></span>{
+</span>                                tn := camel(t.Name)
                                 fmt.Fprintf(buf, "case %sTool.Name:\nargs, err := %sTool.Decode(call.Arguments)\nif err != nil {\nreturn \"\", err\n}\nreturn a.Tools.%s(ctx, args)\n", tn, tn, tn)
-                        }</span>
+                        }</span></span></span>
                         <span class="cov8" title="1">buf.WriteString("}\nreturn \"\", fmt.Errorf(\"there is no tool named %q\", call.Name)\n}\n\n")</span>
                 }
-        }
-        <span class="cov8" title="1">return nil</span>
+</span></span></span></span></span></span></span></span>        }
+        ret</span>urn nil</span>
 }
-
-func firstLine(s string) string <span class="cov8" title="1">{
-        l, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+</span>
+fu<span class="cov0" title="0">nc firstLine(s string) string {
+</span>        l, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
         return l
-}</span>
+}</span></span>
 
-// agentSystem returns the Go type of the agent's system prompt, or "" for
+</span>// agent<span class="cov0" title="0">System returns the Go type of the agent's system prompt, or "" for
 // none.
-func agentSystem(f ast.File, a *decl.Agent) (string, error) <span class="cov8" title="1">{
-        if a.System != "" </span><span class="cov8" title="1">{
-                var titles []string
+</span>func agentSystem(f ast.File, a *decl.Agent) (string, error) <span class="cov8" title="1">{
+        if a.System != "" </span>{
+</span>                var titles []string
                 for _, p := range f.Prompts </span><span class="cov8" title="1">{
                         if p.Title.Kind == coarse.Unset </span><span class="cov0" title="0">{
                                 continue</span>
                         }
-                        <span class="cov8" title="1">title := strings.TrimSpace(string(p.Title.Get(f.Content)))
-                        if title == a.System </span><span class="cov8" title="1">{
+</span>                        title := strings.TrimSpace(string(p.Title.Get(f.Content)))
+                </span>        if title == a.System </span><span class="cov8" title="1">{
                                 return promptName(f, p), nil
                         }</span>
-                        <span class="cov8" title="1">titles = append(titles, strconv.Quote(title))</span>
-                }
-                <span class="cov8" title="1">return "", fmt.Errorf("agent %s: no prompt titled %q in this file (have %s)", a.Name, a.System, strings.Join(titles, ", "))</span>
+</span>                        titles = append(titles, strconv.Quote(title))
+</span></span></span>                <span class="cov0" title="0">}
+</span>                return "", fmt.Errorf("agent %s: no prompt titled %q in this file (have %s)", a.Name, a.System, strings.Join(titles, ", "))
         }
-        <span class="cov8" title="1">switch len(f.Prompts) </span>{
-        case 0:<span class="cov8" title="1">
+</span></span>        switch len(f.Prompts) {
+        cas</span></span>e 0:<span class="cov8" title="1">
                 return "", nil</span>
-        case 1:<span class="cov8" title="1">
+</span>        case 1:<span class="cov8" title="1">
                 return promptName(f, f.Prompts[0]), nil</span>
-        }
-        <span class="cov8" title="1">return "", fmt.Errorf("agent %s: the file has %d prompts; name the system prompt with .system &lt;title&gt;", a.Name, len(f.Prompts))</span>
-}
+</span>        }
+        <span class="cov0" title="0">return "", fmt.Errorf("agent %s: the file has %d prompts; name the system prompt with .system &lt;title&gt;", a.Name, len(f.Prompts))</span>
+</span></span></span></span></span></span></span></span></span></span>}
 
 // agentTools returns the tools the agent can call.
+// agentReturns returns the .output an agent answers with, or nil.
+func agentReturns(f ast.File, a *decl.Agent) (*decl.Tool, error) <span class="cov8" title="1">{
+        if a.Returns == "" </span><span class="cov8" title="1">{
+                return nil, nil
+        }</span>
+        <span class="cov8" title="1">var have []string
+        for _, o := range f.Outputs </span><span class="cov8" title="1">{
+                if o.Name == a.Returns </span><span class="cov8" title="1">{
+                        return o, nil
+                }</span>
+                <span class="cov8" title="1">have = append(have, o.Name)</span>
+        }
+        <span class="cov8" title="1">list := "it declares none"
+        if len(have) &gt; 0 </span><span class="cov8" title="1">{
+                list = "have " + strings.Join(have, ", ")
+        }</span>
+        <span class="cov8" title="1">return nil, fmt.Errorf("agent %s: no output %s in this file (%s)", a.Name, a.Returns, list)</span>
+}
+
 func agentTools(f ast.File, a *decl.Agent) ([]*decl.Tool, error) <span class="cov8" title="1">{
         if a.Tools == nil </span><span class="cov8" title="1">{
                 return f.Tools, nil
@@ -10320,11 +10478,11 @@ func agentTools(f ast.File, a *decl.Agent) ([]*decl.Tool, error) <span class="co
                         for _, t := range f.Tools </span><span class="cov8" title="1">{
                                 have = append(have, t.Name)
                         }</span>
-                        <span class="cov0" title="0">list := "it declares none"
-                        if len(have) &gt; 0 </span></span></span></span></span></span></span></span></span></span></span></span><span class="cov8" title="1">{
+                        <span class="cov8" title="1">list := "it declares none"
+                        if len(have) &gt; 0 </span><span class="cov8" title="1">{
                                 list = "have " + strings.Join(have, ", ")
-                        }</span></span>
-        <span class="cov0" title="0">                return nil, f</span>mt.Errorf("agent %s: no tool %s in this file (%s)", a.Name, name, list)</span>
+                        }</span>
+                        <span class="cov8" title="1">return nil, fmt.Errorf("agent %s: no tool %s in this file (%s)", a.Name, name, list)</span>
                 }
                 <span class="cov8" title="1">out = append(out, f.Tools[i])</span>
         }
@@ -12413,313 +12571,323 @@ type linter struct {
         // the whole file is read.
         titleTexts []string
         tools      []string
+        outputs    []string
         agents     []*decl.Agent
         hasTitle   bool
-        hasContent bool
-</span>}
-
-</span>func (l *linter) check(toke<span class="cov0" title="0">ns token.Slice) {
-        l.types = make(map[string]str</span>ing)
+</span>        hasContent bool
+}
+</span>
+func (l *linter) check(tokens </span>token.Slice) <span class="cov8" title="1">{
+        l.types = make(map[string]string)
         l.titles = make(map[string]token.T)
 
         for i := 0; i &lt; len(tokens); i++ </span></span>{
-                to</span>k := tokens[i]
+</span>                tok := tokens[i]
                 switch tok.Kind </span>{
-                case kind.TitleDirective:
-</span>                        i = l.checkTitle(tokens, i)</span>
-                case kind.Text:
-</span>                        if strings.TrimSpace(string(tok.Get(l.src))) != "" </span><span class="cov8" title="1">{
+</span>                case kind.TitleDir<span class="cov0" title="0">ective:
+                        i = l.checkTitle(to</span>kens, i)</span>
+                case kind.Text:<span class="cov8" title="1">
+                        if strings.TrimSpace(string(tok.Get(l.src))) != "" </span><span class="cov8" title="1">{
                                 l.hasContent = true
                         }</span>
-        <span class="cov0" title="0">        case kind.OpenBracket:
-</span>                        i = l.checkDirective(tokens, i)</span>
-</span>                case kind.Section:
-                        </span>l.checkSection(tok)</span>
-                }
+</span>                case kind.</span><span class="cov0" title="0">OpenBracket:
+                        i = l.checkDirective(tokens, i)
+                c</span></span>ase k<span class="cov0" title="0">ind.Section:
+                        l.checkSection(tok)
+                }</span></span>
         }
-</span>
-        <span class="cov0" title="0">for _, f := range l.stack {
-</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>                if f.loop </span>{
-                </span>        l.add(f.tok, SeverityError, "AF003", fmt.Sprintf("unclosed loop &lt;*%s&gt;", f.path))
+
+</span>        for _, f := range l.stack {
+                </span></span>if f.loop </span><span class="cov8" title="1">{
+                        l.add(f.tok, SeverityError, "AF003", fmt.Sprintf("unclosed loop &lt;*%s&gt;", f.path))
                 }</span> else<span class="cov8" title="1"> {
                         l.add(f.tok, SeverityError, "AF003", fmt.Sprintf("unclosed conditional &lt;?%s&gt;", f.path))
                 }</span>
         }
-        <span class="cov8" title="1">if !l.hasTitle &amp;&amp; l.hasContent </span><span class="cov8" title="1">{
-                l.add(token.T{Start: 0, End: 0}, SeverityError, "AF001", "file has content but no .title section")
+        if !l.hasTitle &amp;&amp; l.hasContent {
+                l.add(token.T</span></span>{Start: 0, End: 0}, SeverityError, "AF001", "file has content but no .title section")
         }</span>
-</span>        for _, a := range l.agents {
+        for _, a := range l.agents {
                 l.checkAgent(a)
-        }
-</span></span></span>}
-
-</span>//<span class="cov0" title="0"> checkAgent reports an agent whose system prompt or tools are not in the
-// file.</span>
-func (l *linter) checkAgent(a *decl.Agent) <span class="cov8" title="1">{
+</span></span>        }</span>
+}
+</span>
+// check</span>Agent reports an agent whose system prompt, tools or output are not
+// in the file.
+f<span class="cov0" title="0">unc (l *linter) check</span><span class="cov0" title="0">Agent(a *decl.Agent) {
         quoted := make([]string, len(l.titleTexts))
-        for i, t := range l.titleTexts </span></span>{
-                </span>quoted[i] = strconv.Quote(t)
+        f</span>or i, t := range l.titleTexts </span><span class="cov8" title="1">{
+                quoted[i] = strconv.Quote(t)
         }</span>
-        switch {
-</span></span>        case a.System !=<span class="cov0" title="0"> "" &amp;&amp; !slices.Contains(l.titleTexts, a.System):
-                off := l.directiveOffset(a, "</span>.system")
-                l.add(token.T{Start: off, End: off}, SeverityError, "AF011", fmt.Sprintf("agent %s: no prompt titled %q in this file (have %s)", a.Name, a.System, strings.Join(quoted, ", ")))</span>
-        ca</span>se a.System == "" &amp;&amp; len(l.titleTexts) &gt; 1:<span class="cov8" title="1">
-                l.add(token.T{Start: a.Start, End: a.Start}, SeverityError, "AF011", fmt.Sprintf("agent %s: the file has %d prompts; name the system prompt with .system &lt;title&gt;", a.Name, len(l.titleTexts)))</span>
+</span>        <span class="cov8" title="1">switch </span>{
+        case a.System != "" &amp;&amp; !slices</span><span class="cov0" title="0">.Contains(l.titleTexts, a.System):
+                off := l.directiveOffset(a, ".system")
+                l</span>.add(token.T{Start: off, End: off}, SeverityError, "AF011", fmt.Sprintf("agent %s: no prompt titled %q in this file (have %s)", a.Name, a.System, strings.Join(quoted, ", ")))</span>
+        c<span class="cov0" title="0">ase a.System == "" &amp;&amp; len(l.titleTexts) &gt; 1:
+                l.add(token.</span>T{Start: a.Start, End: a.Start}, SeverityError, "AF011", fmt.Sprintf("agent %s: the file has %d prompts; name the system prompt with .system &lt;title&gt;", a.Name, len(l.titleTexts)))</span>
         }
-</span>        for _, name := range a.Tools {
-                i</span></span>f !slices.Contains(l.tools, name) </span><span class="cov8" title="1">{
-                        off := l.directiveOffset(a, ".tools")
+        if</span> a.Returns != "" &amp;&amp; !slices.Contains(l.outputs, a.Returns) </span><span class="cov8" title="1">{
+                have := "it declares none"
+                if len(l.outputs) &gt; 0 </span>{
+</span>                        have = "have " + strings.Join(l.outputs, ", ")
+                }</span>
+</span>                <span class="cov8" title="1">off := l.directiveOffset(a, ".returns")
+                l.add(token.T{Start: off, End: off}, SeverityError, "AF011", fmt.Sprintf("agent %s: no output %s in this file (%s)", a.Name, a.Returns, have))</span>
+</span>        }
+        f</span>or _, name := range a.Tools </span><span class="cov8" title="1">{
+                if !slices.Contains(l.tools, name) </span>{
+</span>                        off := l.directiveOffset(a, ".tools")
                         have := "it declares none"
-                        if len(l.tools) &gt; 0 </span></span>{
-                                have = "have " + strings.Join(l.too</span>ls, ", ")
+                        if len(l.tools) &gt; 0 </span><span class="cov8" title="1">{
+                                have = "have " + strings.Join(l.tools, ", ")
                         }</span>
-        <span class="cov0" title="0">                l.add(token.T{Sta</span>rt: off, End: off}, SeverityError, "AF011", fmt.Sprintf("agent %s: no tool %s in this file (%s)", a.Name, name, have))</span>
+                        l.add(token.T{Start: off, End: off}, SeverityError, "AF011", fmt.Sprintf("agent %s: no tool %s in this file (%s</span>)", a.Name, name, have))</span>
                 }
         }</span>
-}<span class="cov0" title="0">
-</span>
-// directiveOffset returns the offset of a directive line in an agent
-// section, or the section's start.
-func (l *linter) directiveOffset(a *decl.Agent, directive string) int {
-        off := a.Start
-        for off &lt; a.End {
-</span></span>                end := bytes.IndexByte(l.src[off:a.End], '\n')
-                if end &lt; 0 </span>{
-</span>                        end = a.End - off
-                }</span>
-</span>                if line := l.src[off : off+end]; bytes.HasPrefix(line, []byte(directive)) &amp;&amp; (len(line) == len(directive) || line[len(directive)] == ' ' || line[len(directive)] == '\t') {
-                        return off
-                </span></span>}</span>
-                <span class="cov8" title="1">off += end + 1</span>
-        <span class="cov0" title="0">}
-        return a.Start
 }
-</span></span>
-// checkSection reports declaration errors in a section such as .tool or
-//</span> .rou<span class="cov0" title="0">te.
-func (l *linter) checkSection(tok token.T) {
-        s</span>ec, err := decl.ParseSection(l.src, tok.Start, tok.End)
+
+</span>// directiveOffset returns the offset of a directive line in an agent
+// section, or the section's start.
+fu</span>nc (l *linter) directiveOffset(a *decl.Agent, directive string) int <span class="cov8" title="1">{
+        off := a.Start
+        for off &lt; a.End </span>{
+                end := bytes.IndexByte(l.src[off:a.End], '\n')
+                if end &lt; 0 {
+</span></span>                        end = a.End - off
+                }</span>
+                </span><span class="cov8" title="1">if line := l.src[off : off+end]; bytes.HasPrefix(line, []byte(directive)) &amp;&amp; (len(line) == len(directive) || line[len(directive)] == ' ' || line[len(directive)] == '\t') </span>{
+                        return off
+                </span>}</span>
+        <span class="cov0" title="0">        off += </span>end + 1</span>
+        }
+        <span class="cov0" title="0">return a.Start</span>
+}
+
+</span>// checkSection reports declaration errors in a section such as .tool or
+//</span> .route.
+f<span class="cov0" title="0">unc (l *linter) checkSection</span>(tok token.T) <span class="cov8" title="1">{
+        sec, err := decl.ParseSection(l.src, tok.Start, tok.End)
         if err != nil </span>{
 </span>                off := tok.Start
                 var de *decl.Error
-                if errors.As(err, &amp;de) </span><span class="cov8" title="1">{
+                if errors.As(err, &amp;de) </span></span><span class="cov8" title="1">{
                         off = de.Offset
-                }</span></span>
-                </span><span class="cov8" title="1">l.add(token.T{Start: off, End: off}, SeverityError, "AF011", err.Error())
+                }</span></span></span></span></span></span></span></span></span></span></span>
+                l.add(token.T{Start: off, End: o</span>ff}, SeverityError, "AF011", err.Error())
                 return</span>
-</span>        }
-        if l.sections == nil {
-</span></span>                l.sections = map[string]bool{}
+        }
+</span>        <span class="cov8" title="1">if l.sections == nil </span>{
+                l.sections =</span> map[string]bool{}
         }</span>
-</span>        <span class="cov8" title="1">key := ""
+        <span class="cov8" title="1">key := ""
         switch s := sec.(type) </span>{
-</span>        case *decl.Tool:<span class="cov8" title="1">
+        case *decl.Tool:<span class="cov8" title="1">
                 for _, w := range s.Warnings </span>{
-</span>                        l.add(token.T{Start: w.Offset, End: w.Offset}, SeverityWarning, "AF012", w.Msg)
-                }</span>
-</span>                <span class="cov8" title="1">key = fmt.Sprintf("tool %q", s.Name)
-                if s.Output </span></span><span class="cov8" title="1">{
+                        l.add(token.T{Start: w.Offset, End: w.Offset}, SeverityWarning, "AF012", w.Msg)
+                }
+                key = fmt.Sprintf(</span></span>"tool %q", s.Name)
+                if s.Output </span>{
                         key = fmt.Sprintf("output %q", s.Name)
-                }</span> else<span class="cov8" title="1"> {
-                        l.tools = append(l.tools, s.Name)
+                </span>        l.outputs = append(l.outputs, s.Name)
+                }</span> else {
+                        l.tools = append</span>(l.tools, s.Name)
                 }</span>
-        case *decl.Route:
-                key = "route " + s.Method + " " + s.Path
-        case *decl.Agent:
-                key = fmt.Sprintf(</span></span>"agent %q", s.Name)
+        c</span>ase *decl.Route:<span class="cov8" title="1">
+                key = "route " + s.Method + " " + s.Path</span>
+</span>        case *decl.Agent:<span class="cov8" title="1">
+                key = fmt.Sprintf("agent %q", s.Name)
                 l.agents = append(l.agents, s)</span>
         }
-        i</span>f l.sections[key] </span><span class="cov8" title="1">{
+        if l.sections[key] {
                 l.add(tok, SeverityError, "AF011", key+" is declared twice")
-        }</span>
-</span>        l.sections[key] = true
+        }
+</span></span></span>        l.sections[key] = true
 }
-</span></span>
-</span>func (l *linter) checkTitle(tokens token.Slice, start int) int <span class="cov8" title="1">{
+
+</span></span>func (l *linter) checkTitle(tokens token.Slice, start int) int <span class="cov8" title="1">{
         l.hasTitle = true
         i := start + 1
         if i &lt; len(tokens) &amp;&amp; tokens[i].Kind == kind.Whitespace &amp;&amp; !strings.Contains(string(tokens[i].Get(l.src)), "\n") </span>{
-                i++
-        }
+</span>                i++
+</span>        }</span>
 
-</span></span>        if i &gt;= len(tokens) || tokens[i].Kind != kind.TitleText || strings.TrimSpace(string(tokens[i].Get(l.src))) == "" {
-                l.add(tokens[start], SeverityWarning, "AF103", "empty title")
-                </span></span>return start
-        }</span>
+</span>        if i &gt;= len(tokens) || tokens[i].Kind != kind.TitleText || strings.TrimSpace(string(tokens[i].Get(l.src))) == "" {
+                l</span></span>.add(tokens[start], SeverityWarning, "AF103", "empty title")
+                return start
+        }</span></span>
 
         title := strings.TrimSpace(string(tokens[i].Get(l.src)))
-        l.titleTexts = appe</span>nd(l.titleTexts, title)
+</span>        l.titleTexts = append(l.titleTexts, title)
         generated := string(bytcase.ToCamel([]byte(title)))
-        if first, ok := l.titles[generated]; ok </span></span>{
-                _</span> = first
+        if first, ok := l.titles[generated]; ok </span>{
+</span>                _ = first
                 l.add(tokens[i], SeverityWarning, "AF102", fmt.Sprintf("duplicate title %q generates %s", title, generated))
-        }</span> </span>else<span class="cov8" title="1"> {
+        }</span></span> </span>else<span class="cov8" title="1"> {
                 l.titles[generated] = tokens[i]
-        }</span></span>
+        }</span>
         return i
-}
-</span></span>
-func (l *linter) checkDirective(tokens token.Slice, start int) int {
-        if</span> start+1 &gt;= len(tokens) </span><span class="cov0" title="0">{
+</span></span>}
+
+func (l *linter) checkDirective(tokens token.Slice, start int<span class="cov0" title="0">) int {
+        if start+1 &gt;= len(tokens) {
                 return start
-        }</span></span>
-        sw</span>itch tokens[start+1].Kind </span>{
-        case kind.DirectiveLoop:<span class="cov8" title="1">
-                return l.checkLoop(tokens, start)</span>
-        case kind.</span>DirectiveVar:<span class="cov8" title="1">
+        }
+        switch tokens[start</span></span></span>+1].Kind </span>{
+        case kind.DirectiveLoop:
+                return l.checkLoop(tokens, start)
+        c</span></span>ase kind.DirectiveVar:<span class="cov8" title="1">
                 return l.checkVar(tokens, start)</span>
-        case kind.DirectiveCond:<span class="cov8" title="1">
-                return l.checkCond(tokens, start)</span>
+        case kind.DirectiveCond:
+                return l.checkCond(t</span>okens, start)</span>
         case kind.DirectiveEnd:
                 return l.checkEnd(tokens, start)
-        case kind.DirectiveElse:
-                return l.checkElse</span></span>(tokens, start)</span>
+        c</span></span>ase kind.DirectiveElse:<span class="cov8" title="1">
+                return l.checkElse(tokens, start)</span>
         default:
                 return start
-        }</span></span>
-}<span class="cov0" title="0">
-
-func (l *linter) check</span><span class="cov0" title="0">Var(tokens token.Slice, start int) int {
-        end, content := l.directiveContent(tokens, start)
-        l.hasContent = true
-        p</span>arts := strings.Fields(content)
-        if len(parts) == 0 </span>{
-                l.add(tokens[start], SeverityWarning, "AF104", "empty variable directive")
-                return end
-</span>        }</span>
-        l</span>.checkPath(tokens[start], parts[0])
-        if len(parts) &gt; 1 </span>{
-</span>                l.checkType(tokens[start], parts[0], parts[1])
-        }</span>
-        <span class="cov8" title="1">return end</span>
+</span></span>        }
 }
-
-func (l *linter) check</span><span class="cov0" title="0">Cond(tokens token.Slice, start int) int {
+</span>
+</span>func (l *linter) checkVar(tokens token.Slice, start int) int <span class="cov8" title="1">{
         end, content := l.directiveContent(tokens, start)
-        l.hasContent = true
-        p</span>arts := strings.Fields(content)
-        if len(parts) == 0 </span>{
-                l.add(token</span>s[start], SeverityWarning, "AF104", "empty conditional directive")
-                return end
-        }</span>
-
-</span>        <span class="cov8" title="1">path := parts[0]
-        l.checkPath(tokens[start], path)
-        if len(parts) == 2 </span></span></span></span></span></span></span></span></span></span></span></span></span></span>{
-</span>                if isSymbolicOperator(parts[1]) </span>{
-                        l.add(to</span>kens[start], SeverityError, "AF009", fmt.Sprintf("invalid comparison operator %q", parts[1]))
-                }</span> else<span class="cov8" title="1"> {
-                        l.checkType(tokens[start], path, parts[1])
-                }</span>
-        } else if len(parts) &gt;= 3 {
-                op := parts[1]
-</span></span>                // &lt;?path type op value&gt; declares the type before the comparison.
-                if len(parts) &gt;= 4 &amp;&amp; !isOperator(op) &amp;&amp; !isSymbolicOperator(op) </span>{
-</span>                        l.checkType(tokens[start], path, op)
-                        op = parts[2]
-                }</span></span>
-</span>        <span class="cov0" title="0">        if isSymbolicOperator(op) || !isOperator(op) {
-                        l.add(tokens[start], SeverityError, "AF009", fmt.Sprintf("invalid comparison operator %q", op))
-                }
-</span></span></span>        }
-        l</span>.stack = append(l.stack, frame{path: path, tok: tokens[start]})
-        return end</span>
-</span>}
-
-func (l *linter) checkEnd(tokens token.Slice, start i<span class="cov0" title="0">nt) int {
-        end, content := l.di</span>rectiveContent(tokens, start)
         l.hasContent = true
         parts := strings.Fields(content)
-        if len(parts) == 0 </span></span><span class="cov0" title="0">{
-                l.add(tokens[start], SeverityWarning, "AF104", "empty end directive")
+        if len(parts) == 0 </span>{
+                l.add(tokens[start],</span> SeverityWarning, "AF104", "empty variable directive")
                 return end
         }</span>
-</span>        path := parts[0]
-        l.checkPath(tokens[start], path)
-        i</span>f len(l.stack) == 0 </span><span class="cov8" title="1">{
-                l.add(tokens[start], SeverityError, "AF002", fmt.Sprintf("unmatched end tag &lt;/%s&gt;", path))
-                return end
-        }</span></span>
-        t</span>op := l.stack[len(l.stack)-1]
-        l.stack = l.stack[:len(l.stack)-1]
-        if top.path != path </span></span><span class="cov8" title="1">{
-                l.add(tokens[start], SeverityError, "AF004", fmt.Sprintf("mismatched conditional close: opened &lt;?%s&gt; but closed &lt;/%s&gt;", top.path, path))
+        l</span>.checkPath(tokens[start], parts[0])
+        if len(parts) &gt; 1 </span>{
+                l.checkType</span>(tokens[start], parts[0], parts[1])
         }</span>
         return end
 }
-
-</span></span>func (l *linter) checkElse(tokens token.Slice, start int) int <span class="cov8" title="1">{
-        end, _ := l.directiveContent(tokens, start)
+</span></span>
+</span>func (l *linter) checkCond(tokens token.Slice, start int) int {
+        e</span>nd, content := l.directiveContent(tokens, start)
         l.hasContent = true
-        if len(l.stack) == 0 </span>{</span>
-                l.add(tokens[start], SeverityError, "AF006", "else outside conditional")
-                return end
-        }</span></span>
-</span>        <span class="cov8" title="1">top := &amp;l.stack[len(l.stack)-1]
-        if top.loop </span>{</span>
-                l.add(tokens[start], SeverityError, "AF006", "else is not supported on a loop")
+        parts := strings.Fields(content)
+        if len(parts) == 0 </span></span><span class="cov0" title="0">{
+                l.add(tokens[start], SeverityWarning, "AF104", "empty conditional directive")
                 return end
         }</span>
-        <span class="cov8" title="1">if top.sawElse </span><span class="cov8" title="1">{
-                l.add(tokens[start], SeverityError, "AF005", fmt.Sprintf("duplicate else in conditional &lt;?%s&gt;", top.path))
+
+</span>        path := parts[0]
+        l</span>.checkPath(tokens[start], path)
+        if len(parts) == 2 </span>{
+</span>                if isSymbolicOperator(parts[1]) </span>{
+                </span>        l.add(tokens[start], SeverityError, "AF009", fmt.Sprintf("invalid comparison operator %q", parts[1]))
+                }</span> else {
+                        l.checkType(tokens[start], path, parts[1])
+                }
+</span></span>        } else if len(parts) &gt;= 3 {
+                </span></span>op := parts[1]
+                // &lt;?path type op value&gt; declares the type before the comparison.
+                if len(parts) &gt;= 4 &amp;&amp; !isOperator(op) &amp;&amp; !isSymbolicOperator(op) </span></span><span class="cov8" title="1">{
+                        l.checkType(tokens[start], path, op)
+                        op = parts[2]
+                }</span>
+</span>                if isSymbolicOperator(op) || !isOperator(op) {
+                </span></span>        l.add(tokens[start], SeverityError, "AF009", fmt.Sprintf("invalid comparison operator %q", op))
+                }</span>
+        }
+        <span class="cov8" title="1">l.stack = append(l.stack, frame{path: path, tok: tokens[start]})
+        return end</span>
+</span>}
+
+fu</span>nc (l *linter) checkEnd(tokens token.Slice, start int) int <span class="cov8" title="1">{
+        end, content := l.directiveContent(tokens, start)
+        l.hasContent = true
+        parts := strings.Fields(content)
+        if len(parts) == 0 </span></span>{
+</span>                l.add(tokens[start], SeverityWarning, "AF104", "empty end directive")
+                return end
+        }</span></span>
+        <span class="cov8" title="1">path := parts[0]
+        l.checkPath(tokens[start], path)
+        if len(l.stack) == 0 </span>{
+        </span>        l.add(tokens[start], SeverityError, "AF002", fmt.Sprintf("unmatched end tag &lt;/%s&gt;", path))
+                return end
+        }</span>
+        top := l.stack[len(l.stack)-1]
+        l.stack = l.stack[:len</span>(l.stack)-1]
+        if top.path != path </span>{
+</span>                l.add(tokens[start], SeverityError, "AF004", fmt.Sprintf("mismatched conditional close: opened &lt;?%s&gt; but closed &lt;/%s&gt;", top.path, path))
+        }
+</span></span>        <span class="cov8" title="1">return end</span>
+}<span class="cov0" title="0">
+</span>
+func (l *linter) checkElse(tokens token.Slice, start int) int <span class="cov8" title="1">{
+        end, _ := l.directiveContent(tokens, start)
+        l.hasContent = true
+        if len(l.stack) == 0 </span>{
+        </span>        l.add(tokens[start], SeverityError, "AF006", "else outside conditional")
+                return end
+        }</span>
+        top := &amp;l.stack[len(l.stack)-1]
+        if top.loop {
+</span></span>                l.add(tokens[start], SeverityError, "AF006", "else is not supported on a loop")
+                return end
+        }</span></span></span>
+        <span class="cov8" title="1">if top.sawElse </span>{
+</span>                l.add(tokens[start], SeverityError, "AF005", fmt.Sprintf("duplicate else in conditional &lt;?%s&gt;", top.path))
         }</span>
 </span>        <span class="cov8" title="1">top.sawElse = true
         return end</span>
 }
 
-</span>func (l *linter) directi</span><span class="cov0" title="0">veContent(tokens token.Slice, start int) (int, string) {
-        end := </span>start
-        for end &lt; len(tokens) &amp;&amp; tokens[end].Kind != kind.CloseBracket </span><span class="cov8" title="1">{
-                end++
-        }</span></span>
-        <span class="cov0" title="0">if end &gt;= len(tokens) {
-</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>                return start, ""
+</span>func (l *linter) directiveContent(tokens token.Slice, start int) (int, string) {
+        e</span>nd := start
+        for end &lt; len(tokens) &amp;&amp; tokens[end].Kind != kind.CloseBracket </span>{
+</span>                end++
+</span>        }</span>
+        if</span> end &gt;= len(tokens) </span><span class="cov0" title="0">{
+                return start, ""
         }</span>
-        <span class="cov8" title="1">contentStart := tokens[start+2].Start
+</span>        <span class="cov8" title="1">contentStart := tokens[start+2].Start
         contentEnd := tokens[end].Start
-        if contentEnd &lt; contentStart </span></span>{
-                </span>contentEnd = contentStart
-        }</span>
-</span>        return end, string(l.src[contentStart:con</span>tentEnd])</span>
+        if contentEnd &lt; contentStart </span><span class="cov0" title="0">{
+                contentEnd = contentStart
+        }</span></span>
+        return end, </span>string(l.src[contentStart:contentEnd])</span>
 }
 
 </span>func (l *linter) checkPath(tok token.T, path string) <span class="cov8" title="1">{
-        if !validPath(path) </span>{
-</span>                l.add(tok, SeverityError, "AF007", fmt.Sprintf("invalid variable path %q", path))
+        if !validPath(path) </span><span class="cov8" title="1">{
+                l.add(tok, SeverityError, "AF007", fmt.Sprintf("invalid variable path %q", path))
         }</span>
 }
-
-</span>func (l *linter) checkType(tok token.T, path, typ st<span class="cov0" title="0">ring) {
-        if !validTyp</span>e(typ) </span><span class="cov8" title="1">{
-                l.add(tok, SeverityError, "AF008", fmt.Sprintf("invalid type annotation %q", typ))
+</span>
+func (l *lint</span>er) checkType(tok token.T, path, typ string) <span class="cov8" title="1">{
+        if !validType(typ) </span>{
+                l.add(tok, S</span>everityError, "AF008", fmt.Sprintf("invalid type annotation %q", typ))
                 return
-        }</span></span>
+        }</span>
         <span class="cov8" title="1">if previous, ok := l.types[path]; ok &amp;&amp; previous != typ </span><span class="cov8" title="1">{
                 l.add(tok, SeverityWarning, "AF101", fmt.Sprintf("variable %q has inconsistent type annotations %q and %q", path, previous, typ))
                 return
         }</span>
 </span>        <span class="cov8" title="1">l.types[path] = typ</span>
 }
-</span>
-func (l *linte</span>r) add(tok token.T, severity Severity, code, message string) <span class="cov8" title="1">{
+
+func (l *linter) add(tok token.T, severity Severity, code, message string) {
         line, column := position(l.lineStarts, tok.Start)
-        l.diagnostics = append(l.diagnostics, Diagnostic{File: l.name, Line: line, Column: column, Severity: severity, Code: code, Message: message})
+</span>        l.diagnostics = append(l.diagnostics, Diagnostic{File: l.name, Line: line, Column: column, Severity: severity, Code: code, Message: message})
 }</span>
 
-func lineStarts(src []byte) []int {
-        </span>starts := []int{0}
-        for i, b := range src </span><span class="cov8" title="1">{
+</span>f<span class="cov0" title="0">unc lineStarts(src []byte) []int {
+        starts := []int{0}
+        for i, b :</span>= range src </span><span class="cov8" title="1">{
                 if b == '\n' </span><span class="cov8" title="1">{
                         starts = append(starts, i+1)
                 }</span>
         }
-</span>        return starts
+        <span class="cov8" title="1">return starts</span>
 }
 
-</span></span>/<span class="cov0" title="0">/ Position returns the 1-based line and column of a byte offset in src.
-func Position(src []byte, offset int) (line, column int) {
-        return pos</span>ition(lineStarts(src), offset)
+// Position returns the 1-based line and column of a byte offset in src.
+func Position(src []byte, offset int) (line, column int) <span class="cov8" title="1">{
+        return position(lineStarts(src), offset)
 }</span>
 
 func position(starts []int, offset int) (int, int) <span class="cov8" title="1">{
@@ -14012,41 +14180,44 @@ func (d *Document) SectionSymbols() []protocol.DocumentSymbol <span class="cov8"
                         if s.Tools != nil </span><span class="cov8" title="1">{
                                 detail += " → " + strings.Join(s.Tools, ", ")
                         }</span>
-                        <span class="cov8" title="1">sym.Detail = &amp;detail</span>
-                }
-                <span class="cov8" title="1">out = append(out, sym)</span>
+                        <span class="cov0" title="0">if s.Returns != "" </span>{</span>
+</span></span></span></span></span></span></span></span>                                detail += " ⇒ " + s.Returns
+                        }</span>
+</span>                        <span class="cov8" title="1">sym.Detail = &amp;detail</span>
+        <span class="cov0" title="0">        }
+</span>                <span class="cov8" title="1">out = append(out, sym)</span>
         }
         <span class="cov8" title="1">return out</span>
 }
 
-func paramSymbol(d *Document, p *decl.Param) protocol.DocumentSymbol <span class="cov8" title="1">{
+func paramSymbo</span><span class="cov0" title="0">l(d *Document, p *decl.Param) protocol.DocumentSymbol {
         lineEnd := lineEnd(d.Content, p.Offset, len(d.Content))
-        detail := p.Type.String()
-        if p.Optional </span><span class="cov0" title="0">{
+        d</span>etail := p.Type.String()
+        if p.Optional </span>{
                 detail += "?"
-        }</span>
-        <span class="cov8" title="1">sym := protocol.DocumentSymbol{
-                Name: p.Name, Detail: &amp;detail, Kind: protocol.SymbolKindField,
+        }
+        sym := protocol.DocumentSymbol{
+                Name: p.Name, Detail: &amp;detai</span></span>l, Kind: protocol.SymbolKindField,
                 Range: d.rangeOf(p.Offset, lineEnd).protocol(), SelectionRange: d.rangeOf(p.Offset, lineEnd).protocol(),
         }
-        for _, c := range p.Children </span><span class="cov8" title="1">{
-                sym.Children = append(sym.Children, paramSymbol(d, c))
+        for _, c := range p.Children </span></span>{
+</span>                sym.Children = append(sym.Children, paramSymbol(d, c))
         }</span>
         <span class="cov8" title="1">return sym</span>
 }
 
-// sectionDirectiveAt returns the directive that opened the declaration
-// section containing off, such as ".tool", or "" outside sections. It reads
-// the header, so it works while the section does not parse yet.
-func (d *Document) sectionDirectiveAt(off int) string <span class="cov8" title="1">{
-        for _, t := range d.Tokens </span><span class="cov8" title="1">{
-                if t.Kind == kind.Section &amp;&amp; off &gt;= t.Start &amp;&amp; off &lt;= t.End </span><span class="cov8" title="1">{
-                        for _, dir := range decl.SectionDirectives </span><span class="cov8" title="1">{
+// sectionDirectiveAt returns the directive that opene<span class="cov0" title="0">d the declaration
+// section containing off, s</span><span class="cov0" title="0">uch as ".tool", or "" outside sections. It reads
+// the header, so it works while the section does not parse ye</span><span class="cov0" title="0">t.
+func (d *Document) sectionDirectiveAt(off int)</span><span class="cov0" title="0"> string {
+        for _, t := range d.Tokens {
+</span></span>                if t.Kind == kind.Section &amp;&amp; off &gt;= t.Start &amp;&amp; off &lt;= t.End </span>{
+                        fo</span>r _, dir := range decl.SectionDirectives </span><span class="cov8" title="1">{
                                 if bytes.HasPrefix(d.Content[t.Start:], []byte(dir)) </span><span class="cov8" title="1">{
                                         return dir
                                 }</span>
-                        }
-                }
+        <span class="cov0" title="0">                }
+</span>                }
         }
         <span class="cov8" title="1">return ""</span>
 }
@@ -14055,48 +14226,49 @@ var paramTypeRE = regexp.MustCompile(`^\.(?:param|field)\s+[A-Za-z_][A-Za-z0-9_.
 
 // directiveCompletions suggests directives at the start of a line, and
 // types after a .param name.
-func (d *Document) directiveCompletions(pos Position, beforeCursor []byte) []CompletionItem <span class="cov8" title="1">{
-        var items []CompletionItem
-        if sec := d.sectionDirectiveAt(d.positionToOffset(pos)); paramTypeRE.Match(beforeCursor) &amp;&amp; (sec == ".tool" || sec == ".output") </span><span class="cov8" title="1">{
-                types := []string{"string", "int", "float", "bool", "enum()", "object", "any", "[]string", "[]int", "[]object"}
-                if sec == ".output" </span><span class="cov8" title="1">{
+</span>func (d *Document) directiveCompletions(pos Position, beforeCursor []byte) []CompletionItem {
+        var items []Completio</span>nItem
+        if sec := d.sectionDirectiveAt(d.positionToOffset(pos)); paramTypeRE.Match(beforeCursor) &amp;&amp; (sec == ".tool" || sec == ".output") </span>{
+                types := []string{"string", "int", "float", "bool", "e</span>num()", "object", "any", "[]string", "[]int", "[]object"}
+                if sec == ".output" </span></span><span class="cov8" title="1">{
                         // Strict outputs have no free-form values.
-                        types = slices.DeleteFunc(types, func(t string) bool </span><span class="cov8" title="1">{ return t == "any" || t == "object" || t == "[]object" }</span>)
-                }
-                <span class="cov8" title="1">for _, typ := range types </span><span class="cov8" title="1">{
-                        items = append(items, CompletionItem{Label: typ, Kind: protocol.CompletionItemKindTypeParameter, Detail: "parameter type"})
+                        types = slices.DeleteFunc(types, func(t string) bool </span></span>{ return t == "any" || t == "object" || t == "[]object" })
+                }</span></span>
+                <span class="cov0" title="0">for _, typ :</span>= range types </span>{
+</span></span></span></span></span></span></span></span></span></span>                        items = append(items, CompletionItem{Label: typ, Kind: protocol.CompletionItemKindTypeParameter, Detail: "parameter type"})
                 }</span>
-                <span class="cov8" title="1">return items</span>
-        }
-        <span class="cov8" title="1">trimmed := bytes.TrimSpace(beforeCursor)
-        if len(beforeCursor) != len(trimmed) || (len(trimmed) &gt; 0 &amp;&amp; trimmed[0] != '.') || bytes.ContainsAny(trimmed, " \t") </span><span class="cov8" title="1">{
-                return nil
-        }</span>
+                return items
+</span></span>        }
+        t</span>rimmed := bytes.TrimSpace(beforeCursor)
+        if len(beforeCursor) != len(trimmed) || (len(trimmed) &gt; 0 &amp;&amp; trimmed[0] != '.') || bytes.ContainsAny(trimmed, " \t") </span>{
+</span>                return nil
+        }</span></span>
         <span class="cov8" title="1">add := func(label, detail string) </span><span class="cov8" title="1">{
                 items = append(items, CompletionItem{Label: label, Kind: protocol.CompletionItemKindKeyword, Detail: detail, InsertText: label + " "})
         }</span>
-        // The line start is inside the section the line would continue.
-        <span class="cov8" title="1">lineStart := d.positionToOffset(Position{Line: pos.Line})
-        switch d.sectionDirectiveAt(max(0, lineStart-1)) </span>{
+</span>        // The line s<span class="cov0" title="0">tart is inside the section the line would continue.
+        lineStart := d.positionToOffset(Position{Line: pos.Line})
+        switch d.sectionDirectiveAt(max(0, lineStart-</span>1)) </span>{
         case ".tool":<span class="cov8" title="1">
                 add(".param", "tool parameter: .param name [type] [description]")
                 add(".maxbytes", "cap the tool's arguments")</span>
-        case ".agent":<span class="cov8" title="1">
-                add(".system", "the system prompt's title (default: the file's only prompt)")
+        case ".agent":
+</span>                add(".system", "the system prompt's title (default: the file's only prompt)")
                 add(".tools", "the tools it may call (default: every tool in the file)")
-                add(".maxturns", "bound the model calls of a run")</span>
-        case ".output":<span class="cov8" title="1">
+                add(".maxturns", "bound the model calls of a run")
+                add(".returns", "the .output its final answer must be (default: text)")</span></span>
+        case ".output":
                 add(".field", "output field: .field name [type] [description]")
-                add(".maxbytes", "cap the output's size")</span>
-        case ".route":<span class="cov8" title="1">
+                add(".maxbytes", "cap the output's size")
+        case ".route":
                 add(".auth", "arguments read from the caller")
-                add(".public", "serve without authentication")
+</span></span>                add(".public", "serve without authentication")
                 add(".status", "success status code")
                 add(".maxbytes", "cap the request body")
                 add(".sql", "write the query here: .sql :one|:many|:exec|:execrows, then the SQL")</span>
         }
-        <span class="cov8" title="1">add(".title", "start a prompt")
-        add(".tool", "declare an LLM tool: .tool name")
+        add(".title", "start a prompt")
+        add(".tool",</span> "declare an LLM tool: .tool name")
         add(".route", "serve a sqlc query: .route METHOD /path Query")
         add(".output", "declare a structured output: .output name")
         add(".agent", "declare a tool-calling agent: .agent name")
@@ -14104,76 +14276,76 @@ func (d *Document) directiveCompletions(pos Position, beforeCursor []byte) []Com
 }
 
 // SectionHover describes the .tool or .route header at pos in Markdown:
-// a tool's parameters, or how a route binds its query's arguments.
-func (d *Document) SectionHover(pos Position) string <span class="cov8" title="1">{
-        off := d.positionToOffset(pos)
+// a too</span><span class="cov0" title="0">l's parameters, or how a route binds its query's arguments.
+func (d *Document) SectionHover(pos Position) string {
+        o</span>ff := d.positionToOffset(pos)
         tok, ok := d.tokenAt(off, kind.Section)
-        if !ok </span><span class="cov0" title="0">{
-                return ""
-        }</span>
+        if !ok </span>{
+</span>                return ""
+        }</span></span>
         <span class="cov8" title="1">header := lineEnd(d.Content, tok.Start, tok.End)
-        if off &gt; header </span><span class="cov0" title="0">{
-                return ""
+        if off &gt; header </span>{
+</span></span></span></span></span></span></span></span></span></span></span></span>                return ""
+        }</span></span>
+        <span class="cov0" title="0">sec, err := decl.ParseSection(d.Content, tok.Start, tok.End)
+        if err != nil </span>{
+</span></span></span></span></span></span></span></span>                return ""
         }</span>
-        <span class="cov8" title="1">sec, err := decl.ParseSection(d.Content, tok.Start, tok.End)
-        if err != nil </span><span class="cov0" title="0">{
-                return ""
-        }</span>
-        <span class="cov8" title="1">var b strings.Builder
+        var b strings</span>.Builder
         switch s := sec.(type) </span>{
-        case *decl.Tool:<span class="cov8" title="1">
+        ca</span>se *decl.Tool:<span class="cov8" title="1">
                 what := "tool"
-                if s.Output </span><span class="cov8" title="1">{
+                if s.Output </span>{
                         what = "output"
-                }</span>
-                <span class="cov8" title="1">fmt.Fprintf(&amp;b, "**%s %s**\n\n", what, s.Name)
-                var walk func(indent string, ps []*decl.Param)
-                walk = func(indent string, ps []*decl.Param) </span><span class="cov8" title="1">{
-                        for _, p := range ps </span><span class="cov8" title="1">{
+</span>                }</span>
+</span>                fmt.Fprintf(&amp;b, "**%s %s**\n\n", what, s.Name)
+                var walk func(in</span>dent string, ps []*decl.Param)
+                walk = func(indent string, ps []*decl.Param) </span>{
+                        fo</span>r _, p := range ps </span><span class="cov8" title="1">{
                                 opt := ""
-                                if p.Optional </span><span class="cov0" title="0">{
-                                        opt = "?"
+                                if p.Optional </span>{
+</span>                                        opt = "?"
+                                }</span></span>
+                                <span class="cov0" title="0">fmt.Fprintf(&amp;b, "%s- `%s%s` %s", indent, p.Name, opt, p.Type)
+                                if p.Description != "" </span>{
+</span></span></span></span></span></span></span></span></span></span></span></span>                                        b.WriteString(": " + p.Description)
                                 }</span>
-                                <span class="cov8" title="1">fmt.Fprintf(&amp;b, "%s- `%s%s` %s", indent, p.Name, opt, p.Type)
-                                if p.Description != "" </span><span class="cov8" title="1">{
-                                        b.WriteString(": " + p.Description)
-                                }</span>
-                                <span class="cov8" title="1">b.WriteString("\n")
-                                walk(indent+"  ", p.Children)</span>
+                <span class="cov0" title="0">                b.WriteString("\n")
+                                walk(indent+"  ", p.</span>Children)</span>
                         }
-                }
-                <span class="cov8" title="1">walk("", s.Params)
-                if len(s.Params) == 0 </span><span class="cov0" title="0">{
-                        b.WriteString("Nothing declared.\n")
                 }</span>
-        case *decl.Route:<span class="cov8" title="1">
+                <span class="cov8" title="1">walk("", s.Params)
+                if len(s.Params) == 0 </span>{
+                        b.WriteString("Nothing declared.\n")
+                }
+</span></span>        case *d</span>ecl.Route:<span class="cov8" title="1">
                 fmt.Fprintf(&amp;b, "**%s %s** → `%s`\n\n", s.Method, s.Path, s.Query)
                 p := d.path()
-                if p == "" </span><span class="cov0" title="0">{
+                if p == "" </span>{
+</span>                        break</span>
+                }
+</span>                <span class="cov8" title="1">repo, err := sqlcgo.Find(filepath.Dir(p))
+                if err != nil </span>{
+                        fmt.Fprintf(&amp;</span>b, "%v\n", err)
                         break</span>
                 }
-                <span class="cov8" title="1">repo, err := sqlcgo.Find(filepath.Dir(p))
-                if err != nil </span><span class="cov0" title="0">{
-                        fmt.Fprintf(&amp;b, "%v\n", err)
+</span>                <span class="cov8" title="1">pkg, q, err := repo.Lookup(s.Query)
+                if err != nil </span>{
+                        fmt.Fprintf(&amp;</span>b, "%v\n", err)
                         break</span>
                 }
-                <span class="cov8" title="1">pkg, q, err := repo.Lookup(s.Query)
-                if err != nil </span><span class="cov0" title="0">{
-                        fmt.Fprintf(&amp;b, "%v\n", err)
+</span>                <span class="cov8" title="1">bindings, err := gogen.Bind(s, pkg, q)
+                if err != nil </span>{
+                        fmt.Fprintf(&amp;b, "%v\n", err</span>)
                         break</span>
                 }
-                <span class="cov8" title="1">bindings, err := gogen.Bind(s, pkg, q)
-                if err != nil </span><span class="cov0" title="0">{
-                        fmt.Fprintf(&amp;b, "%v\n", err)
-                        break</span>
-                }
-                <span class="cov8" title="1">fmt.Fprintf(&amp;b, "`%s.%s` is `%s`.\n\n", pkg.Name, q.Name, q.Kind)
-                for _, bd := range bindings </span><span class="cov8" title="1">{
-                        from := map[string]string{"path": "path", "auth": "caller", "query": "query string", "body": "JSON body"}[bd.Source]
-                        fmt.Fprintf(&amp;b, "- `%s` %s ← %s\n", bd.Arg.JSON, bd.Arg.Type.Expr, from)
+                f</span>mt.Fprintf(&amp;b, "`%s.%s` is `%s`.\n\n", pkg.Name, q.Name, q.Kind)
+                for _, bd := range bindings </span>{
+</span>                        from := map[string]string{"path": "path", "auth": "caller", "query": "query string", "body": "JSON body"}[bd.Source]
+                        </span>fmt.Fprintf(&amp;b, "- `%s` %s ← %s\n", bd.Arg.JSON, bd.Arg.Type.Expr, from)
                 }</span>
-                <span class="cov8" title="1">if !s.Public </span><span class="cov8" title="1">{
-                        b.WriteString("\nRequires authentication.\n")
+        <span class="cov0" title="0">        if !s.Public {
+</span></span>                        b.WriteString("\nRequires authentication.\n")
                 }</span>
         }
         <span class="cov8" title="1">return b.String()</span>
@@ -16224,9 +16396,9 @@ func isAgentLoop(loop ast.Node) bool <span class="cov8" title="1">{
                 results = results || slices.Contains(toolResultNa</span>mes, name) || name == "tool_call_id" || name == "tool_result"
                 return !(calls &amp;&amp; results &amp;&amp; ctxCall)</span>
         }</span>)
-        <span class="cov0" title="0">return calls &amp;&amp; results &amp;&amp; ctxCall
+        <span class="cov0" title="0">return calls &amp;&amp; results &amp;&amp; ctxCall</span>
 }
-</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>
+</span></span></span></span></span></span></span></span>
 // modelCallWords are words in the names of methods that send a request
 // to a model.
 var modelCallWords = []string{"new", "create", "complet", "chat", "stream", "generat", "infer", "send"}
@@ -16325,7 +16497,7 @@ func (s *scanner) si<span class="cov0" title="0">ngleQuery(body *ast.BlockStmt) 
                         return true
 </span>                }</span>
                 <span class="cov0" title="0">if s.isQuery(sel.Sel.Name, call) </span>{
-</span></span></span></span></span></span></span></span></span></span></span></span></span>                        calls = append(calls, sel.Sel.Name)
+</span></span></span></span></span></span></span></span></span></span>                        calls = append(calls, sel.Sel.Name)
                 }</span></span>
                 <span class="cov8" title="1">return true</span>
         <span class="cov0" title="0">})
@@ -16336,8 +16508,8 @@ func (s *scanner) si<span class="cov0" title="0">ngleQuery(body *ast.BlockStmt) 
         if end.Line-start.Line &gt; 60 </span>{
                 return "" // Too much else going on to be a plain route.
         }</span></span>
-        <span class="cov0" title="0">return ca</span>lls[0]</span>
-</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span>}
+        <span class="cov0" title="0">return calls[0]</span>
+</span></span></span></span></span></span></span></span></span></span>}
 
 // isQuery reports whether a call to a method named name is a sqlc query:
 // the name is a query and an argument is the package's Params type, or the
@@ -18086,9 +18258,22 @@ type Request struct {
         System   string
         Messages []Message
         Tools    []ToolSpec
+        // Output, when set, is the JSON the final answer must be. Adapters
+        // pass it as the provider's structured output format; the model may
+        // still call tools before answering.
+        Output *OutputSpec
 }
 
-// Usage counts the tokens of model calls.
+// OutputSpec describes a structured final answer.
+type OutputSpec struct {
+        Name        string
+        Description string
+        // Schema is a strict JSON Schema: every property required, optional
+        // ones nullable, no other p<span class="cov0" title="0">roperties allowed.
+        Schema json.RawMessage
+}
+
+/</span>/ Usage counts the tokens of model calls.
 type Usage struct {
         // InputTokens counts all input tokens, CachedInputTokens the ones
         // read from the provider's prompt cache.
@@ -18105,7 +18290,7 @@ func (u *Usage) add(o Usage) <span class="cov8" title="1">{
 
 // Response is a model's answer: an assistant message.
 type Response struct {
-        Message Message
+</span>        Message Message
         Usage   Usage
 }
 
@@ -18128,6 +18313,9 @@ const (
         // ToolCalled precedes running a tool, and ToolReturned follows it.
         ToolCalled   EventKind = "tool_called"
         ToolReturned EventKind = "tool_returned"
+        // AnswerRejected follows a final answer that failed Check; Err says
+        // why, and the model is asked again.
+        AnswerRejected EventKind = "answer_rejected"
 )
 
 // Event reports progress, for logs, metrics and streaming to a client.
@@ -18175,73 +18363,86 @@ type Loop struct {
         // Dispatch runs one tool call. An error goes back to the model as a
         // failed result, so it can recover; it does not stop the loop.
         Dispatch func(ctx context.Context, call ToolCall) (string, error)
-        // MaxTurns bounds the model calls; 0 means DefaultMaxTurns.
-        MaxTurns int
+        // Output, when s</span><span class="cov0" title="0">et, asks the model for a structured final answer.
+        Output *OutputSpec
+        /</span>/ Check, when set, vets a final answer. If it fails, the error goes
+        <span class="cov0" title="0">// back to the model as a</span><span class="cov0" title="0"> user message and the loop goes on, within
+        // MaxTurns.
+</span>        Check func(answer string) error
+        //</span> MaxTurns bounds the model calls; 0 means DefaultMaxTurns.
+        M<span class="cov0" title="0">axTurns int
         // Concurrency is how many tool calls of one turn run at once; 0 or 1
-        // runs them in order.
+        // runs them in</span><span class="cov0" title="0"> order.
         Concurrency int
-        // OnEvent, if set, is called from the tools' goroutines when
-        // Concurrency is above 1, so it must be safe for concurrent use.
+        //</span> OnEvent, if set, is called from the tools' goroutines when
+        /<span class="cov0" title="0">/ Concurrency is above 1, so it must be safe for concurrent use.
         OnEvent func(Event)
 }
 
-// Run continues the conversation in messages until the model answers
+// Run continues the conversation in m</span><span class="cov0" title="0">essages until the model answers
 // without calling a tool. On ErrMaxTurns, a model error or a canceled
 // context, the Result holds the conversation so far.
-func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) <span class="cov8" title="1">{
+fun</span>c (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) <span class="cov8" title="1">{
         res := Result{Messages: append([]Message(nil), messages...)}
         maxTurns := l.MaxTurns
-        if maxTurns &lt;= 0 </span><span class="cov8" title="1">{
-                maxTurns = DefaultMaxTurns
+        if maxTurns &lt;= 0 </span></span>{
+</span>                maxTurns = DefaultMaxTurns
         }</span>
         <span class="cov8" title="1">for res.Turns &lt; maxTurns </span><span class="cov8" title="1">{
-                if err := ctx.Err(); err != nil </span><span class="cov8" title="1">{
-                        return res, err
-                }</span>
+                if err := ctx.Err(); err != nil </span>{
+</span>                        return res, err
+                </span>}</span>
                 <span class="cov8" title="1">res.Turns++
-                resp, err := l.Model.Complete(ctx, Request{System: l.System, Messages: res.Messages, Tools: l.Tools})
+                resp, err := l.Model.Complete(ctx, Request{System: l.System, Messages: res.Messages, Tools: l.Tools, Output: l.Output})
                 if err != nil </span><span class="cov8" title="1">{
                         return res, fmt.Errorf("afagent: turn %d: %w", res.Turns, err)
                 }</span>
-                <span class="cov8" title="1">resp.Message.Role = Assistant
-                res.Usage.add(resp.Usage)
+                resp.Message.Role = Assistant
+                res.Usage.add(resp</span>.Usage)
                 res.Messages = append(res.Messages, resp.Message)
                 l.emit(Event{Kind: ModelResponded, Turn: res.Turns, Response: &amp;resp})
-                if len(resp.Message.ToolCalls) == 0 </span><span class="cov8" title="1">{
-                        res.Final = resp.Message.Content
+                if len(resp.Message.ToolCalls) == 0 </span>{
+                        if l.Check != nil {
+                                if err := l.</span></span>Check(resp.Message.Content); err != nil </span>{
+                                        l.emit(Event{Kind: AnswerRejected, Turn: res.Turns, Err: err})
+                        </span>                res.Messages = append(res.Messages, Message{Role: User, Content: fmt.Sprintf("Your answer was rejected: %v. Answer again.", err)})
+                                        continue</span>
+                                }
+</span>                        }
+        <span class="cov0" title="0">                res.Final = resp.Message.Content
                         return res, nil
-                }</span>
-                <span class="cov8" title="1">res.Messages = append(res.Messages, l.runTools(ctx, res.Turns, resp.Message.ToolCalls)...)</span>
+</span></span>                }
+</span>                res.Messages = append(res.Messages, l.runTools(ctx, res.Turns, resp.Message.ToolCalls)...)
         }
-        <span class="cov8" title="1">return res, ErrMaxTurns</span>
-}
+</span></span>        <span class="cov8" title="1">return res, ErrMaxTurns</span>
+</span>}
 
-func (l *Loop) emit(e Event) <span class="cov8" title="1">{
-        if l.OnEvent != nil </span><span class="cov8" title="1">{
-                l.OnEvent(e)
+func (l *Loop) emit(e Event) {
+        if l.OnEvent != nil {</span>
+</span>                l.OnEvent(e)
         }</span>
 }
-
-// runTools runs the calls of one turn and returns their results in call
-// order, since providers expect them so.
+</span>
+// runTools runs</span><span class="cov0" title="0"> the call</span>s of one turn and returns their results in call
+// <span class="cov0" title="0">order,</span> since providers expect them so.
 func (l *Loop) runTools(ctx context.Context, turn int, calls []ToolCall) []Message <span class="cov8" title="1">{
         results := make([]Message, len(calls))
-        run := func(i int) </span><span class="cov8" title="1">{
-                call := calls[i]
+        run := func(i int) </span>{
+                call := calls</span>[i]
                 l.emit(Event{Kind: ToolCalled, Turn: turn, Call: &amp;call})
                 out, err := l.dispatch(ctx, call)
                 msg := Message{Role: Tool, ToolCallID: call.ID, Content: out}
-                if err != nil </span><span class="cov8" title="1">{
-                        msg.Content, msg.IsError = err.Error(), true
+                if err != nil </span>{
+</span>                        msg.Content, msg.IsError = err.Error(), true
                 }</span>
-                <span class="cov8" title="1">results[i] = msg
+</span>        <span class="cov0" title="0">        results[i] =</span> msg
                 l.emit(Event{Kind: ToolReturned, Turn: turn, Call: &amp;call, Result: msg.Content, Err: err})</span>
         }
-        <span class="cov8" title="1">n := l.Concurrency
-        if n &lt;= 1 || len(calls) == 1 </span><span class="cov8" title="1">{
+</span>        n := l.Concurrency
+        if</span> n &lt;= 1 || len(calls) == 1 </span><span class="cov8" title="1">{
                 for i := range calls </span><span class="cov8" title="1">{
                         run(i)
-                }</span>
+                }</span></span>
                 <span class="cov8" title="1">return results</span>
         }
         <span class="cov8" title="1">sem := make(chan struct{}, n)
@@ -18279,7 +18480,8 @@ func (l *Loop) dispatch(ctx context.Context, call ToolCall) (out string, err err
 //        agent := &amp;SupportAgent{Model: &amp;afanthropic.Model{}, Tools: impl}
 //
 // Requests stream, so long answers don't time out, and use automatic prompt
-// caching, so each turn of an agent reuses the conversation before it.
+// caching, so each turn of an agent reuses the conversation before it. A
+// structured output (Request.Output) is sent as output_config.format.
 // Assistant messages keep Claude's own content blocks in Message.Native, so
 // thinking blocks go back to Claude unchanged on the next turn.
 package afanthropic
@@ -18321,167 +18523,174 @@ type Model struct {
 }
 
 // Complete sends one turn of the conversation to Claude.
-func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Response, error) <span class="cov8" title="1">{
-        params, err := m.params(req)
-        if err != nil </span><span class="cov8" title="1">{
-                return afagent.Response{}, err
+func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Response, error) {
+        params, err :=</span> m.params(req)
+        if err != nil </span>{
+                </span>return afagent.Response{}, err
         }</span>
-        <span class="cov8" title="1">client := m.Client
-        if client == nil </span><span class="cov0" title="0">{
+        client := m.Clien</span>t
+        if client == nil </span>{
                 c := anthropic.NewClient(m.Options...)
-                client = &amp;c
+                </span>client = &amp;c
         }</span>
-        <span class="cov8" title="1">stream := client.Messages.NewStreaming(ctx, params)
+        stream := client.Messages.NewStreaming(ctx, params)
         defer stream.Close()
-        var msg anthropic.Message
-        for stream.Next() </span><span class="cov8" title="1">{
-                if err := msg.Accumulate(stream.Current()); err != nil </span><span class="cov0" title="0">{
-                        return afagent.Response{}, fmt.Errorf("afanthropic: %w", err)
+        var msg anthropic.</span>Message
+        for stream.Next() </span>{
+</span>                if err := msg.Accumulate(stream.Current()); err != nil </span>{
+                        </span>return afagent.Response{}, fmt.Errorf("afanthropic: %w", err)
                 }</span>
-        }
-        <span class="cov8" title="1">if err := stream.Err(); err != nil </span><span class="cov8" title="1">{
-                return afagent.Response{}, fmt.Errorf("afanthropic: %w", err)
+        <span class="cov0" title="0">}
+</span>        if err := stream.Err(); err != nil {
+                </span></span>return afagent.Response{}, fmt.Errorf("afanthropic: %w", err)
         }</span>
-        <span class="cov8" title="1">return response(msg)</span>
+</span>        <span class="cov8" title="1">return response(msg)</span>
 }
 
-func (m *Model) params(req afagent.Request) (anthropic.MessageNewParams, error) <span class="cov8" title="1">{
+func (m *Model) params(req afagent.Request) (anthropic.MessageNewParams, error) {
         p := anthropic.MessageNewParams{
                 Model:        anthropic.Model(m.Model),
                 MaxTokens:    m.MaxTokens,
                 CacheControl: anthropic.NewCacheControlEphemeralParam(),
         }
-        if p.Model == "" </span><span class="cov8" title="1">{
-                p.Model = DefaultModel
+</span>        if p.Model == "" </span>{
+                </span>p.Model = DefaultModel
         }</span>
-        <span class="cov8" title="1">if p.MaxTokens == 0 </span><span class="cov8" title="1">{
-                p.MaxTokens = DefaultMaxTokens
+</span>        if p.MaxTokens == 0 {
+                </span></span>p.MaxTokens = DefaultMaxTokens
         }</span>
-        <span class="cov8" title="1">if req.System != "" </span><span class="cov8" title="1">{
-                p.System = []anthropic.TextBlockParam{{Text: req.System}}
+</span>        if req.System != "" {
+                </span></span>p.System = []anthropic.TextBlockParam{{Text: req.System}}
         }</span>
-        <span class="cov8" title="1">for _, t := range req.Tools </span><span class="cov8" title="1">{
-                tool, err := toolParam(t)
-                if err != nil </span><span class="cov8" title="1">{
-                        return p, err
+</span>        for _, t := range req.Tools {
+                tool, err := t</span></span>oolParam(t)
+                if err != nil </span>{
+                        </span>return p, err
                 }</span>
-                <span class="cov8" title="1">p.Tools = append(p.Tools, anthropic.ToolUnionParam{OfTool: &amp;tool})</span>
-        }
-        <span class="cov8" title="1">msgs, err := messages(req.Messages)
-        if err != nil </span><span class="cov0" title="0">{
-                return p, err
+</span>                <span class="cov8" title="1">p.Tools = append(p.Tools, anthropic.ToolUnionParam{OfTool: &amp;tool})</span>
+        <span class="cov0" title="0">}
+        msgs, err := m</span>essages(req.Messages)
+        if err != nil </span>{
+                </span>return p, err
         }</span>
-        <span class="cov8" title="1">p.Messages = msgs
-        if m.Params != nil </span><span class="cov8" title="1">{
+        p.Messages = msgs
+</span>        if req.Output != nil </span>{
+                </span>var schema map[string]any
+                if err := json.Unmarshal(req.Output.Schema, &amp;schema); err != nil </span>{
+</span>                        return p, fmt.Errorf("afanthropic: output %s: schema: %w", req.Output.Name, err)
+                }</span>
+                <span class="cov8" title="1">p.OutputConfig.Format = anthropic.JSONOutputFormatParam{Schema: schema}</span>
+        }
+        <span class="cov8" title="1">if m.Params != nil </span><span class="cov8" title="1">{
                 m.Params(&amp;p)
         }</span>
-        <span class="cov8" title="1">return p, nil</span>
+</span>        return p, nil
 }
-
-// toolParam converts a tool's JSON Schema into Claude's input_schema, which
-// spells out properties and required and passes the rest through.
-func toolParam(t afagent.ToolSpec) (anthropic.ToolParam, error) <span class="cov8" title="1">{
+</span></span>
+// toolParam converts a tool's JSON Schema int</span><span class="cov0" title="0">o Claude's input_schema, which
+// spells out properties</span><span class="cov0" title="0"> and required and passes the rest through.
+func toolParam(t afagent.ToolS</span><span class="cov0" title="0">pec) (anthropic.ToolParam, error) {
         var schema map[string]any
-        if err := json.Unmarshal(t.Schema, &amp;schema); err != nil </span><span class="cov8" title="1">{
+        if </span>err := json.Unmarshal(t.Schema, &amp;schema); err != nil </span><span class="cov8" title="1">{
                 return anthropic.ToolParam{}, fmt.Errorf("afanthropic: tool %s: schema: %w", t.Name, err)
         }</span>
-        <span class="cov8" title="1">in := anthropic.ToolInputSchemaParam{Properties: schema["properties"], ExtraFields: map[string]any{}}
-        if req, ok := schema["required"].([]any); ok </span><span class="cov8" title="1">{
-                for _, r := range req </span><span class="cov8" title="1">{
-                        if s, ok := r.(string); ok </span><span class="cov8" title="1">{
+        <span class="cov0" title="0">in := anthropic.ToolInputSchemaParam{Properties: schema["properties"], ExtraFields: map[string]any{}}
+        if req, ok := schema["required"].([]any); ok </span></span></span></span></span></span></span></span></span></span></span></span></span>{
+</span>                for _, r := range req </span>{
+                        </span>if s, ok := r.(string); ok </span><span class="cov8" title="1">{
                                 in.Required = append(in.Required, s)
                         }</span>
                 }
-        }
-        <span class="cov8" title="1">for k, v := range schema </span><span class="cov8" title="1">{
-                if k != "type" &amp;&amp; k != "properties" &amp;&amp; k != "required" </span><span class="cov8" title="1">{
-                        in.ExtraFields[k] = v
+</span>        }
+        f</span>or k, v := range schema </span><span class="cov8" title="1">{
+                if k != "type" &amp;&amp; k != "properties" &amp;&amp; k != "required" </span>{
+</span>                        in.ExtraFields[k] = v
                 }</span>
         }
         <span class="cov8" title="1">tool := anthropic.ToolParam{Name: t.Name, InputSchema: in}
         if t.Description != "" </span><span class="cov8" title="1">{
                 tool.Description = anthropic.String(t.Description)
         }</span>
-        <span class="cov8" title="1">return tool, nil</span>
+</span>        return tool, ni</span>l</span>
 }
 
-// messages converts a conversation. Consecutive tool results go back in one
+</span>// messages converts a co<span class="cov0" title="0">nversation. Consecutive tool results go back in one
 // user message, as Claude expects.
-func messages(in []afagent.Message) ([]anthropic.MessageParam, error) <span class="cov8" title="1">{
+func messages(in </span><span class="cov0" title="0">[]afagent.Message) ([]anthropic.MessageParam, error) {
         var out []anthropic.MessageParam
-        for i, m := range in </span><span class="cov8" title="1">{
+        for</span> i, m := range in </span><span class="cov8" title="1">{
                 switch m.Role </span>{
-                case afagent.User:<span class="cov8" title="1">
-                        out = append(out, anthropic.NewUserMessage(anthropic.NewTextBlock(m.Content)))</span>
-                case afagent.Assistant:<span class="cov8" title="1">
-                        msg, err := assistant(m)
-                        if err != nil </span><span class="cov0" title="0">{
-                                return nil, fmt.Errorf("afanthropic: message %d: %w", i, err)
+</span>                case afagent.User:<span class="cov0" title="0">
+                        out = append(out, anthropic.NewUserMessage(anthropic.NewTextBlock(m.Content)))
+                case afagent.Assistant:
+</span></span></span></span></span></span></span></span></span>                        msg, err := assistant(m)
+                        if err != nil </span>{
+</span>                                return nil, fmt.Errorf("afanthropic: message %d: %w", i, err)
                         }</span>
-                        <span class="cov8" title="1">out = append(out, msg)</span>
-                case afagent.Tool:<span class="cov8" title="1">
-                        block := anthropic.NewToolResultBlock(m.ToolCallID, m.Content, m.IsError)
+</span>                        <span class="cov8" title="1">out = append(out, msg)</span>
+                case afagent.Tool:
+</span>                        block := anthropic.NewToolResultBlock(m.ToolCallID, m.Content, m.IsError)
                         if n := len(out); n &gt; 0 &amp;&amp; i &gt; 0 &amp;&amp; in[i-1].Role == afagent.Tool </span><span class="cov8" title="1">{
                                 out[n-1].Content = append(out[n-1].Content, block)
-                                continue</span>
+                                continue</span></span>
                         }
                         <span class="cov8" title="1">out = append(out, anthropic.NewUserMessage(block))</span>
-                default:<span class="cov0" title="0">
-                        return nil, fmt.Errorf("afanthropic: message %d has unknown role %q", i, m.Role)</span>
+                default:
+</span>                        return nil, fmt.Errorf("afanthropic: message %d has unknown role %q", i, m.Role)</span>
                 }
-        }
-        <span class="cov8" title="1">return out, nil</span>
+</span>        }
+        re</span>turn out, nil</span>
 }
-
-func assistant(m afagent.Message) (anthropic.MessageParam, error) <span class="cov8" title="1">{
-        if m.Native != nil &amp;&amp; m.Native.Provider == Provider </span><span class="cov8" title="1">{
+</span>
+f<span class="cov0" title="0">unc assistant(m afagent.Message) (anthropic.MessageParam, error) {
+        if m.Native != nil </span>&amp;&amp; m.Native.Provider == Provider </span>{
                 var p anthropic.MessageParam
-                if err := json.Unmarshal(m.Native.Data, &amp;p); err != nil </span><span class="cov0" title="0">{
+                </span>if err := json.Unmarshal(m.Native.Data, &amp;p); err != nil </span><span class="cov0" title="0">{
                         return p, err
-                }</span>
-                <span class="cov8" title="1">return p, nil</span>
-        }
-        <span class="cov8" title="1">var blocks []anthropic.ContentBlockParamUnion
-        if m.Content != "" </span><span class="cov8" title="1">{
-                blocks = append(blocks, anthropic.NewTextBlock(m.Content))
+                }</span></span>
+                return p, nil
+</span></span>        }
+        va</span>r blocks []anthropic.ContentBlockParamUnion
+        if m.Content != "" </span>{
+</span>                blocks = append(blocks, anthropic.NewTextBlock(m.Content))
         }</span>
-        <span class="cov8" title="1">for _, c := range m.ToolCalls </span><span class="cov8" title="1">{
+</span>        <span class="cov8" title="1">for _, c := range m.ToolCalls </span><span class="cov8" title="1">{
                 args := json.RawMessage(c.Arguments)
                 if strings.TrimSpace(c.Arguments) == "" </span><span class="cov8" title="1">{
                         args = json.RawMessage("{}")
                 }</span>
-                <span class="cov8" title="1">blocks = append(blocks, anthropic.NewToolUseBlock(c.ID, args, c.Name))</span>
+                blocks = append(blocks, anthropic.NewToolUseBlock(c.ID, args, c.Name))
         }
-        <span class="cov8" title="1">return anthropic.NewAssistantMessage(blocks...), nil</span>
+        return anthropic.NewAssistantMessage(blocks...), nil
 }
 
-func response(msg anthropic.Message) (afagent.Response, error) <span class="cov8" title="1">{
+</span></span></span>func response(msg anthropic.Message) (afagent.Response, error) <span class="cov8" title="1">{
         u := msg.Usage
         resp := afagent.Response{Usage: afagent.Usage{
                 InputTokens:       int(u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens),
                 CachedInputTokens: int(u.CacheReadInputTokens),
                 OutputTokens:      int(u.OutputTokens),
         }}
-        switch msg.StopReason </span>{
-        case anthropic.StopReasonMaxTokens, anthropic.StopReasonModelContextWindowExceeded:<span class="cov8" title="1">
+        switch msg.StopReason </span></span></span></span>{
+</span>        case anthropic.StopReasonMaxTokens, anthropic.StopReasonModelContextWindowExceeded:<span class="cov8" title="1">
                 return resp, fmt.Errorf("afanthropic: stop reason %s: %w", msg.StopReason, afagent.ErrTruncated)</span>
-        case anthropic.StopReasonRefusal:<span class="cov8" title="1">
-                err := afagent.ErrRefused
-                if d := msg.StopDetails.Explanation; d != "" </span><span class="cov0" title="0">{
-                        err = fmt.Errorf("%w: %s", err, d)
+        case anthropic.StopReasonRefusal:
+</span>                err := afagent.ErrRefused
+                if d := msg.StopDetails.Explanation; d != "" </span></span>{
+                        err = fmt.Errorf("%w: %s", </span>err, d)
                 }</span>
-                <span class="cov8" title="1">return resp, fmt.Errorf("afanthropic: %w", err)</span>
-        }
+                return resp, fmt.Errorf("afanthropic: %w", err)
+</span></span>        }
         <span class="cov8" title="1">var text []string
-        for _, block := range msg.Content </span><span class="cov8" title="1">{
-                switch b := block.AsAny().(type) </span>{
-                case anthropic.TextBlock:<span class="cov8" title="1">
-                        text = append(text, b.Text)</span>
-                case anthropic.ToolUseBlock:<span class="cov8" title="1">
-                        resp.Message.ToolCalls = append(resp.Message.ToolCalls, afagent.ToolCall{ID: b.ID, Name: b.Name, Arguments: string(b.Input)})</span>
-                }
+        for _, block := range msg.Content </span>{
+                switch b := block.AsAny().(type) {
+                case anthropic.TextBlock:
+                        text = appen</span></span>d(text, b.Text)</span>
+                case anthropic.ToolUseBlock:
+                </span>        resp.Message.ToolCalls = append(resp.Message.ToolCalls, afagent.ToolCall{ID: b.ID, Name: b.Name, Arguments: string(b.Input)})</span>
+        <span class="cov0" title="0">        }
         }
-        <span class="cov8" title="1">resp.Message.Role = afagent.Assistant
+</span>        <span class="cov8" title="1">resp.Message.Role = afagent.Assistant
         resp.Message.Content = strings.Join(text, "")
         native, err := json.Marshal(msg.ToParam())
         if err != nil </span><span class="cov0" title="0">{
@@ -18697,7 +18906,8 @@ func ParseQuery(r *http.Request, name string, v any) error <span class="cov8" ti
 //        agent := &amp;SupportAgent{Model: &amp;afopenai.Model{Model: modelID}, Tools: impl}
 //
 // Point Options at another base URL (option.WithBaseURL) to use an
-// OpenAI-compatible gateway.
+// OpenAI-compatible gateway. A structured output (Request.Output) is sent as
+// a strict json_schema response_format.
 package afopenai
 
 import (
@@ -18733,102 +18943,113 @@ type Model struct {
 const errorPrefix = "Error: "
 
 // Complete sends one turn of the conversation to the model.
-func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Response, error) <span class="cov8" title="1">{
-        if m.Model == "" </span><span class="cov8" title="1">{
-                return afagent.Response{}, errors.New("afopenai: Model.Model is empty")
+func (m *Model) Co</span><span class="cov0" title="0">mplete(ctx context.Context, req afagent.Request) (afagent.Response, error) {
+        if m.Model == "" {
+                </span></span>return afagent.Response{}, errors.New("afopenai: Model.Model is empty")
         }</span>
-        <span class="cov8" title="1">params, err := m.params(req)
-        if err != nil </span><span class="cov8" title="1">{
-                return afagent.Response{}, err
+        params, err :=</span> m.params(req)
+        if err != nil </span>{
+                </span>return afagent.Response{}, err
         }</span>
-        <span class="cov8" title="1">client := m.Client
-        if client == nil </span><span class="cov0" title="0">{
+        client := m.Clien</span>t
+        if client == nil </span>{
                 c := openai.NewClient(m.Options...)
-                client = &amp;c
+                </span>client = &amp;c
         }</span>
-        <span class="cov8" title="1">cc, err := client.Chat.Completions.New(ctx, params)
-        if err != nil </span><span class="cov8" title="1">{
-                return afagent.Response{}, fmt.Errorf("afopenai: %w", err)
+        cc, err := cli</span>ent.Chat.Completions.New(ctx, params)
+        if err != nil </span>{
+                </span>return afagent.Response{}, fmt.Errorf("afopenai: %w", err)
         }</span>
-        <span class="cov8" title="1">return response(cc)</span>
+</span>        <span class="cov8" title="1">return response(cc)</span>
 }
 
-func (m *Model) params(req afagent.Request) (openai.ChatCompletionNewParams, error) <span class="cov8" title="1">{
-        p := openai.ChatCompletionNewParams{Model: shared.ChatModel(m.Model)}
-        if m.MaxCompletionTokens &gt; 0 </span><span class="cov8" title="1">{
-                p.MaxCompletionTokens = openai.Int(m.MaxCompletionTokens)
+func (m *Model) params(req afagent.Request) (openai.ChatCompletionNewParams, error) {
+        p := openai.ChatCompletionNew</span>Params{Model: shared.ChatModel(m.Model)}
+        if m.MaxCompletionTokens &gt; 0 </span>{
+                </span>p.MaxCompletionTokens = openai.Int(m.MaxCompletionTokens)
         }</span>
-        <span class="cov8" title="1">if req.System != "" </span><span class="cov8" title="1">{
-                p.Messages = append(p.Messages, openai.SystemMessage(req.System))
+</span>        if req.System != "" {
+                </span></span>p.Messages = append(p.Messages, openai.SystemMessage(req.System))
         }</span>
-        <span class="cov8" title="1">for i, msg := range req.Messages </span><span class="cov8" title="1">{
+</span>        for i, msg := ran</span>ge req.Messages </span><span class="cov8" title="1">{
                 switch msg.Role </span>{
-                case afagent.User:<span class="cov8" title="1">
-                        p.Messages = append(p.Messages, openai.UserMessage(msg.Content))</span>
-                case afagent.Assistant:<span class="cov8" title="1">
-                        p.Messages = append(p.Messages, assistant(msg))</span>
-                case afagent.Tool:<span class="cov8" title="1">
-                        content := msg.Content
-                        if msg.IsError </span><span class="cov8" title="1">{
-                                content = errorPrefix + content
+                case afagent.User:
+</span>                        p.Messages = append(p.Messages, openai.UserMessage(msg.Content))</span>
+                case afagent.Assistant:
+</span>                        p.Messages = append(p.Messages, assistant(msg))</span>
+                case afagent.Tool:
+                        content := msg.</span>Content
+                        if msg.IsError </span>{
+                                </span>content = errorPrefix + content
                         }</span>
-                        <span class="cov8" title="1">p.Messages = append(p.Messages, openai.ToolMessage(content, msg.ToolCallID))</span>
-                default:<span class="cov8" title="1">
-                        return p, fmt.Errorf("afopenai: message %d has unknown role %q", i, msg.Role)</span>
+</span>                        <span class="cov8" title="1">p.Messages = append(p.Messages, openai.ToolMessage(content, msg.ToolCallID))</span>
+                default:
+</span>                        return p, fmt.Errorf("afopenai: message %d has unknown role %q", i, msg.Role)</span>
                 }
-        }
-        <span class="cov8" title="1">for _, t := range req.Tools </span><span class="cov8" title="1">{
+        <span class="cov0" title="0">}
+</span>        for _, t := range req.Tools {
                 var schema shared.FunctionParameters
-                if err := json.Unmarshal(t.Schema, &amp;schema); err != nil </span><span class="cov0" title="0">{
-                        return p, fmt.Errorf("afopenai: tool %s: schema: %w", t.Name, err)
+</span></span>                if err := json.Unmarshal(t.Schema, &amp;schema); err != nil </span>{
+                        </span>return p, fmt.Errorf("afopenai: tool %s: schema: %w", t.Name, err)
                 }</span>
-                <span class="cov8" title="1">fn := shared.FunctionDefinitionParam{Name: t.Name, Parameters: schema}
-                if t.Description != "" </span><span class="cov8" title="1">{
-                        fn.Description = openai.String(t.Description)
+                fn := shared.FunctionDe</span>finitionParam{Name: t.Name, Parameters: schema}
+                if t.Description != "" </span>{
+                        </span>fn.Description = openai.String(t.Description)
                 }</span>
-                <span class="cov8" title="1">p.Tools = append(p.Tools, openai.ChatCompletionFunctionTool(fn))</span>
-        }
-        <span class="cov8" title="1">if m.Params != nil </span><span class="cov8" title="1">{
+</span>                <span class="cov8" title="1">p.Tools = append(p.Tools, openai.ChatCompletionFunctionTool(fn))</span>
+        <span class="cov0" title="0">}
+</span>        if req.Output != nil {
+                </span></span>var schema map[string]any
+                if err := json.Unmarshal(req.Output.Schema, &amp;schema); err != nil </span>{
+</span>                        return p, fmt.Errorf("afopenai: output %s: schema: %w", req.Output.Name, err)
+                }</span>
+                <span class="cov8" title="1">format := shared.ResponseFormatJSONSchemaJSONSchemaParam{Name: req.Output.Name, Schema: schema, Strict: openai.Bool(true)}
+                if req.Output.Description != "" </span>{
+                        format.Description </span>= openai.String(req.Output.Description)
+                }</span>
+                </span><span class="cov8" title="1">p.ResponseFormat.OfJSONSchema = &amp;shared.ResponseFormatJSONSchemaParam{JSONSchema: format}</span>
+        <span class="cov0" title="0">}
+</span>        if m.Params != nil {
                 m.Params(&amp;p)
-        }</span>
-        <span class="cov8" title="1">return p, nil</span>
+</span></span>        }</span>
+        re</span>turn p, nil</span>
 }
 
-func assistant(msg afagent.Message) openai.ChatCompletionMessageParamUnion <span class="cov8" title="1">{
+func assistant(msg afagent.Message) openai.ChatCompletionMessageParamUnion {
         var a openai.ChatCompletionAssistantMessageParam
-        if msg.Content != "" </span><span class="cov0" title="0">{
-                a.Content.OfString = openai.String(msg.Content)
+        if msg.Content != "" {
+                a.</span></span>Content.OfString = openai.String(msg.Content)
         }</span>
-        <span class="cov8" title="1">for _, c := range msg.ToolCalls </span><span class="cov8" title="1">{
-                args := c.Arguments
+        <span class="cov0" title="0">for _, c := range msg.ToolCalls </span>{
+</span></span></span></span></span></span></span></span></span></span>                args := c.Arguments
                 if args == "" </span><span class="cov0" title="0">{
                         args = "{}"
                 }</span>
-                <span class="cov8" title="1">a.ToolCalls = append(a.ToolCalls, openai.ChatCompletionMessageToolCallUnionParam{
+                a.ToolCalls = append(a.ToolCalls, openai.ChatCompletionMessageToolCallUnionParam{
                         OfFunction: &amp;openai.ChatCompletionMessageFunctionToolCallParam{
                                 ID:       c.ID,
                                 Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{Name: c.Name, Arguments: args},
                         },
-                })</span>
-        }
-        <span class="cov8" title="1">return openai.ChatCompletionMessageParamUnion{OfAssistant: &amp;a}</span>
-}
+                })
+</span></span>        }
+        r</span>eturn openai.ChatCompletionMessageParamUnion{OfAssistant: &amp;a}</span>
+}<span class="cov0" title="0">
 
-func response(cc *openai.ChatCompletion) (afagent.Response, error) <span class="cov8" title="1">{
+</span>func response(cc *openai.ChatCompletio<span class="cov0" title="0">n) (afagent.Response, error) {
         u := cc.Usage
-        resp := afagent.Response{Usage: afagent.Usage{
+</span>        resp := afagent.Response{Usage: afagent.Usage{
                 InputTokens:       int(u.PromptTokens),
                 CachedInputTokens: int(u.PromptTokensDetails.CachedTokens),
                 OutputTokens:      int(u.CompletionTokens),
         }}
-        if len(cc.Choices) == 0 </span><span class="cov0" title="0">{
-                return resp, errors.New("afopenai: the response has no choices")
+        if len(cc.Choices) == 0 </span></span></span>{
+                return resp, errors.New("afopenai: the res</span>ponse has no choices")
         }</span>
-        <span class="cov8" title="1">choice := cc.Choices[0]
-        switch </span>{
-        case choice.FinishReason == "length":<span class="cov8" title="1">
-                return resp, fmt.Errorf("afopenai: finish reason length: %w", afagent.ErrTruncated)</span>
-        case choice.FinishReason == "content_filter":<span class="cov8" title="1">
+</span>        choice := cc.Choices[0]
+        sw</span>itch </span>{
+        c<span class="cov0" title="0">ase choice.FinishReason == "length":
+</span>                return resp, fmt.Errorf("afopenai: finish reason length: %w", afagent.ErrTruncated)</span>
+        <span class="cov0" title="0">case choice.Fini</span>shReason == "content_filter":<span class="cov8" title="1">
                 return resp, fmt.Errorf("afopenai: finish reason content_filter: %w", afagent.ErrRefused)</span>
         case choice.Message.Refusal != "":<span class="cov8" title="1">
                 return resp, fmt.Errorf("afopenai: %w: %s", afagent.ErrRefused, choice.Message.Refusal)</span>
