@@ -197,15 +197,17 @@
 				
 				<option value="file70">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.6%)</option>
 				
-				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (75.5%)</option>
+				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (75.6%)</option>
 				
-				<option value="file72">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.1%)</option>
+				<option value="file72">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.3%)</option>
 				
-				<option value="file73">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
+				<option value="file73">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
 				
-				<option value="file74">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				<option value="file74">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
 				
-				<option value="file75">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file75">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				
+				<option value="file76">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -23946,6 +23948,30 @@ func Run(t *testing.T, newStore func() afthread.Store) {
 </span>                }
         })
 
+        <span class="cov8" title="1">t.Run("directory", func(t *testing.T) </span>{
+                <span class="cov8" title="1">s := newStore()
+                dir, ok := s.(afthread.Directory)
+                if !ok </span>{
+                        <span class="cov0" title="0">t.Skip("the store isn't a directory")
+</span>                }
+                <span class="cov8" title="1">first, _ := s.Create(ctx, afthread.Thread{Owner: "ann", Agent: "tracker", Title: "Tracks parcels."})
+                time.Sleep(2 * time.Millisecond)
+                s.Create(ctx, afthread.Thread{Owner: "ann", Agent: "tracker", Title: "a later thread"})
+                s.Create(ctx, afthread.Thread{Owner: "ann", Agent: "billing", Title: "Handles invoices."})
+                s.Create(ctx, afthread.Thread{Owner: "bob", Agent: "secret"})
+</span>                // An agent's messages go to its oldest thread.
+                <span class="cov8" title="1">if id, err := dir.AgentThread(ctx, "ann", "tracker"); err != nil || id != first.ID </span>{
+                        <span class="cov0" title="0">t.Fatalf("AgentThread = %q, %v; want %q", id, err, first.ID)
+</span>                }
+                <span class="cov8" title="1">if _, err := dir.AgentThread(ctx, "ann", "secret"); !errors.Is(err, afthread.ErrNoAgent) </span>{
+                        <span class="cov0" title="0">t.Errorf("another owner's agent: %v", err)
+</span>                }
+                <span class="cov8" title="1">agents, err := dir.Agents(ctx, "ann")
+                if err != nil || len(agents) != 2 || agents[0] != (afthread.AgentInfo{Name: "billing", Description: "Handles invoices."}) || agents[1] != (afthread.AgentInfo{Name: "tracker", Description: "Tracks parcels."}) </span>{
+                        <span class="cov0" title="0">t.Fatalf("Agents = %+v, %v", agents, err)
+</span>                }
+        })
+
         <span class="cov8" title="1">t.Run("concurrent claims", func(t *testing.T) </span>{
                 <span class="cov8" title="1">s := newStore()
                 th := create(t, s, "ann")
@@ -23993,6 +24019,7 @@ import (
         "fmt"
         "maps"
         "slices"
+        "strings"
         "sync"
         "time"
 
@@ -24242,6 +24269,44 @@ func (m *Memory) GetRun(ctx context.Context, owner, run string) (RunRecord, erro
         <span class="cov8" title="1">return r.r, nil</span>
 }
 
+// AgentThread returns the owner's oldest thread whose Agent is agent.
+func (m *Memory) AgentThread(ctx context.Context, owner, agent string) (string, error) {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        var found *memThread
+        for _, t := range m.threads </span>{
+                <span class="cov8" title="1">if t.t.Owner == owner &amp;&amp; t.t.Agent == agent &amp;&amp; (found == nil || t.t.Created.Before(found.t.Created) || t.t.Created.Equal(found.t.Created) &amp;&amp; t.t.ID &lt; found.t.ID) </span>{
+                        <span class="cov8" title="1">found = t
+</span>                }
+        }
+        <span class="cov8" title="1">if found == nil </span>{
+                <span class="cov8" title="1">return "", ErrNoAgent
+</span>        }
+        <span class="cov8" title="1">return found.t.ID, nil</span>
+}
+
+// Agents lists the owner's agents by their threads, described by the
+// oldest thread's title, in name order.
+func (m *Memory) Agents(ctx context.Context, owner string) ([]AgentInfo, error) {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        oldest := map[string]*memThread{}
+        for _, t := range m.threads </span>{
+                <span class="cov8" title="1">if t.t.Owner != owner || t.t.Agent == "" </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">if o := oldest[t.t.Agent]; o == nil || t.t.Created.Before(o.t.Created) </span>{
+                        <span class="cov8" title="1">oldest[t.t.Agent] = t
+</span>                }
+        }
+        <span class="cov8" title="1">out := make([]AgentInfo, 0, len(oldest))
+        for name, t := range oldest </span>{
+                <span class="cov8" title="1">out = append(out, AgentInfo{Name: name, Description: t.t.Title})
+</span>        }
+        <span class="cov8" title="1">slices.SortFunc(out, func(a, b AgentInfo) int </span>{ <span class="cov8" title="1">return strings.Compare(a.Name, b.Name) }</span>)
+        <span class="cov8" title="1">return out, nil</span>
+}
+
 // cloneMessages copies msgs, their tool calls and native payloads, so the
 // store and its callers share nothing they could change.
 func cloneMessages(msgs []afagent.Message) []afagent.Message {
@@ -24268,6 +24333,129 @@ func (m *Memory) Inbox(owner, id string) []Incoming {
 </pre>
 		
 		<pre class="file" id="file73" style="display: none">package afthread
+
+import (
+        "context"
+        "encoding/json"
+        "errors"
+        "fmt"
+        "strings"
+)
+
+// ErrNoAgent means there is no agent by that name for the owner.
+var ErrNoAgent = errors.New("afthread: no such agent")
+
+// AgentInfo is an agent other agents may message.
+type AgentInfo struct {
+        Name        string `json:"name"`
+        Description string `json:"description,omitempty"`
+}
+
+// Directory finds agents to message. A Store may implement it; Memory
+// does, from its threads' Agent fields.
+type Directory interface {
+        // AgentThread returns the thread that messages to agent go to, for
+        // owner, or ErrNoAgent.
+        AgentThread(ctx context.Context, owner, agent string) (string, error)
+        // Agents lists owner's agents.
+        Agents(ctx context.Context, owner string) ([]AgentInfo, error)
+}
+
+// Messenger carries messages between an owner's agents: what an agent's
+// send_message and list_agents tools call. A message goes to the
+// recipient's inbox, marked as from this agent, so the recipient gets it
+// between its turns, or in its next run; it answers the same way, which
+// makes messaging two-way.
+type Messenger struct {
+        Store     Store
+        Directory Directory
+        // Owner is whose agents these are, and From the sending agent.
+        Owner, From string
+        // CanMessage, when set, says whether from may message to; nil allows
+        // every agent of the owner.
+        CanMessage func(ctx context.Context, from, to string) bool
+        // Notify, when set, is told a thread got a message, so its worker can
+        // run, such as by queueing a job.
+        Notify func(ctx context.Context, owner, thread string) error
+        // OnNotifyError, when set, gets Notify's error. The message is stored
+        // by then, so the send still succeeds: the recipient sees it on its
+        // next run.
+        OnNotifyError func(ctx context.Context, err error)
+}
+
+// Send queues text for the agent named to and returns the tool result for
+// the sender.
+func (m *Messenger) Send(ctx context.Context, to, text string) (string, error) {
+        <span class="cov8" title="1">to = strings.TrimSpace(to)
+        switch </span>{
+        case to == "":
+                <span class="cov8" title="1">return "", errors.New("name the agent to message")</span>
+        case to == m.From:
+                <span class="cov8" title="1">return "", errors.New("an agent can't message itself")</span>
+        case strings.TrimSpace(text) == "":
+                <span class="cov8" title="1">return "", errors.New("the message is empty")</span>
+        case m.CanMessage != nil &amp;&amp; !m.CanMessage(ctx, m.From, to):
+                <span class="cov8" title="1">return "", fmt.Errorf("you may not message the %s agent", to)</span>
+        }
+        <span class="cov8" title="1">thread, err := m.Directory.AgentThread(ctx, m.Owner, to)
+        if errors.Is(err, ErrNoAgent) </span>{
+                <span class="cov8" title="1">return "", fmt.Errorf("there is no agent named %q; list_agents shows them", to)
+</span>        }
+        <span class="cov8" title="1">if err != nil </span>{
+                <span class="cov0" title="0">return "", err
+</span>        }
+        <span class="cov8" title="1">if _, err := m.Store.Send(ctx, m.Owner, thread, Incoming{From: m.From, Content: text}); err != nil </span>{
+                <span class="cov0" title="0">return "", err
+</span>        }
+        // Stored is sent: nothing after this may fail the send, which would
+        // invite a retry that sends it twice; not even a panicking hook.
+        <span class="cov8" title="1">if m.Notify != nil </span>{
+                <span class="cov8" title="1">if err := m.notify(ctx, thread); err != nil </span>{
+                        <span class="cov8" title="1">m.reportNotify(ctx, err)
+                        return fmt.Sprintf("Sent to the %s agent, which will see it on its next run. Its reply, if any, arrives as a message from it.", to), nil
+</span>                }
+        }
+        <span class="cov8" title="1">return fmt.Sprintf("Sent to the %s agent. Its reply, if any, arrives as a message from it.", to), nil</span>
+}
+
+// notify calls Notify, turning a panic into its error.
+func (m *Messenger) notify(ctx context.Context, thread string) (err error) {
+        <span class="cov8" title="1">defer func() </span>{
+                <span class="cov8" title="1">if p := recover(); p != nil </span>{
+                        <span class="cov8" title="1">err = fmt.Errorf("afthread: Notify panicked: %v", p)
+</span>                }
+        }()
+        <span class="cov8" title="1">return m.Notify(ctx, m.Owner, thread)</span>
+}
+
+// reportNotify hands err to OnNotifyError, ignoring a panic in it.
+func (m *Messenger) reportNotify(ctx context.Context, err error) {
+        <span class="cov8" title="1">if m.OnNotifyError == nil </span>{
+                <span class="cov0" title="0">return
+</span>        }
+        <span class="cov8" title="1">defer func() </span>{ <span class="cov8" title="1">_ = recover() }</span>()
+        <span class="cov8" title="1">m.OnNotifyError(ctx, err)</span>
+}
+
+// List returns the agents this agent may message, as JSON, for the
+// list_agents tool.
+func (m *Messenger) List(ctx context.Context) (string, error) {
+        <span class="cov8" title="1">all, err := m.Directory.Agents(ctx, m.Owner)
+        if err != nil </span>{
+                <span class="cov0" title="0">return "", err
+</span>        }
+        <span class="cov8" title="1">out := []AgentInfo{}
+        for _, a := range all </span>{
+                <span class="cov8" title="1">if a.Name != m.From &amp;&amp; (m.CanMessage == nil || m.CanMessage(ctx, m.From, a.Name)) </span>{
+                        <span class="cov8" title="1">out = append(out, a)
+</span>                }
+        }
+        <span class="cov8" title="1">b, err := json.Marshal(out)
+        return string(b), err</span>
+}
+</pre>
+		
+		<pre class="file" id="file74" style="display: none">package afthread
 
 import (
         "context"
@@ -24393,7 +24581,7 @@ func errString(err error) string {
 }
 </pre>
 		
-		<pre class="file" id="file74" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file75" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -24789,7 +24977,7 @@ func (e *Error) Error() string { <span class="cov0" title="0">return e.Msg }</sp
 func (e *Error) Unwrap() error { <span class="cov0" title="0">return e.Err }</span>
 </pre>
 		
-		<pre class="file" id="file75" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file76" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
