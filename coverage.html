@@ -179,13 +179,13 @@
 				
 				<option value="file61">github.com/omniaura/agentflow/runtime/afagent/afagent.go (100.0%)</option>
 				
-				<option value="file62">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.6%)</option>
+				<option value="file62">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.8%)</option>
 				
 				<option value="file63">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.8%)</option>
 				
 				<option value="file64">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (100.0%)</option>
 				
-				<option value="file65">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (89.2%)</option>
+				<option value="file65">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (89.5%)</option>
 				
 				<option value="file66">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
 				
@@ -3148,13 +3148,14 @@ func (a *SupportAgent) Run(ctx context.Context, system *Support, messages ...afa
                 <span class="cov8" title="1">maxTurns = 6
 </span>        }
         <span class="cov8" title="1">loop := afagent.Loop{
-                Model:       a.Model,
-                System:      system.String(),
-                Tools:       SupportAgentTools,
-                MaxTurns:    maxTurns,
-                Concurrency: a.Concurrency,
-                OnEvent:     a.OnEvent,
-                Dispatch:    a.dispatch,
+                Model:            a.Model,
+                System:           system.String(),
+                Tools:            SupportAgentTools,
+                MaxTurns:         maxTurns,
+                Concurrency:      a.Concurrency,
+                OnEvent:          a.OnEvent,
+                Dispatch:         a.dispatch,
+                AnswerOnLastTurn: true,
 </span>        }
         <span class="cov8" title="1">return loop.Run(ctx, messages)</span>
 }
@@ -3223,14 +3224,15 @@ func (a *TriagerAgent) Run(ctx context.Context, system *Support, messages ...afa
                 <span class="cov8" title="1">maxTurns = 3
 </span>        }
         <span class="cov8" title="1">loop := afagent.Loop{
-                Model:       a.Model,
-                System:      system.String(),
-                Tools:       TriagerAgentTools,
-                MaxTurns:    maxTurns,
-                Concurrency: a.Concurrency,
-                OnEvent:     a.OnEvent,
-                Dispatch:    a.dispatch,
-                Output:      &amp;afagent.OutputSpec{Name: TriageSchema.Name, Description: TriageSchema.Description, Schema: TriageSchema.Schema},
+                Model:            a.Model,
+                System:           system.String(),
+                Tools:            TriagerAgentTools,
+                MaxTurns:         maxTurns,
+                Concurrency:      a.Concurrency,
+                OnEvent:          a.OnEvent,
+                Dispatch:         a.dispatch,
+                AnswerOnLastTurn: true,
+                Output:           &amp;afagent.OutputSpec{Name: TriageSchema.Name, Description: TriageSchema.Description, Schema: TriageSchema.Schema},
                 Check: func(answer string) error </span>{
                         <span class="cov8" title="1">out, err := TriageSchema.Decode(answer)
                         if err == nil &amp;&amp; a.Check != nil </span>{
@@ -11283,7 +11285,9 @@ func genAgents(buf *bytes.Buffer, f ast.File, imports map[string]bool) error {
 </span>                }
                 <span class="cov8" title="1">fmt.Fprintf(buf, "loop := afagent.Loop{\nModel: a.Model,\nSystem: %s,\nTools: %sAgentTools,\nMaxTurns: maxTurns,\nConcurrency: a.Concurrency,\nOnEvent: a.OnEvent,\n", systemExpr, name)
                 if len(tools) &gt; 0 </span>{
-                        <span class="cov8" title="1">buf.WriteString("Dispatch: a.dispatch,\n")
+                        // The last turn answers with what the tools found, rather than
+                        // failing with ErrMaxTurns.
+                        <span class="cov8" title="1">buf.WriteString("Dispatch: a.dispatch,\nAnswerOnLastTurn: true,\n")
 </span>                }
                 <span class="cov8" title="1">if returns == nil </span>{
                         <span class="cov8" title="1">buf.WriteString("}\nreturn loop.Run(ctx, messages)\n}\n\n")
@@ -20147,6 +20151,10 @@ type Request struct {
         // pass it as the provider's structured output format; the model may
         // still call tools before answering.
         Output *OutputSpec
+        // NoToolCalls means the model must answer this turn without calling a
+        // tool. Adapters still send Tools, with tool choice none: providers
+        // reject a conversation holding tool calls when no tools are defined.
+        NoToolCalls bool
         // OnText, when set, receives the answer's text as the model writes
         // it. Adapters that stream call it; others may never call it. Call it
         // from one goroutine at a time, in the order of the text, and only
@@ -20276,6 +20284,10 @@ type Result struct {
         Messages []Message
         Turns    int
         Usage    Usage
+        // OutOfTurns means the answer came on the last turn, with tools
+        // withheld by AnswerOnLastTurn: the model may have stopped short of
+        // what it meant to do.
+        OutOfTurns bool
 }
 
 // Model adapters wrap these errors for answers the loop can't use.
@@ -20289,7 +20301,8 @@ var (
 
 // ErrMaxTurns means the model kept calling tools, or giving answers Check
 // rejected, for MaxTurns model calls. After a rejected last answer the
-// error also wraps Check's.
+// error also wraps Check's. With AnswerOnLastTurn, only a rejected last
+// answer, or tool calls the model made anyway, end the loop with it.
 var ErrMaxTurns = errors.New("afagent: the agent did not finish within its turn limit")
 
 // DefaultMaxTurns bounds a loop whose MaxTurns is 0.
@@ -20311,6 +20324,10 @@ type Loop struct {
         Check func(answer string) error
         // MaxTurns bounds the model calls; 0 means DefaultMaxTurns.
         MaxTurns int
+        // AnswerOnLastTurn withholds the tools on the last turn, so the model
+        // answers with what it has instead of the loop ending in ErrMaxTurns.
+        // Result.OutOfTurns reports such an answer.
+        AnswerOnLastTurn bool
         // Concurrency is how many tool calls of one turn run at once; 0 or 1
         // runs them in order.
         Concurrency int
@@ -20334,6 +20351,7 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
 </span>                }
                 <span class="cov8" title="1">res.Turns++
                 req := Request{System: l.System, Messages: res.Messages, Tools: l.Tools, Output: l.Output}
+                req.NoToolCalls = l.AnswerOnLastTurn &amp;&amp; len(l.Tools) &gt; 0 &amp;&amp; res.Turns == maxTurns
 </span>                // held is the turn's text while Check may still reject it. The
                 // mutex keeps a Model that breaks OnText's contract from racing.
                 <span class="cov8" title="1">var (
@@ -20388,8 +20406,14 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
                                 continue</span>
                         }
                         <span class="cov8" title="1">res.Final = resp.Message.Content
+                        res.OutOfTurns = req.NoToolCalls
                         return res, nil</span>
                 }
+                <span class="cov8" title="1">if req.NoToolCalls </span>{
+                        // The model called tools it was told it couldn't; running them
+                        // would leave their results unanswered.
+                        <span class="cov8" title="1">return res, fmt.Errorf("%w: the model called tools on its last turn, when it was to answer", ErrMaxTurns)
+</span>                }
                 <span class="cov8" title="1">res.Messages = append(res.Messages, l.runTools(ctx, res.Turns, resp.Message.ToolCalls)...)</span>
         }
         <span class="cov8" title="1">return res, ErrMaxTurns</span>
@@ -20584,6 +20608,9 @@ func (m *Model) params(req afagent.Request) (anthropic.MessageNewParams, error) 
 </span>                }
                 <span class="cov8" title="1">p.Tools = append(p.Tools, anthropic.ToolUnionParam{OfTool: &amp;tool})</span>
         }
+        <span class="cov8" title="1">if req.NoToolCalls &amp;&amp; len(p.Tools) &gt; 0 </span>{
+                <span class="cov8" title="1">p.ToolChoice = anthropic.ToolChoiceUnionParam{OfNone: &amp;anthropic.ToolChoiceNoneParam{}}
+</span>        }
         <span class="cov8" title="1">msgs, err := messages(req.Messages)
         if err != nil </span>{
                 <span class="cov0" title="0">return p, err
@@ -21324,6 +21351,9 @@ func (m *Model) params(req afagent.Request) (openai.ChatCompletionNewParams, err
 </span>                }
                 <span class="cov8" title="1">p.Tools = append(p.Tools, openai.ChatCompletionFunctionTool(fn))</span>
         }
+        <span class="cov8" title="1">if req.NoToolCalls &amp;&amp; len(p.Tools) &gt; 0 </span>{
+                <span class="cov8" title="1">p.ToolChoice.OfAuto = openai.String(string(openai.ChatCompletionToolChoiceOptionAutoNone))
+</span>        }
         <span class="cov8" title="1">if req.Output != nil </span>{
                 <span class="cov8" title="1">var schema map[string]any
                 if err := json.Unmarshal(req.Output.Schema, &amp;schema); err != nil </span>{
