@@ -91,7 +91,7 @@
 				
 				<option value="file17">github.com/omniaura/agentflow/cmd/af/upgrade/upgrade.go (74.2%)</option>
 				
-				<option value="file18">github.com/omniaura/agentflow/examples/agent/support_af.go (74.5%)</option>
+				<option value="file18">github.com/omniaura/agentflow/examples/agent/support_af.go (71.9%)</option>
 				
 				<option value="file19">github.com/omniaura/agentflow/examples/api-docs/api-generator_af.go (0.0%)</option>
 				
@@ -121,7 +121,7 @@
 				
 				<option value="file32">github.com/omniaura/agentflow/pkg/ast/ast.go (65.9%)</option>
 				
-				<option value="file33">github.com/omniaura/agentflow/pkg/ast/siblings.go (96.4%)</option>
+				<option value="file33">github.com/omniaura/agentflow/pkg/ast/siblings.go (96.5%)</option>
 				
 				<option value="file34">github.com/omniaura/agentflow/pkg/decl/agent.go (97.8%)</option>
 				
@@ -135,7 +135,7 @@
 				
 				<option value="file39">github.com/omniaura/agentflow/pkg/format/format.go (92.7%)</option>
 				
-				<option value="file40">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (93.2%)</option>
+				<option value="file40">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (93.6%)</option>
 				
 				<option value="file41">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (85.6%)</option>
 				
@@ -157,7 +157,7 @@
 				
 				<option value="file50">github.com/omniaura/agentflow/pkg/lsp/document.go (78.5%)</option>
 				
-				<option value="file51">github.com/omniaura/agentflow/pkg/lsp/features.go (89.9%)</option>
+				<option value="file51">github.com/omniaura/agentflow/pkg/lsp/features.go (90.0%)</option>
 				
 				<option value="file52">github.com/omniaura/agentflow/pkg/lsp/granular_tokens.go (88.0%)</option>
 				
@@ -3926,6 +3926,137 @@ agent, which runs as a subagent with its own tools.`,
 // AsTool runs the agent as another agent's tool: each call runs it
 // with the task as the user's message, and returns its answer.
 func (a *ConciergeAgent) AsTool(system *Support) func(ctx context.Context, task string) (string, error) {
+        <span class="cov0" title="0">return func(ctx context.Context, task string) (string, error) </span>{
+                <span class="cov0" title="0">ctx, err := afagent.Nest(ctx)
+                if err != nil </span>{
+                        <span class="cov0" title="0">return "", err
+</span>                }
+                <span class="cov0" title="0">res, err := a.Run(ctx, system, afagent.Message{Role: afagent.User, Content: task})
+                if err != nil </span>{
+                        <span class="cov0" title="0">return "", err
+</span>                }
+                <span class="cov0" title="0">return res.Final, nil</span>
+        }
+}
+
+// CoordinatorAgent is the coordinator agent.
+//
+// Coordinates the other agents: finds who can help and messages them.
+// send_message and list_agents are built in; set Messenger to run them.
+type CoordinatorAgent struct {
+        Model afagent.Model
+        // Messenger runs the send_message and list_agents tools, such as an
+        // afthread.Messenger for this agent's owner, with From set to this agent.
+        Messenger afagent.Messenger
+        // MaxTurns bounds the model calls of a run; 0 or less means 4.
+        MaxTurns int
+        // MaxToolCalls bounds the tool calls of a run; once they have run, the
+        // model answers without tools. 0 or less means no bound.
+        MaxToolCalls int
+        // Concurrency is how many tool calls of a turn run at once.
+        Concurrency int
+        // Allow, when set, picks the tools of a run, such as the ones a
+        // workspace enabled: only tools it allows are offered to the model,
+        // and a call to another is refused. Nil allows every tool.
+        Allow func(ctx context.Context, tool string) bool
+        // OnEvent, when set, sees each model response and tool call. With
+        // Concurrency above 1 it is called concurrently.
+        OnEvent func(afagent.Event)
+        // BeforeTurn, when set, may replace the conversation before each model
+        // call: to compact a long one, or add messages that arrived meanwhile.
+        BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
+}
+
+// CoordinatorAgentTools describes the tools of the coordinator agent to the model.
+var CoordinatorAgentTools = []afagent.ToolSpec{
+        {Name: aftool.ListAgents.Name, Description: aftool.ListAgents.Description, Schema: aftool.ListAgents.Schema},
+        {Name: aftool.SendMessage.Name, Description: aftool.SendMessage.Description, Schema: aftool.SendMessage.Schema},
+}
+
+// Run continues the conversation in messages until the model answers
+// without calling a tool, and returns the answer and the conversation.
+func (a *CoordinatorAgent) Run(ctx context.Context, system *Support, messages ...afagent.Message) (afagent.Result, error) {
+        <span class="cov8" title="1">maxTurns := a.MaxTurns
+        if maxTurns &lt;= 0 </span>{
+                <span class="cov8" title="1">maxTurns = 4
+</span>        }
+        <span class="cov8" title="1">maxToolCalls := a.MaxToolCalls
+        tools := a.tools(ctx)
+        loop := afagent.Loop{
+                Model:        a.Model,
+                System:       system.String(),
+                Tools:        tools,
+                MaxTurns:     maxTurns,
+                Concurrency:  a.Concurrency,
+                OnEvent:      a.OnEvent,
+                BeforeTurn:   a.BeforeTurn,
+                MaxToolCalls: maxToolCalls,
+                Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
+                        <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
+                                // The model may name a tool it wasn't offered.
+                                <span class="cov0" title="0">return "", fmt.Errorf("tool %s is not available in this conversation", call.Name)
+</span>                        }
+                        <span class="cov8" title="1">return a.dispatch(ctx, call)</span>
+                },
+                AnswerOnLastTurn: true,
+        }
+        <span class="cov8" title="1">return loop.Run(ctx, messages)</span>
+}
+
+// tools are the tools offered in a run: those Allow allows.
+func (a *CoordinatorAgent) tools(ctx context.Context) []afagent.ToolSpec {
+        <span class="cov8" title="1">if a.Allow == nil </span>{
+                <span class="cov8" title="1">return CoordinatorAgentTools
+</span>        }
+        <span class="cov0" title="0">var out []afagent.ToolSpec
+        for _, t := range CoordinatorAgentTools </span>{
+                <span class="cov0" title="0">if a.Allow(ctx, t.Name) </span>{
+                        <span class="cov0" title="0">out = append(out, t)
+</span>                }
+        }
+        <span class="cov0" title="0">return out</span>
+}
+
+func (a *CoordinatorAgent) dispatch(ctx context.Context, call afagent.ToolCall) (string, error) {
+        <span class="cov8" title="1">switch call.Name </span>{
+        case aftool.ListAgents.Name:
+                <span class="cov8" title="1">args, err := aftool.ListAgents.Decode(call.Arguments)
+                if err != nil </span>{
+                        <span class="cov0" title="0">return "", err
+</span>                }
+                <span class="cov8" title="1">if a.Messenger == nil </span>{
+                        <span class="cov0" title="0">return "", errors.New("messaging other agents is not set up")
+</span>                }
+                <span class="cov8" title="1">_ = args
+                return a.Messenger.List(ctx)</span>
+        case aftool.SendMessage.Name:
+                <span class="cov8" title="1">args, err := aftool.SendMessage.Decode(call.Arguments)
+                if err != nil </span>{
+                        <span class="cov8" title="1">return "", err
+</span>                }
+                <span class="cov8" title="1">if a.Messenger == nil </span>{
+                        <span class="cov8" title="1">return "", errors.New("messaging other agents is not set up")
+</span>                }
+                <span class="cov8" title="1">return a.Messenger.Send(ctx, args.To, args.Text)</span>
+        }
+        <span class="cov0" title="0">return "", fmt.Errorf("there is no tool named %q", call.Name)</span>
+}
+
+// CoordinatorAgentTool describes the coordinator agent as a tool another agent may
+// call with a task: name it in that agent's .tools.
+var CoordinatorAgentTool = &amp;aftool.Def[aftool.Task]{
+        Name: "coordinator",
+        Description: `Coordinates the other agents: finds who can help and messages them.
+send_message and list_agents are built in; set Messenger to run them.`,
+        Schema: []byte(`{"type":"object","properties":{"task":{"type":"string","description":"The task, with everything the agent needs to do it: it sees nothing else of this conversation."}},"required":["task"],"additionalProperties":false}`),
+        Shape: aftool.Shape{Kind: aftool.Object, Fields: []aftool.Field{
+                {Name: "task", Required: true, Shape: aftool.Shape{Kind: aftool.String}},
+        }},
+}
+
+// AsTool runs the agent as another agent's tool: each call runs it
+// with the task as the user's message, and returns its answer.
+func (a *CoordinatorAgent) AsTool(system *Support) func(ctx context.Context, task string) (string, error) {
         <span class="cov0" title="0">return func(ctx context.Context, task string) (string, error) </span>{
                 <span class="cov0" title="0">ctx, err := afagent.Nest(ctx)
                 if err != nil </span>{
@@ -9974,6 +10105,8 @@ func FindTool(tools []*decl.Tool, agents []*decl.Agent, siblings []SiblingTool, 
                 <span class="cov8" title="1">return nil, nil, fmt.Errorf("%s is declared in %s; a package declares each tool and agent name once", name, strings.Join(where, " and "))</span>
         case tool != nil || agent != nil:
                 <span class="cov8" title="1">return tool, agent, nil</span>
+        case decl.Builtins[name] != nil:
+                <span class="cov8" title="1">return decl.Builtins[name], nil, nil</span>
         }
         <span class="cov8" title="1">have := make([]string, 0, len(tools)+len(agents)+len(siblings))
         for _, t := range tools </span>{
@@ -10225,6 +10358,14 @@ type Param struct {
         declared bool
 }
 
+// Builtins are the tools an agent's .tools may name without declaring
+// them, unless the package declares a tool or agent of the same name:
+// send_message and list_agents, for messaging the owner's other agents.
+var Builtins = map[string]*Tool{
+        "send_message": {Name: "send_message", Builtin: true, Description: "Send a message to another agent."},
+        "list_agents":  {Name: "list_agents", Builtin: true, Description: "List the agents you can message."},
+}
+
 // Tool is a parsed .tool section.
 type Tool struct {
         Name        string
@@ -10235,6 +10376,9 @@ type Tool struct {
         Start, End int
         // Output marks an .output section.
         Output bool
+        // Builtin marks a tool agentflow provides, such as send_message: it
+        // has no section, and generated agents run it themselves.
+        Builtin bool
         // SQL is the query that implements the tool, written after a .sql
         // line, and SQLKind its sqlc command; both are empty for a tool you
         // implement in Go.
@@ -11974,12 +12118,17 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                 name := camel(a.Name)
 </span>
                 <span class="cov8" title="1">var methods, subs []toolRef
+                messaging := false
                 for _, r := range tools </span>{
-                        <span class="cov8" title="1">if r.sub != nil </span>{
-                                <span class="cov0" title="0">subs = append(subs, r)
-</span>                        } else {
-                                <span class="cov8" title="1">methods = append(methods, r)
-</span>                        }
+                        <span class="cov8" title="1">switch </span>{
+                        case r.sub != nil:
+                                <span class="cov0" title="0">subs = append(subs, r)</span>
+                        case r.tool.Builtin:
+                                <span class="cov8" title="1">messaging = true
+                                imports[AftoolImport] = true</span>
+                        default:
+                                <span class="cov8" title="1">methods = append(methods, r)</span>
+                        }
                 }
                 <span class="cov8" title="1">if len(methods) &gt; 0 </span>{
                         <span class="cov8" title="1">fmt.Fprintf(buf, "// %sTools runs the tools of the %s agent. Each method gets the call's\n// decoded arguments; its result or error goes back to the model.\n", name, a.Name)
@@ -12008,6 +12157,9 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                 buf.WriteString("Model afagent.Model\n")
                 if len(methods) &gt; 0 </span>{
                         <span class="cov8" title="1">fmt.Fprintf(buf, "Tools %sTools\n", name)
+</span>                }
+                <span class="cov8" title="1">if messaging </span>{
+                        <span class="cov8" title="1">buf.WriteString("// Messenger runs the send_message and list_agents tools, such as an\n// afthread.Messenger for this agent's owner, with From set to this agent.\nMessenger afagent.Messenger\n")
 </span>                }
                 <span class="cov8" title="1">for _, r := range subs </span>{
                         <span class="cov0" title="0">sn := camel(r.sub.Name)
@@ -12107,7 +12259,17 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                         for _, r := range tools </span>{
                                 <span class="cov8" title="1">d := r.def()
                                 fmt.Fprintf(buf, "case %s.Name:\nargs, err := %s.Decode(call.Arguments)\nif err != nil {\nreturn \"\", err\n}\n", d, d)
-                                if r.sub == nil </span>{
+                                if r.sub == nil &amp;&amp; r.tool.Builtin </span>{
+                                        <span class="cov8" title="1">imports["errors"] = true
+                                        buf.WriteString("if a.Messenger == nil {\nreturn \"\", errors.New(\"messaging other agents is not set up\")\n}\n")
+                                        if r.tool.Name == "send_message" </span>{
+                                                <span class="cov8" title="1">buf.WriteString("return a.Messenger.Send(ctx, args.To, args.Text)\n")
+</span>                                        } else {
+                                                <span class="cov8" title="1">buf.WriteString("_ = args\nreturn a.Messenger.List(ctx)\n")
+</span>                                        }
+                                        <span class="cov8" title="1">continue</span>
+                                }
+                                <span class="cov8" title="1">if r.sub == nil </span>{
                                         <span class="cov8" title="1">fmt.Fprintf(buf, "return a.Tools.%s(ctx, args)\n", camel(r.tool.Name))
                                         continue</span>
                                 }
@@ -12244,9 +12406,12 @@ type toolRef struct {
 // def is the Go name of the tool's definition: XTool, or XAgentTool for a
 // subagent.
 func (r toolRef) def() string {
-        <span class="cov8" title="1">if r.sub != nil </span>{
-                <span class="cov0" title="0">return camel(r.sub.Name) + "AgentTool"
-</span>        }
+        <span class="cov8" title="1">switch </span>{
+        case r.sub != nil:
+                <span class="cov0" title="0">return camel(r.sub.Name) + "AgentTool"</span>
+        case r.tool.Builtin:
+                <span class="cov8" title="1">return "aftool." + camel(r.tool.Name)</span>
+        }
         <span class="cov8" title="1">return camel(r.tool.Name) + "Tool"</span>
 }
 
@@ -17107,6 +17272,10 @@ func (d *Document) toolNameCompletions(off int, beforeCursor []byte) []Completio
                         <span class="cov8" title="1">add(sib.Name(), description, kind+" in "+filepath.Base(sib.Path))</span>
                 }
         }
+        // The built-ins, unless the package names something so.
+        <span class="cov8" title="1">for _, name := range []string{"send_message", "list_agents"} </span>{
+                <span class="cov8" title="1">add(name, decl.Builtins[name].Description, "built-in tool")
+</span>        }
         <span class="cov8" title="1">return items</span>
 }
 
@@ -21909,6 +22078,16 @@ var (
         ErrRefused = errors.New("afagent: the model refused")
 )
 
+// Messenger carries messages between agents: what the built-in
+// send_message and list_agents tools call. afthread.Messenger is one.
+type Messenger interface {
+        // Send delivers text to the agent named to and returns what the
+        // sender is told.
+        Send(ctx context.Context, to, text string) (string, error)
+        // List returns the agents the sender may message.
+        List(ctx context.Context) (string, error)
+}
+
 // ErrMaxTurns means the model kept calling tools, or giving answers Check
 // rejected, for MaxTurns model calls. After a rejected last answer the
 // error also wraps Check's. With AnswerOnLastTurn, only a rejected last
@@ -24653,8 +24832,11 @@ type Shape struct {
         // Items is the element shape of an Array.
         Items *Shape
         // Fields are the properties of an Object. An Object with no Fields
-        // accepts any properties.
+        // accepts any properties, unless it is Closed.
         Fields []Field
+        // Closed makes an Object with no Fields accept no properties, as a
+        // tool that takes no arguments.
+        Closed bool
 }
 
 // Task is the argument of an agent called as another agent's tool: the
@@ -24662,6 +24844,36 @@ type Shape struct {
 type Task struct {
         Task string `json:"task"`
 }
+
+// SendMessageArgs are the arguments of SendMessage.
+type SendMessageArgs struct {
+        To   string `json:"to"`
+        Text string `json:"text"`
+}
+
+// NoArgs are the arguments of a tool that takes none.
+type NoArgs struct{}
+
+// SendMessage and ListAgents are the built-in tools an agent's .tools may
+// name to message the owner's other agents. Generated agents run them with
+// their Messenger.
+var (
+        SendMessage = &amp;Def[SendMessageArgs]{
+                Name:        "send_message",
+                Description: "Send a message to another agent. It works on its own and answers, if it does, with a message that reaches you later; don't wait for it in this answer.",
+                Schema:      []byte(`{"type":"object","properties":{"to":{"type":"string","description":"The agent to message, as list_agents names it."},"text":{"type":"string","description":"The message, with everything the agent needs: it sees nothing else of this conversation."}},"required":["to","text"],"additionalProperties":false}`),
+                Shape: Shape{Kind: Object, Fields: []Field{
+                        {Name: "to", Required: true, Shape: Shape{Kind: String}},
+                        {Name: "text", Required: true, Shape: Shape{Kind: String}},
+                }},
+        }
+        ListAgents = &amp;Def[NoArgs]{
+                Name:        "list_agents",
+                Description: "List the agents you can message, with what each does.",
+                Schema:      []byte(`{"type":"object","properties":{},"additionalProperties":false}`),
+                Shape:       Shape{Kind: Object, Closed: true},
+        }
+)
 
 // Def is the definition of one tool whose arguments decode into Args.
 type Def[Args any] struct {
@@ -24842,7 +25054,7 @@ func (d checker) check(raw json.RawMessage, s Shape, path string) error {
                 if raw[0] != '{' || json.Unmarshal(raw, &amp;props) != nil </span>{
                         <span class="cov8" title="1">return d.fail(path, "expected an object, got "+jsonType(raw))
 </span>                }
-                <span class="cov8" title="1">if len(s.Fields) == 0 </span>{
+                <span class="cov8" title="1">if len(s.Fields) == 0 &amp;&amp; !s.Closed </span>{
                         <span class="cov8" title="1">return nil
 </span>                }
                 <span class="cov8" title="1">for name := range props </span>{
