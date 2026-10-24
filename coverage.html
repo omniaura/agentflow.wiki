@@ -87,7 +87,7 @@
 				
 				<option value="file15">github.com/omniaura/agentflow/cmd/af/upgrade/upgrade.go (74.2%)</option>
 				
-				<option value="file16">github.com/omniaura/agentflow/examples/agent/support_af.go (90.5%)</option>
+				<option value="file16">github.com/omniaura/agentflow/examples/agent/support_af.go (94.5%)</option>
 				
 				<option value="file17">github.com/omniaura/agentflow/examples/api-docs/api-generator_af.go (0.0%)</option>
 				
@@ -129,7 +129,7 @@
 				
 				<option value="file36">github.com/omniaura/agentflow/pkg/format/format.go (92.7%)</option>
 				
-				<option value="file37">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (96.0%)</option>
+				<option value="file37">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (96.1%)</option>
 				
 				<option value="file38">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (85.6%)</option>
 				
@@ -175,11 +175,11 @@
 				
 				<option value="file59">github.com/omniaura/agentflow/runtime/afagent/afagent.go (100.0%)</option>
 				
-				<option value="file60">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.4%)</option>
+				<option value="file60">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.8%)</option>
 				
-				<option value="file61">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.2%)</option>
+				<option value="file61">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (92.7%)</option>
 				
-				<option value="file62">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (88.6%)</option>
+				<option value="file62">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (88.2%)</option>
 				
 				<option value="file63">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
 				
@@ -3057,22 +3057,44 @@ func (s *TriagerAgentServer) serve(w http.ResponseWriter, r *http.Request) <span
                 return
         }</span>
         <span class="cov8" title="1">messages := append(history[:len(history):len(history)], afagent.Message{Role: afagent.User, Content: body.Message})
-        res, err := s.Agent.Run(r.Context(), system, messages...)
-        if err != nil </span><span class="cov8" title="1">{
-                if errors.Is(err, afagent.ErrMaxTurns) || errors.Is(err, afagent.ErrTruncated) || errors.Is(err, afagent.ErrRefused) </span><span class="cov8" title="1">{
-                        // The model, not the server, failed.
-                        err = &amp;afhttp.Error{Status: http.StatusBadGateway, Msg: "the model could not answer", Err: err}
+        agent := s.Agent
+        var stream *afhttp.EventStream
+        if afhttp.WantsEventStream(r) </span><span class="cov8" title="1">{
+                stream = afhttp.NewEventStream(w)
+                copied := *s.Agent
+                prev := copied.OnEvent
+                copied.OnEvent = func(e afagent.Event) </span><span class="cov8" title="1">{
+                        if prev != nil </span><span class="cov8" title="1">{
+                                prev(e)
+                        }</span>
+                        <span class="cov8" title="1">if name, data, ok := afagent.ClientEvent(e); ok </span><span class="cov8" title="1">{
+                                stream.Send(name, data)
+                        }</span>
+                }
+                <span class="cov8" title="1">agent = &amp;copied</span>
+        }
+        <span class="cov8" title="1">res, err := agent.Run(r.Context(), system, messages...)
+        if err == nil &amp;&amp; s.Done != nil </span><span class="cov8" title="1">{
+                err = s.Done(r, res)
+        }</span> else<span class="cov8" title="1"> if errors.Is(err, afagent.ErrMaxTurns) || errors.Is(err, afagent.ErrTruncated) || errors.Is(err, afagent.ErrRefused) </span><span class="cov8" title="1">{
+                // The model, not the server, failed.
+                err = &amp;afhttp.Error{Status: http.StatusBadGateway, Msg: "the model could not answer", Err: err}
+        }</span>
+        <span class="cov8" title="1">if err != nil </span><span class="cov8" title="1">{
+                if stream != nil </span><span class="cov8" title="1">{
+                        // The status is sent: report the error as an event.
+                        stream.SendError(err)
+                        return
                 }</span>
                 <span class="cov8" title="1">s.fail(w, r, err)
                 return</span>
         }
-        <span class="cov8" title="1">if s.Done != nil </span><span class="cov8" title="1">{
-                if err := s.Done(r, res); err != nil </span><span class="cov0" title="0">{
-                        s.fail(w, r, err)
-                        return
-                }</span>
-        }
-        <span class="cov8" title="1">afhttp.WriteJSON(w, http.StatusOK, TriagerAgentResponse{Output: res.Output, Usage: res.Usage})</span>
+        <span class="cov8" title="1">resp := TriagerAgentResponse{Output: res.Output, Usage: res.Usage}
+        if stream != nil </span><span class="cov8" title="1">{
+                stream.Send("done", resp)
+                return
+        }</span>
+        <span class="cov8" title="1">afhttp.WriteJSON(w, http.StatusOK, resp)</span>
 }
 
 type Support struct {
@@ -10929,20 +10951,24 @@ func genAgentServer(buf *bytes.Buffer, a *decl.Agent, name, system string, retur
         fmt.Fprintf(buf, "maxBytes := s.MaxBytes\nif maxBytes &lt;= 0 {\nmaxBytes = 1 &lt;&lt; 20\n}\nvar body %sAgentRequest\nif err := afhttp.DecodeBody(w, r, maxBytes, &amp;body); err != nil {\ns.fail(w, r, err)\nreturn\n}\n", name)
         buf.WriteString("if body.Message == \"\" {\ns.fail(w, r, afhttp.Errorf(http.StatusBadRequest, \"message is required\"))\nreturn\n}\n")
         buf.WriteString("messages := append(history[:len(history):len(history)], afagent.Message{Role: afagent.User, Content: body.Message})\n")
+        // A client that accepts text/event-stream gets the run as it happens.
+        // The agent is copied per request, so concurrent streams don't share
+        // an OnEvent.
+        buf.WriteString("agent := s.Agent\nvar stream *afhttp.EventStream\nif afhttp.WantsEventStream(r) {\nstream = afhttp.NewEventStream(w)\ncopied := *s.Agent\nprev := copied.OnEvent\ncopied.OnEvent = func(e afagent.Event) {\nif prev != nil {\nprev(e)\n}\nif name, data, ok := afagent.ClientEvent(e); ok {\nstream.Send(name, data)\n}\n}\nagent = &amp;copied\n}\n")
         if system != "" </span><span class="cov8" title="1">{
-                buf.WriteString("res, err := s.Agent.Run(r.Context(), system, messages...)\n")
+                buf.WriteString("res, err := agent.Run(r.Context(), system, messages...)\n")
         }</span> else<span class="cov0" title="0"> {
-                buf.WriteString("res, err := s.Agent.Run(r.Context(), messages...)\n")
+                buf.WriteString("res, err := agent.Run(r.Context(), messages...)\n")
         }</span>
-        <span class="cov8" title="1">buf.WriteString("if err != nil {\n")
-        buf.WriteString("if errors.Is(err, afagent.ErrMaxTurns) || errors.Is(err, afagent.ErrTruncated) || errors.Is(err, afagent.ErrRefused) {\n")
-        buf.WriteString("// The model, not the server, failed.\nerr = &amp;afhttp.Error{Status: http.StatusBadGateway, Msg: \"the model could not answer\", Err: err}\n}\ns.fail(w, r, err)\nreturn\n}\n")
-        buf.WriteString("if s.Done != nil {\nif err := s.Done(r, res); err != nil {\ns.fail(w, r, err)\nreturn\n}\n}\n")
+        <span class="cov8" title="1">buf.WriteString("if err == nil &amp;&amp; s.Done != nil {\nerr = s.Done(r, res)\n} else if errors.Is(err, afagent.ErrMaxTurns) || errors.Is(err, afagent.ErrTruncated) || errors.Is(err, afagent.ErrRefused) {\n")
+        buf.WriteString("// The model, not the server, failed.\nerr = &amp;afhttp.Error{Status: http.StatusBadGateway, Msg: \"the model could not answer\", Err: err}\n}\n")
+        buf.WriteString("if err != nil {\nif stream != nil {\n// The status is sent: report the error as an event.\nstream.SendError(err)\nreturn\n}\ns.fail(w, r, err)\nreturn\n}\n")
         if returns != nil </span><span class="cov8" title="1">{
-                fmt.Fprintf(buf, "afhttp.WriteJSON(w, http.StatusOK, %sAgentResponse{Output: res.Output, Usage: res.Usage})\n}\n\n", name)
+                fmt.Fprintf(buf, "resp := %sAgentResponse{Output: res.Output, Usage: res.Usage}\n", name)
         }</span> else<span class="cov0" title="0"> {
-                fmt.Fprintf(buf, "afhttp.WriteJSON(w, http.StatusOK, %sAgentResponse{Answer: res.Final, Usage: res.Usage})\n}\n\n", name)
+                fmt.Fprintf(buf, "resp := %sAgentResponse{Answer: res.Final, Usage: res.Usage}\n", name)
         }</span>
+        <span class="cov8" title="1">buf.WriteString("if stream != nil {\nstream.Send(\"done\", resp)\nreturn\n}\nafhttp.WriteJSON(w, http.StatusOK, resp)\n}\n\n")</span>
 }
 </pre>
 		
@@ -19094,6 +19120,11 @@ type Request struct {
         // pass it as the provider's structured output format; the model may
         // still call tools before answering.
         Output *OutputSpec
+        // OnText, when set, receives the answer's text as the model writes
+        // it. Adapters that stream call it; others may never call it. Call it
+        // from one goroutine at a time, in the order of the text, and only
+        // before Complete returns: text after that is dropped.
+        OnText func(text string)
 }
 
 // OutputSpec describes a structured final answer.
@@ -19148,6 +19179,11 @@ const (
         // AnswerRejected follows a final answer that failed Check; Err says
         // why, and the model is asked again.
         AnswerRejected EventKind = "answer_rejected"
+        // TextDelta carries text as the model writes it, in Text, when the
+        // model streams. ModelResponded still follows with the whole message.
+        // With Check set, a final answer's text is held until it passes, and
+        // dropped if it fails: clients never see a rejected answer.
+        TextDelta EventKind = "text_delta"
 )
 
 // Event reports progress, for logs, metrics and streaming to a client.
@@ -19159,7 +19195,9 @@ type Event struct {
         Call     *ToolCall
         // Result and Err are a tool's outcome.
         Result string
-        Err    error
+        // Text is a TextDelta's text.
+        Text string
+        Err  error
 }
 
 // Result is a finished run.
@@ -19225,21 +19263,55 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) <spa
                         return res, err
                 }</span>
                 <span class="cov8" title="1">res.Turns++
-                resp, err := l.Model.Complete(ctx, Request{System: l.System, Messages: res.Messages, Tools: l.Tools, Output: l.Output})
+                req := Request{System: l.System, Messages: res.Messages, Tools: l.Tools, Output: l.Output}
+                // held is the turn's text while Check may still reject it. The
+                // mutex keeps a Model that breaks OnText's contract from racing.
+                var (
+                        mu     sync.Mutex
+                        held   []Event
+                        closed bool
+                )
+                if l.OnEvent != nil </span><span class="cov8" title="1">{
+                        turn := res.Turns
+                        req.OnText = func(text string) </span><span class="cov8" title="1">{
+                                e := Event{Kind: TextDelta, Turn: turn, Text: text}
+                                if l.Check != nil </span><span class="cov8" title="1">{
+                                        mu.Lock()
+                                        if !closed </span><span class="cov8" title="1">{
+                                                held = append(held, e)
+                                        }</span>
+                                        <span class="cov8" title="1">mu.Unlock()
+                                        return</span>
+                                }
+                                <span class="cov8" title="1">l.emit(e)</span>
+                        }
+                }
+                <span class="cov8" title="1">resp, err := l.Model.Complete(ctx, req)
+                mu.Lock()
+                closed = true
+                mu.Unlock()
                 if err != nil </span><span class="cov8" title="1">{
                         return res, fmt.Errorf("afagent: turn %d: %w", res.Turns, err)
                 }</span>
                 <span class="cov8" title="1">resp.Message.Role = Assistant
                 res.Usage.add(resp.Usage)
                 res.Messages = append(res.Messages, resp.Message)
-                l.emit(Event{Kind: ModelResponded, Turn: res.Turns, Response: &amp;resp})
-                if len(resp.Message.ToolCalls) == 0 </span><span class="cov8" title="1">{
-                        if l.Check != nil </span><span class="cov8" title="1">{
-                                if err := l.Check(resp.Message.Content); err != nil </span><span class="cov8" title="1">{
-                                        l.emit(Event{Kind: AnswerRejected, Turn: res.Turns, Err: err})
-                                        res.Messages = append(res.Messages, Message{Role: User, Content: fmt.Sprintf("Your answer was rejected: %v. Answer again.", err)})
-                                        continue</span>
-                                }
+                final := len(resp.Message.ToolCalls) == 0
+                var rejected error
+                if final &amp;&amp; l.Check != nil </span><span class="cov8" title="1">{
+                        rejected = l.Check(resp.Message.Content)
+                }</span>
+                <span class="cov8" title="1">if rejected == nil </span><span class="cov8" title="1">{
+                        for _, e := range held </span><span class="cov8" title="1">{
+                                l.emit(e)
+                        }</span>
+                }
+                <span class="cov8" title="1">l.emit(Event{Kind: ModelResponded, Turn: res.Turns, Response: &amp;resp})
+                if final </span><span class="cov8" title="1">{
+                        if rejected != nil </span><span class="cov8" title="1">{
+                                l.emit(Event{Kind: AnswerRejected, Turn: res.Turns, Err: rejected})
+                                res.Messages = append(res.Messages, Message{Role: User, Content: fmt.Sprintf("Your answer was rejected: %v. Answer again.", rejected)})
+                                continue</span>
                         }
                         <span class="cov8" title="1">res.Final = resp.Message.Content
                         return res, nil</span>
@@ -19303,6 +19375,34 @@ func (l *Loop) dispatch(ctx context.Context, call ToolCall) (out string, err err
                 }</span>
         }()
         <span class="cov8" title="1">return l.Dispatch(ctx, call)</span>
+}
+
+// ClientEvent is what of e is safe to show the end user, as a server-sent
+// event: its name and data. Tool arguments, results and errors stay on the
+// server; ok is false for events with nothing to show.
+//
+//        text            {"text": "..."}          the answer as it is written
+//        tool_called     {"name": "lookup_order"}
+//        tool_returned   {"name": "lookup_order", "failed": false}
+//        answer_rejected {}                       the model is asked again
+func ClientEvent(e Event) (name string, data any, ok bool) <span class="cov8" title="1">{
+        switch e.Kind </span>{
+        case TextDelta:<span class="cov8" title="1">
+                return "text", map[string]string{"text": e.Text}, true</span>
+        case ToolCalled:<span class="cov8" title="1">
+                if e.Call == nil </span><span class="cov8" title="1">{
+                        return "", nil, false
+                }</span>
+                <span class="cov8" title="1">return "tool_called", map[string]string{"name": e.Call.Name}, true</span>
+        case ToolReturned:<span class="cov8" title="1">
+                if e.Call == nil </span><span class="cov8" title="1">{
+                        return "", nil, false
+                }</span>
+                <span class="cov8" title="1">return "tool_returned", map[string]any{"name": e.Call.Name, "failed": e.Err != nil}, true</span>
+        case AnswerRejected:<span class="cov8" title="1">
+                return "answer_rejected", struct{}{}, true</span>
+        }
+        <span class="cov8" title="1">return "", nil, false</span>
 }
 </pre>
 		
@@ -19369,9 +19469,17 @@ func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Resp
         defer stream.Close()
         var msg anthropic.Message
         for stream.Next() </span><span class="cov8" title="1">{
-                if err := msg.Accumulate(stream.Current()); err != nil </span><span class="cov0" title="0">{
+                event := stream.Current()
+                if err := msg.Accumulate(event); err != nil </span><span class="cov0" title="0">{
                         return afagent.Response{}, fmt.Errorf("afanthropic: %w", err)
                 }</span>
+                <span class="cov8" title="1">if req.OnText != nil </span><span class="cov8" title="1">{
+                        if d, ok := event.AsAny().(anthropic.ContentBlockDeltaEvent); ok </span><span class="cov8" title="1">{
+                                if t, ok := d.Delta.AsAny().(anthropic.TextDelta); ok </span><span class="cov8" title="1">{
+                                        req.OnText(t.Text)
+                                }</span>
+                        }
+                }
         }
         <span class="cov8" title="1">if err := stream.Err(); err != nil </span><span class="cov8" title="1">{
                 return afagent.Response{}, fmt.Errorf("afanthropic: %w", err)
@@ -19550,6 +19658,7 @@ import (
         "net/http"
         "strconv"
         "strings"
+        "sync"
 )
 
 // DefaultMaxBytes caps a request body when its .route section sets no
@@ -19729,6 +19838,85 @@ func ParseQuery(r *http.Request, name string, v any) error <span class="cov8" ti
         }</span>
         <span class="cov8" title="1">return Parse(name, values[0], v)</span>
 }
+
+// WantsEventStream reports whether the client asked for a server-sent
+// event stream with Accept: text/event-stream, and didn't refuse it with
+// q=0.
+func WantsEventStream(r *http.Request) bool <span class="cov8" title="1">{
+        for _, v := range r.Header.Values("Accept") </span><span class="cov8" title="1">{
+                for _, part := range strings.Split(v, ",") </span><span class="cov8" title="1">{
+                        mt, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+                        if strings.EqualFold(strings.TrimSpace(mt), "text/event-stream") &amp;&amp; quality(params) &gt; 0 </span><span class="cov8" title="1">{
+                                return true
+                        }</span>
+                }
+        }
+        <span class="cov8" title="1">return false</span>
+}
+
+// quality is the q parameter of a media range's params: 1 when absent, 0
+// when malformed.
+func quality(params string) float64 <span class="cov8" title="1">{
+        for _, p := range strings.Split(params, ";") </span><span class="cov8" title="1">{
+                name, value, _ := strings.Cut(strings.TrimSpace(p), "=")
+                if strings.EqualFold(strings.TrimSpace(name), "q") </span><span class="cov8" title="1">{
+                        q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+                        if err != nil || q &lt; 0 || q &gt; 1 </span><span class="cov8" title="1">{
+                                return 0
+                        }</span>
+                        <span class="cov8" title="1">return q</span>
+                }
+        }
+        <span class="cov8" title="1">return 1</span>
+}
+
+// EventStream writes server-sent events. Its methods are safe to call from
+// several goroutines.
+type EventStream struct {
+        mu sync.Mutex
+        w  http.ResponseWriter
+        rc *http.ResponseController
+}
+
+// NewEventStream starts a 200 text/event-stream response on w.
+func NewEventStream(w http.ResponseWriter) *EventStream <span class="cov8" title="1">{
+        h := w.Header()
+        h.Set("Content-Type", "text/event-stream")
+        h.Set("Cache-Control", "no-cache")
+        // Ask proxies such as nginx not to buffer the stream.
+        h.Set("X-Accel-Buffering", "no")
+        w.WriteHeader(http.StatusOK)
+        s := &amp;EventStream{w: w, rc: http.NewResponseController(w)}
+        s.rc.Flush()
+        return s
+}</span>
+
+// Send writes one event, with data encoded as JSON, and flushes it.
+func (s *EventStream) Send(event string, data any) error <span class="cov8" title="1">{
+        b, err := json.Marshal(data)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">s.mu.Lock()
+        defer s.mu.Unlock()
+        if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", event, b); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if err := s.rc.Flush(); err != nil &amp;&amp; !errors.Is(err, http.ErrNotSupported) </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+
+// SendError writes an error event with err's client-safe message: an
+// *Error's Msg, or "internal error".
+func (s *EventStream) SendError(err error) error <span class="cov8" title="1">{
+        var e *Error
+        if !errors.As(err, &amp;e) </span><span class="cov8" title="1">{
+                e = &amp;Error{Msg: "internal error"}
+        }</span>
+        <span class="cov8" title="1">return s.Send("error", map[string]string{"error": e.Msg})</span>
+}
 </pre>
 		
 		<pre class="file" id="file62" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
@@ -19788,11 +19976,33 @@ func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Resp
                 c := openai.NewClient(m.Options...)
                 client = &amp;c
         }</span>
-        <span class="cov8" title="1">cc, err := client.Chat.Completions.New(ctx, params)
-        if err != nil </span><span class="cov8" title="1">{
+        <span class="cov8" title="1">if req.OnText == nil </span><span class="cov8" title="1">{
+                cc, err := client.Chat.Completions.New(ctx, params)
+                if err != nil </span><span class="cov8" title="1">{
+                        return afagent.Response{}, fmt.Errorf("afopenai: %w", err)
+                }</span>
+                <span class="cov8" title="1">return response(cc)</span>
+        }
+        // Someone is listening: stream, and accumulate the same completion.
+        <span class="cov8" title="1">params.StreamOptions.IncludeUsage = openai.Bool(true)
+        stream := client.Chat.Completions.NewStreaming(ctx, params)
+        defer stream.Close()
+        var acc openai.ChatCompletionAccumulator
+        for stream.Next() </span><span class="cov8" title="1">{
+                chunk := stream.Current()
+                if !acc.AddChunk(chunk) </span><span class="cov0" title="0">{
+                        return afagent.Response{}, errors.New("afopenai: the stream sent an inconsistent chunk")
+                }</span>
+                <span class="cov8" title="1">for _, c := range chunk.Choices </span><span class="cov8" title="1">{
+                        if c.Index == 0 &amp;&amp; c.Delta.Content != "" </span><span class="cov8" title="1">{
+                                req.OnText(c.Delta.Content)
+                        }</span>
+                }
+        }
+        <span class="cov8" title="1">if err := stream.Err(); err != nil </span><span class="cov0" title="0">{
                 return afagent.Response{}, fmt.Errorf("afopenai: %w", err)
         }</span>
-        <span class="cov8" title="1">return response(cc)</span>
+        <span class="cov8" title="1">return response(&amp;acc.ChatCompletion)</span>
 }
 
 func (m *Model) params(req afagent.Request) (openai.ChatCompletionNewParams, error) <span class="cov8" title="1">{
