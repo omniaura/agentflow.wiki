@@ -143,7 +143,7 @@
 				
 				<option value="file43">github.com/omniaura/agentflow/pkg/gen/gogen/routes.go (96.0%)</option>
 				
-				<option value="file44">github.com/omniaura/agentflow/pkg/gen/gogen/sqltools.go (91.0%)</option>
+				<option value="file44">github.com/omniaura/agentflow/pkg/gen/gogen/sqltools.go (91.1%)</option>
 				
 				<option value="file45">github.com/omniaura/agentflow/pkg/gen/gogen/swag.go (87.6%)</option>
 				
@@ -187,9 +187,9 @@
 				
 				<option value="file65">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.9%)</option>
 				
-				<option value="file66">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (91.8%)</option>
+				<option value="file66">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (90.6%)</option>
 				
-				<option value="file67">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.8%)</option>
+				<option value="file67">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.9%)</option>
 				
 				<option value="file68">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (100.0%)</option>
 				
@@ -14623,7 +14623,10 @@ func writeSQLTool(buf *bytes.Buffer, name string, st *sqlTool, imports map[strin
                 <span class="cov8" title="1">call += ", arg"
 </span>        }
         <span class="cov8" title="1">call += ")"
-        failed := "if err != nil {\nreturn \"\", &amp;aftool.Error{Msg: \"internal error\", Err: err}\n}\n"
+</span>        // The model learns what it can fix, such as a value a constraint
+        // rejected, and nothing of other failures.
+        <span class="cov8" title="1">imports[AfhttpImport] = true
+        failed := "if err != nil {\nreturn \"\", &amp;aftool.Error{Msg: afhttp.ToolMessage(afhttp.QueryFailed(ctx, err)), Err: err}\n}\n"
         empty := strconv.Quote("not found")
         if t.Empty != nil </span>{
                 <span class="cov8" title="1">if q.Kind != sqlcgo.One &amp;&amp; q.Kind != sqlcgo.ExecRows </span>{
@@ -14652,7 +14655,7 @@ func writeSQLTool(buf *bytes.Buffer, name string, st *sqlTool, imports map[strin
                 buf.WriteString("return fmt.Sprintf(`{\"rows_affected\":%d}`, n), nil\n}\n\n")
                 imports["fmt"] = true</span>
         default:
-                <span class="cov0" title="0">fmt.Fprintf(buf, "if err := %s; err != nil {\nreturn \"\", &amp;aftool.Error{Msg: \"internal error\", Err: err}\n}\n", call)
+                <span class="cov0" title="0">fmt.Fprintf(buf, "if err := %s; err != nil {\nreturn \"\", &amp;aftool.Error{Msg: afhttp.ToolMessage(afhttp.QueryFailed(ctx, err)), Err: err}\n}\n", call)
                 buf.WriteString("return `{\"ok\":true}`, nil\n}\n\n")</span>
         }
         <span class="cov8" title="1">return nil</span>
@@ -23051,7 +23054,7 @@ func Digest(ctx context.Context, msgs []afagent.Message, over, chunk, concurrenc
                 <span class="cov8" title="1">select </span>{
                 case queue &lt;- j:<span class="cov8" title="1"></span>
                 case &lt;-ctx.Done():
-                        <span class="cov8" title="1">fail(ctx.Err())
+                        <span class="cov0" title="0">fail(ctx.Err())
                         break feed</span>
                 }
         }
@@ -23212,7 +23215,10 @@ import (
         "errors"
         "fmt"
         "io"
+        "maps"
         "net/http"
+        "reflect"
+        "slices"
         "strconv"
         "strings"
         "sync"
@@ -23246,20 +23252,101 @@ func Unauthorized(ctx context.Context, err error) *errs.Error {
         <span class="cov8" title="1">return ErrUnauthorized.New(ctx).AddError(err)</span>
 }
 
-// QueryFailed wraps a failed query: ErrConflict for a unique violation.
-// An *errs.Error the queries return, such as a permission check in a
-// wrapper around them, keeps its status; anything else is errs.Unknown,
-// whose message says nothing of the cause.
+// QueryFailed wraps a failed query: ErrConflict for a unique violation,
+// and ErrInvalidRequest for a NOT NULL or CHECK violation, so constraints
+// in the schema validate input. The field is the column, when the driver
+// names it (pgx's
+// PgError.ColumnName, lib/pq's Error.Column) or a CHECK constraint has
+// Postgres's default name, &lt;table&gt;_&lt;column&gt;_check (or _check1, ...). An *errs.Error the
+// queries return, such as a permission check in a wrapper around them,
+// keeps its status; anything else is errs.Unknown, whose message says
+// nothing of the cause.
 func QueryFailed(ctx context.Context, err error) *errs.Error {
         <span class="cov8" title="1">var e *errs.Error
         if errors.As(err, &amp;e) </span>{
                 <span class="cov8" title="1">return errs.AsError(ctx, err)
 </span>        }
         <span class="cov8" title="1">var state interface{ SQLState() string }
-        if errors.As(err, &amp;state) &amp;&amp; state.SQLState() == "23505" </span>{
+        if !errors.As(err, &amp;state) </span>{
+                <span class="cov8" title="1">return errs.AsError(ctx, err)
+</span>        }
+        <span class="cov8" title="1">code := state.SQLState()
+        if code == "23505" </span>{
                 <span class="cov8" title="1">return ErrConflict.New(ctx).AddError(err)
 </span>        }
-        <span class="cov8" title="1">return errs.AsError(ctx, err)</span>
+        <span class="cov8" title="1">problem, ok := invalidValues[code]
+        if !ok </span>{
+                <span class="cov8" title="1">return errs.AsError(ctx, err)
+</span>        }
+        <span class="cov8" title="1">out := ErrInvalidRequest.New(ctx).AddError(err)
+        if col := rejectedColumn(state, code); col != "" </span>{
+                <span class="cov8" title="1">out.Field(col, problem)
+</span>        }
+        <span class="cov8" title="1">return out</span>
+}
+
+// invalidValues are the Postgres SQLSTATEs of a value a write's
+// constraint rejects, with what a client is told is wrong with it. Data
+// exceptions (class 22, such as a varchar(n) overflow) are left out: a read
+// of stored data raises them too, and Postgres names no column for them.
+// Bound a length with a CHECK instead.
+var invalidValues = map[string]string{
+        "23502": "is required", // not_null_violation
+        "23514": "is invalid",  // check_violation
+}
+
+// rejectedColumn names the column a database error is about, from the
+// driver error's fields, which are read by name so that afhttp needs no
+// driver.
+func rejectedColumn(err any, code string) string {
+        <span class="cov8" title="1">if col := stringField(err, "ColumnName", "Column"); col != "" </span>{
+                <span class="cov8" title="1">return col
+</span>        }
+        <span class="cov8" title="1">if code != "23514" </span>{
+                <span class="cov0" title="0">return ""
+</span>        }
+        <span class="cov8" title="1">table := stringField(err, "TableName", "Table")
+        constraint := stringField(err, "ConstraintName", "Constraint")
+</span>        // Postgres numbers a column's further checks: &lt;table&gt;_&lt;column&gt;_check1.
+        <span class="cov8" title="1">constraint = strings.TrimRight(constraint, "0123456789")
+        col, ok := strings.CutPrefix(constraint, table+"_")
+        if col, found := strings.CutSuffix(col, "_check"); ok &amp;&amp; table != "" &amp;&amp; found &amp;&amp; col != "" </span>{
+                <span class="cov8" title="1">return col
+</span>        }
+        <span class="cov8" title="1">return ""</span>
+}
+
+// stringField returns the first of the named string fields of the struct v
+// points to that is set.
+func stringField(v any, names ...string) string {
+        <span class="cov8" title="1">rv := reflect.ValueOf(v)
+        if rv.Kind() == reflect.Pointer </span>{
+                <span class="cov8" title="1">rv = rv.Elem()
+</span>        }
+        <span class="cov8" title="1">if rv.Kind() != reflect.Struct </span>{
+                <span class="cov0" title="0">return ""
+</span>        }
+        <span class="cov8" title="1">for _, n := range names </span>{
+                <span class="cov8" title="1">if f := rv.FieldByName(n); f.IsValid() &amp;&amp; f.Kind() == reflect.String &amp;&amp; f.String() != "" </span>{
+                        <span class="cov8" title="1">return f.String()
+</span>                }
+        }
+        <span class="cov8" title="1">return ""</span>
+}
+
+// ToolMessage is what a model is told of a failed tool call: the error's
+// message and fields when it is the caller's fault (a 4xx), such as a
+// value the database rejects, or "internal error".
+func ToolMessage(e *errs.Error) string {
+        <span class="cov8" title="1">p := e.Public()
+        if p.Status &gt;= 500 </span>{
+                <span class="cov8" title="1">return "internal error"
+</span>        }
+        <span class="cov8" title="1">msg := p.Message
+        for _, name := range slices.Sorted(maps.Keys(p.Fields)) </span>{
+                <span class="cov8" title="1">msg += "; " + name + " " + p.Fields[name]
+</span>        }
+        <span class="cov8" title="1">return msg</span>
 }
 
 // ParseError reports a path, query or tool argument that does not parse.
