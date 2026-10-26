@@ -91,7 +91,7 @@
 				
 				<option value="file17">github.com/omniaura/agentflow/cmd/af/upgrade/upgrade.go (74.2%)</option>
 				
-				<option value="file18">github.com/omniaura/agentflow/examples/agent/support_af.go (71.9%)</option>
+				<option value="file18">github.com/omniaura/agentflow/examples/agent/support_af.go (64.9%)</option>
 				
 				<option value="file19">github.com/omniaura/agentflow/examples/api-docs/api-generator_af.go (0.0%)</option>
 				
@@ -135,7 +135,7 @@
 				
 				<option value="file39">github.com/omniaura/agentflow/pkg/format/format.go (92.7%)</option>
 				
-				<option value="file40">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (93.6%)</option>
+				<option value="file40">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (93.9%)</option>
 				
 				<option value="file41">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (85.6%)</option>
 				
@@ -187,7 +187,7 @@
 				
 				<option value="file65">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.9%)</option>
 				
-				<option value="file66">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (90.6%)</option>
+				<option value="file66">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (91.8%)</option>
 				
 				<option value="file67">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.8%)</option>
 				
@@ -197,7 +197,7 @@
 				
 				<option value="file70">github.com/omniaura/agentflow/runtime/afopenai/responses.go (91.7%)</option>
 				
-				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.6%)</option>
+				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.7%)</option>
 				
 				<option value="file72">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
 				
@@ -3424,6 +3424,28 @@ func (a *SupportAgent) AsTool(system *Support) func(ctx context.Context, task st
         }
 }
 
+// ForThread runs the agent as a thread's agent: it is an afthread.Agent,
+// for afthread.Run and afthread.Worker. The agent's BeforeTurn, such as
+// a compactor, runs before the thread's, so what is saved is what the
+// model sees.
+func (a *SupportAgent) ForThread(system *Support) func(ctx context.Context, messages []afagent.Message, before func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)) (afagent.Result, error) {
+        <span class="cov8" title="1">return func(ctx context.Context, messages []afagent.Message, before func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)) (afagent.Result, error) </span>{
+                <span class="cov8" title="1">agent := *a
+                own := a.BeforeTurn
+                agent.BeforeTurn = func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error) </span>{
+                        <span class="cov8" title="1">if own != nil </span>{
+                                <span class="cov8" title="1">var err error
+                                if messages, err = own(ctx, turn, messages); err != nil </span>{
+                                        <span class="cov0" title="0">return nil, err
+</span>                                }
+                        }
+                        <span class="cov8" title="1">return before(ctx, turn, messages)</span>
+                }
+                <span class="cov8" title="1">res, err := agent.Run(ctx, system, messages...)
+                return res, err</span>
+        }
+}
+
 // TriagerTools runs the tools of the triager agent. Each method gets the call's
 // decoded arguments; its result or error goes back to the model.
 type TriagerTools interface {
@@ -3568,6 +3590,28 @@ func (a *TriagerAgent) AsTool(system *Support) func(ctx context.Context, task st
 </span>                }
                 <span class="cov8" title="1">b, err := json.Marshal(res.Output)
                 return string(b), err</span>
+        }
+}
+
+// ForThread runs the agent as a thread's agent: it is an afthread.Agent,
+// for afthread.Run and afthread.Worker. The agent's BeforeTurn, such as
+// a compactor, runs before the thread's, so what is saved is what the
+// model sees.
+func (a *TriagerAgent) ForThread(system *Support) func(ctx context.Context, messages []afagent.Message, before func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)) (afagent.Result, error) {
+        <span class="cov8" title="1">return func(ctx context.Context, messages []afagent.Message, before func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)) (afagent.Result, error) </span>{
+                <span class="cov8" title="1">agent := *a
+                own := a.BeforeTurn
+                agent.BeforeTurn = func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error) </span>{
+                        <span class="cov8" title="1">if own != nil </span>{
+                                <span class="cov0" title="0">var err error
+                                if messages, err = own(ctx, turn, messages); err != nil </span>{
+                                        <span class="cov0" title="0">return nil, err
+</span>                                }
+                        }
+                        <span class="cov8" title="1">return before(ctx, turn, messages)</span>
+                }
+                <span class="cov8" title="1">res, err := agent.Run(ctx, system, messages...)
+                return res.Result, err</span>
         }
 }
 
@@ -3808,6 +3852,28 @@ func (a *TrackerAgent) AsTool(system *Support) func(ctx context.Context, task st
         }
 }
 
+// ForThread runs the agent as a thread's agent: it is an afthread.Agent,
+// for afthread.Run and afthread.Worker. The agent's BeforeTurn, such as
+// a compactor, runs before the thread's, so what is saved is what the
+// model sees.
+func (a *TrackerAgent) ForThread(system *Support) func(ctx context.Context, messages []afagent.Message, before func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)) (afagent.Result, error) {
+        <span class="cov0" title="0">return func(ctx context.Context, messages []afagent.Message, before func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)) (afagent.Result, error) </span>{
+                <span class="cov0" title="0">agent := *a
+                own := a.BeforeTurn
+                agent.BeforeTurn = func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error) </span>{
+                        <span class="cov0" title="0">if own != nil </span>{
+                                <span class="cov0" title="0">var err error
+                                if messages, err = own(ctx, turn, messages); err != nil </span>{
+                                        <span class="cov0" title="0">return nil, err
+</span>                                }
+                        }
+                        <span class="cov0" title="0">return before(ctx, turn, messages)</span>
+                }
+                <span class="cov0" title="0">res, err := agent.Run(ctx, system, messages...)
+                return res, err</span>
+        }
+}
+
 // ConciergeTools runs the tools of the concierge agent. Each method gets the call's
 // decoded arguments; its result or error goes back to the model.
 type ConciergeTools interface {
@@ -3943,6 +4009,28 @@ func (a *ConciergeAgent) AsTool(system *Support) func(ctx context.Context, task 
         }
 }
 
+// ForThread runs the agent as a thread's agent: it is an afthread.Agent,
+// for afthread.Run and afthread.Worker. The agent's BeforeTurn, such as
+// a compactor, runs before the thread's, so what is saved is what the
+// model sees.
+func (a *ConciergeAgent) ForThread(system *Support) func(ctx context.Context, messages []afagent.Message, before func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)) (afagent.Result, error) {
+        <span class="cov0" title="0">return func(ctx context.Context, messages []afagent.Message, before func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)) (afagent.Result, error) </span>{
+                <span class="cov0" title="0">agent := *a
+                own := a.BeforeTurn
+                agent.BeforeTurn = func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error) </span>{
+                        <span class="cov0" title="0">if own != nil </span>{
+                                <span class="cov0" title="0">var err error
+                                if messages, err = own(ctx, turn, messages); err != nil </span>{
+                                        <span class="cov0" title="0">return nil, err
+</span>                                }
+                        }
+                        <span class="cov0" title="0">return before(ctx, turn, messages)</span>
+                }
+                <span class="cov0" title="0">res, err := agent.Run(ctx, system, messages...)
+                return res, err</span>
+        }
+}
+
 // CoordinatorAgent is the coordinator agent.
 //
 // Coordinates the other agents: finds who can help and messages them.
@@ -4071,6 +4159,28 @@ func (a *CoordinatorAgent) AsTool(system *Support) func(ctx context.Context, tas
                         <span class="cov0" title="0">return "", err
 </span>                }
                 <span class="cov0" title="0">return res.Final, nil</span>
+        }
+}
+
+// ForThread runs the agent as a thread's agent: it is an afthread.Agent,
+// for afthread.Run and afthread.Worker. The agent's BeforeTurn, such as
+// a compactor, runs before the thread's, so what is saved is what the
+// model sees.
+func (a *CoordinatorAgent) ForThread(system *Support) func(ctx context.Context, messages []afagent.Message, before func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)) (afagent.Result, error) {
+        <span class="cov0" title="0">return func(ctx context.Context, messages []afagent.Message, before func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)) (afagent.Result, error) </span>{
+                <span class="cov0" title="0">agent := *a
+                own := a.BeforeTurn
+                agent.BeforeTurn = func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error) </span>{
+                        <span class="cov0" title="0">if own != nil </span>{
+                                <span class="cov0" title="0">var err error
+                                if messages, err = own(ctx, turn, messages); err != nil </span>{
+                                        <span class="cov0" title="0">return nil, err
+</span>                                }
+                        }
+                        <span class="cov0" title="0">return before(ctx, turn, messages)</span>
+                }
+                <span class="cov0" title="0">res, err := agent.Run(ctx, system, messages...)
+                return res, err</span>
         }
 }
 
@@ -12284,6 +12394,7 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                         <span class="cov8" title="1">buf.WriteString("}\nreturn \"\", fmt.Errorf(\"there is no tool named %q\", call.Name)\n}\n\n")</span>
                 }
                 <span class="cov8" title="1">genAgentAsTool(buf, a, name, system, returns, imports)
+                genAgentForThread(buf, name, system, returns)
                 if a.ServePath != "" </span>{
                         <span class="cov8" title="1">genAgentServer(buf, a, name, system, returns, imports)
 </span>                }
@@ -12319,6 +12430,24 @@ func genAgentAsTool(buf *bytes.Buffer, a *decl.Agent, name, system string, retur
                 <span class="cov8" title="1">buf.WriteString("b, err := json.Marshal(res.Output)\n")
 </span>        }
         <span class="cov8" title="1">fmt.Fprintf(buf, "return %s\n}\n}\n\n", answer)</span>
+}
+
+// genAgentForThread writes ForThread, which runs the agent as a thread's
+// agent for afthread. Its func type is spelled out rather than named
+// afthread.Agent, so generated code needn't import afthread.
+func genAgentForThread(buf *bytes.Buffer, name, system string, returns *decl.Tool) {
+        <span class="cov8" title="1">param, arg := "", ""
+        if system != "" </span>{
+                <span class="cov8" title="1">param, arg = "system *"+system, "system, "
+</span>        }
+        <span class="cov8" title="1">result := "res"
+        if returns != nil </span>{
+                <span class="cov8" title="1">result = "res.Result"
+</span>        }
+        <span class="cov8" title="1">const fn = "func(ctx context.Context, messages []afagent.Message, before func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)) (afagent.Result, error)"
+        buf.WriteString("// ForThread runs the agent as a thread's agent: it is an afthread.Agent,\n// for afthread.Run and afthread.Worker. The agent's BeforeTurn, such as\n// a compactor, runs before the thread's, so what is saved is what the\n// model sees.\n")
+        fmt.Fprintf(buf, "func (a *%sAgent) ForThread(%s) %s {\n", name, param, fn)
+        fmt.Fprintf(buf, "return %s {\nagent := *a\nown := a.BeforeTurn\nagent.BeforeTurn = func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error) {\nif own != nil {\nvar err error\nif messages, err = own(ctx, turn, messages); err != nil {\nreturn nil, err\n}\n}\nreturn before(ctx, turn, messages)\n}\nres, err := agent.Run(ctx, %smessages...)\nreturn %s, err\n}\n}\n\n", fn, arg, result)</span>
 }
 
 func firstLine(s string) string {
@@ -22126,6 +22255,39 @@ func Nest(ctx context.Context) (context.Context, error) {
         <span class="cov8" title="1">return context.WithValue(ctx, depthKey{}, d+1), nil</span>
 }
 
+type eventsKey struct{}
+
+// observer is a WithEvents func, for the loops at its depth.
+type observer struct {
+        depth int
+        fn    func(Event)
+}
+
+// WithEvents returns ctx with fn also seeing the events of the loops run
+// with it: model responses, tool calls and results, and rejected answers.
+// Streamed text and reasoning are left out, so adapters needn't stream for
+// it. Subagents nested in those loops (see Nest) are runs of their own,
+// which fn doesn't see. A store recording runs uses it, so the agents it
+// runs need no wiring. Like OnEvent, fn must be safe for concurrent use.
+func WithEvents(ctx context.Context, fn func(Event)) context.Context {
+        <span class="cov8" title="1">d, _ := ctx.Value(depthKey{}).(int)
+        obs, _ := ctx.Value(eventsKey{}).([]observer)
+        return context.WithValue(ctx, eventsKey{}, append(obs[:len(obs):len(obs)], observer{depth: d, fn: fn}))
+</span>}
+
+// observers returns the WithEvents funcs for a loop run with ctx.
+func observers(ctx context.Context) []func(Event) {
+        <span class="cov8" title="1">d, _ := ctx.Value(depthKey{}).(int)
+        obs, _ := ctx.Value(eventsKey{}).([]observer)
+        var fns []func(Event)
+        for _, o := range obs </span>{
+                <span class="cov8" title="1">if o.depth == d </span>{
+                        <span class="cov8" title="1">fns = append(fns, o.fn)
+</span>                }
+        }
+        <span class="cov8" title="1">return fns</span>
+}
+
 // ErrMaxToolCalls means the model kept calling tools after MaxToolCalls
 // were run, when the tools were withheld.
 var ErrMaxToolCalls = errors.New("afagent: the agent called tools beyond its tool-call limit")
@@ -22177,7 +22339,24 @@ type Loop struct {
 // context, the Result holds the conversation so far.
 func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
         <span class="cov8" title="1">res := Result{Messages: append([]Message(nil), messages...)}
-        maxTurns := l.MaxTurns
+</span>        // Streamed text goes to OnEvent only: WithEvents funcs don't want it.
+        <span class="cov8" title="1">streaming := l.OnEvent != nil
+        if fns := observers(ctx); len(fns) &gt; 0 </span>{
+                <span class="cov8" title="1">copied, own := *l, l.OnEvent
+                copied.OnEvent = func(e Event) </span>{
+                        <span class="cov8" title="1">if own != nil </span>{
+                                <span class="cov8" title="1">own(e)
+</span>                        }
+                        <span class="cov8" title="1">if e.Kind == TextDelta || e.Kind == ReasoningDelta </span>{
+                                <span class="cov8" title="1">return
+</span>                        }
+                        <span class="cov8" title="1">for _, fn := range fns </span>{
+                                <span class="cov8" title="1">fn(e)
+</span>                        }
+                }
+                <span class="cov8" title="1">l = &amp;copied</span>
+        }
+        <span class="cov8" title="1">maxTurns := l.MaxTurns
         if maxTurns &lt;= 0 </span>{
                 <span class="cov8" title="1">maxTurns = DefaultMaxTurns
 </span>        }
@@ -22204,7 +22383,7 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
                         held   []Event
                         closed bool
                 )
-                if l.OnEvent != nil </span>{
+                if streaming </span>{
                         <span class="cov8" title="1">turn := res.Turns
 </span>                        // Emitting under mu keeps an event from reaching OnEvent after
                         // the turn closed, and so after Run returned.
@@ -22872,7 +23051,7 @@ func Digest(ctx context.Context, msgs []afagent.Message, over, chunk, concurrenc
                 <span class="cov8" title="1">select </span>{
                 case queue &lt;- j:<span class="cov8" title="1"></span>
                 case &lt;-ctx.Done():
-                        <span class="cov0" title="0">fail(ctx.Err())
+                        <span class="cov8" title="1">fail(ctx.Err())
                         break feed</span>
                 }
         }
@@ -24120,7 +24299,8 @@ type BeforeTurn = func(ctx context.Context, turn int, msgs []afagent.Message) ([
 // nil when nothing was queued.
 //
 // When the Store implements Runs, Run records the run and how it ended,
-// and Recorder and Record add events to it from the ctx agent gets.
+// and the events of the agent loops run with the ctx agent gets (see
+// Recorder); Record adds others.
 //
 // Run one worker per thread at a time: claims are safe to race, but the
 // transcript is written by whoever runs.
@@ -24138,7 +24318,8 @@ func Run(ctx context.Context, s Store, owner, id string, agent Agent) (afagent.R
                         <span class="cov0" title="0">return afagent.Result{}, errors.Join(err, finish(ctx, s, owner, id, claimed, err))
 </span>                }
                 <span class="cov8" title="1">run = &amp;recorder{runs: runs, owner: owner, run: rec.ID}
-                ctx = context.WithValue(ctx, recorderKey{}, run)</span>
+                ctx = context.WithValue(ctx, recorderKey{}, run)
+                ctx = afagent.WithEvents(ctx, Recorder(ctx))</span>
         }
         // done finishes the claimed messages, then records how the run ended,
         // finishing's failure included, on every path out.
@@ -25152,10 +25333,12 @@ func Record(ctx context.Context, kind string, data any) error {
         return err</span>
 }
 
-// Recorder returns an afagent OnEvent func that records the run's tool
-// calls, tool results and rejected answers. Streamed text is left out: the
-// answer is saved to the transcript. Set it as the agent's OnEvent in
-// Run's agent func, with the ctx it gets.
+// Recorder returns an afagent OnEvent func that records the run's model
+// responses (with usage), tool calls, tool results and rejected answers.
+// Streamed text is left out: the answer is saved to the transcript. Run
+// sets it up itself, with afagent.WithEvents, so the agent's loop records
+// without wiring; subagents' loops are runs of their own and aren't
+// recorded.
 func Recorder(ctx context.Context) func(afagent.Event) {
         <span class="cov8" title="1">return func(e afagent.Event) </span>{
                 <span class="cov8" title="1">var data any
