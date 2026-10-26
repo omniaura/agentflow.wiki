@@ -185,7 +185,7 @@
 				
 				<option value="file64">github.com/omniaura/agentflow/runtime/afagent/afagent.go (100.0%)</option>
 				
-				<option value="file65">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.8%)</option>
+				<option value="file65">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.9%)</option>
 				
 				<option value="file66">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (90.6%)</option>
 				
@@ -195,19 +195,21 @@
 				
 				<option value="file69">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (89.5%)</option>
 				
-				<option value="file70">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.6%)</option>
+				<option value="file70">github.com/omniaura/agentflow/runtime/afopenai/responses.go (91.7%)</option>
 				
-				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (75.7%)</option>
+				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.6%)</option>
 				
-				<option value="file72">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.3%)</option>
+				<option value="file72">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (75.7%)</option>
 				
-				<option value="file73">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
+				<option value="file73">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.3%)</option>
 				
-				<option value="file74">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
+				<option value="file74">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
 				
-				<option value="file75">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				<option value="file75">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
 				
-				<option value="file76">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file76">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				
+				<option value="file77">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -21935,6 +21937,10 @@ type Request struct {
         // from one goroutine at a time, in the order of the text, and only
         // before Complete returns: text after that is dropped.
         OnText func(text string)
+        // OnReasoning, when set, receives the model's reasoning, or a summary
+        // of it, as the model writes it, for adapters that stream it. It is
+        // not the answer. The same rules as OnText apply.
+        OnReasoning func(text string)
 }
 
 // OutputSpec describes a structured final answer.
@@ -22035,6 +22041,10 @@ const (
         // With Check set, a final answer's text is held until it passes, and
         // dropped if it fails: clients never see a rejected answer.
         TextDelta EventKind = "text_delta"
+        // ReasoningDelta carries the model's reasoning, or a summary of it, in
+        // Text, as the model writes it, when the adapter streams it. It is not
+        // part of the answer.
+        ReasoningDelta EventKind = "reasoning_delta"
 )
 
 // Event reports progress, for logs, metrics and streaming to a client.
@@ -22194,17 +22204,27 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
                 )
                 if l.OnEvent != nil </span>{
                         <span class="cov8" title="1">turn := res.Turns
-                        req.OnText = func(text string) </span>{
+</span>                        // Emitting under mu keeps an event from reaching OnEvent after
+                        // the turn closed, and so after Run returned.
+                        <span class="cov8" title="1">req.OnText = func(text string) </span>{
                                 <span class="cov8" title="1">e := Event{Kind: TextDelta, Turn: turn, Text: text}
-                                if l.Check != nil </span>{
-                                        <span class="cov8" title="1">mu.Lock()
-                                        if !closed </span>{
-                                                <span class="cov8" title="1">held = append(held, e)
-</span>                                        }
-                                        <span class="cov8" title="1">mu.Unlock()
-                                        return</span>
+                                mu.Lock()
+                                defer mu.Unlock()
+                                switch </span>{
+                                case closed:<span class="cov8" title="1"></span>
+                                case l.Check != nil:
+                                        <span class="cov8" title="1">held = append(held, e)</span>
+                                default:
+                                        <span class="cov8" title="1">l.emit(e)</span>
                                 }
-                                <span class="cov8" title="1">l.emit(e)</span>
+                        }
+                        // Reasoning isn't the answer: Check doesn't hold it back.
+                        <span class="cov8" title="1">req.OnReasoning = func(text string) </span>{
+                                <span class="cov8" title="1">mu.Lock()
+                                defer mu.Unlock()
+                                if !closed </span>{
+                                        <span class="cov8" title="1">l.emit(Event{Kind: ReasoningDelta, Turn: turn, Text: text})
+</span>                                }
                         }
                 }
                 <span class="cov8" title="1">resp, err := l.Model.Complete(ctx, req)
@@ -22328,6 +22348,7 @@ func (l *Loop) dispatch(ctx context.Context, call ToolCall) (out string, err err
 // server; ok is false for events with nothing to show.
 //
 //        text            {"text": "..."}          the answer as it is written
+//        reasoning       {"text": "..."}          the model's reasoning summary
 //        tool_called     {"name": "lookup_order"}
 //        tool_returned   {"name": "lookup_order", "failed": false}
 //        answer_rejected {}                       the model is asked again
@@ -22335,6 +22356,8 @@ func ClientEvent(e Event) (name string, data any, ok bool) {
         <span class="cov8" title="1">switch e.Kind </span>{
         case TextDelta:
                 <span class="cov8" title="1">return "text", map[string]string{"text": e.Text}, true</span>
+        case ReasoningDelta:
+                <span class="cov8" title="1">return "reasoning", map[string]string{"text": e.Text}, true</span>
         case ToolCalled:
                 <span class="cov8" title="1">if e.Call == nil </span>{
                         <span class="cov8" title="1">return "", nil, false
@@ -22420,10 +22443,15 @@ func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Resp
                 if err := msg.Accumulate(event); err != nil </span>{
                         <span class="cov0" title="0">return afagent.Response{}, fmt.Errorf("afanthropic: %w", err)
 </span>                }
-                <span class="cov8" title="1">if req.OnText != nil </span>{
-                        <span class="cov8" title="1">if d, ok := event.AsAny().(anthropic.ContentBlockDeltaEvent); ok </span>{
-                                <span class="cov8" title="1">if t, ok := d.Delta.AsAny().(anthropic.TextDelta); ok </span>{
+                <span class="cov8" title="1">if d, ok := event.AsAny().(anthropic.ContentBlockDeltaEvent); ok </span>{
+                        <span class="cov8" title="1">switch t := d.Delta.AsAny().(type) </span>{
+                        case anthropic.TextDelta:
+                                <span class="cov8" title="1">if req.OnText != nil </span>{
                                         <span class="cov8" title="1">req.OnText(t.Text)
+</span>                                }
+                        case anthropic.ThinkingDelta:
+                                <span class="cov8" title="1">if req.OnReasoning != nil </span>{
+                                        <span class="cov8" title="1">req.OnReasoning(t.Thinking)
 </span>                                }
                         }
                 }
@@ -23335,8 +23363,9 @@ func (s *EventStream) SendError(ctx context.Context, err error) error {
 //                recordUsage,
 //        )
 //
-// A call that already streamed text to Request.OnText is never retried or
-// sent to another model, so a client never sees an answer start twice.
+// A call that already streamed text to Request.OnText or OnReasoning is
+// never retried or sent to another model, so a client never sees an answer
+// start twice.
 //
 // The provider SDKs retry on their own too; turn that off (for example
 // option.WithMaxRetries(0)) when Retry should own the policy.
@@ -23376,16 +23405,22 @@ func Transient(err error) bool {
         return errors.As(err, &amp;ne) || errors.Is(err, io.ErrUnexpectedEOF)</span>
 }
 
-// streamGuard wraps req.OnText to record whether any text reached it.
+// streamGuard wraps req.OnText and req.OnReasoning to record whether any
+// text reached them.
 func streamGuard(req afagent.Request) (afagent.Request, *atomic.Bool) {
         <span class="cov8" title="1">var streamed atomic.Bool
-        if on := req.OnText; on != nil </span>{
-                <span class="cov8" title="1">req.OnText = func(s string) </span>{
+        guard := func(on func(string)) func(string) </span>{
+                <span class="cov8" title="1">if on == nil </span>{
+                        <span class="cov8" title="1">return nil
+</span>                }
+                <span class="cov8" title="1">return func(s string) </span>{
                         <span class="cov8" title="1">streamed.Store(true)
                         on(s)
 </span>                }
         }
-        <span class="cov8" title="1">return req, &amp;streamed</span>
+        <span class="cov8" title="1">req.OnText = guard(req.OnText)
+        req.OnReasoning = guard(req.OnReasoning)
+        return req, &amp;streamed</span>
 }
 
 // Retry retries m's transient failures under policy: up to
@@ -23468,6 +23503,9 @@ func Meter(m afagent.Model, record func(ctx context.Context, c Call)) afagent.Mo
 // Point Options at another base URL (option.WithBaseURL) to use an
 // OpenAI-compatible gateway. A structured output (Request.Output) is sent as
 // a strict json_schema response_format.
+//
+// ResponsesModel runs agents on the Responses API instead, for reasoning
+// models.
 package afopenai
 
 import (
@@ -23667,7 +23705,279 @@ func apiError(err error) error {
 }
 </pre>
 		
-		<pre class="file" id="file70" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
+		<pre class="file" id="file70" style="display: none">package afopenai
+
+import (
+        "context"
+        "encoding/json"
+        "errors"
+        "fmt"
+        "strings"
+
+        "github.com/openai/openai-go/v3"
+        "github.com/openai/openai-go/v3/option"
+        "github.com/openai/openai-go/v3/packages/param"
+        "github.com/openai/openai-go/v3/responses"
+        "github.com/openai/openai-go/v3/shared"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+// NativeResponses is the Native provider name of messages from the
+// Responses API: their data is the response's output items, as JSON.
+const NativeResponses = "openai-responses"
+
+// ResponsesModel runs agents on OpenAI's Responses API, for models such as
+// reasoning models that are best served there. It implements
+// afagent.Model:
+//
+//        model := &amp;afopenai.ResponsesModel{Model: "o3", Reasoning: shared.ReasoningParam{Effort: shared.ReasoningEffortMedium, Summary: shared.ReasoningSummaryAuto}}
+//
+// It keeps no state on OpenAI's side (store is false): each assistant
+// message keeps the response's output items, reasoning included, in
+// Message.Native, and the next request sends them back. Reasoning summaries
+// stream to Request.OnReasoning, the answer to Request.OnText.
+type ResponsesModel struct {
+        // Client is the API client. When nil, Complete uses one built from
+        // Options, which reads OPENAI_API_KEY from the environment.
+        Client  *openai.Client
+        Options []option.RequestOption
+        // Model is the model ID. It is required.
+        Model string
+        // MaxOutputTokens caps each answer, reasoning included; 0 leaves it to
+        // the model.
+        MaxOutputTokens int64
+        // Reasoning sets a reasoning model's effort and summaries.
+        Reasoning shared.ReasoningParam
+        // Params, when set, adjusts each request before it is sent.
+        Params func(*responses.ResponseNewParams)
+}
+
+var _ afagent.Model = (*ResponsesModel)(nil)
+
+// Complete sends one turn of the conversation to the model.
+func (m *ResponsesModel) Complete(ctx context.Context, req afagent.Request) (afagent.Response, error) {
+        <span class="cov8" title="1">if m.Model == "" </span>{
+                <span class="cov8" title="1">return afagent.Response{}, errors.New("afopenai: ResponsesModel.Model is empty")
+</span>        }
+        <span class="cov8" title="1">params, err := m.params(req)
+        if err != nil </span>{
+                <span class="cov8" title="1">return afagent.Response{}, err
+</span>        }
+        <span class="cov8" title="1">client := m.Client
+        if client == nil </span>{
+                <span class="cov0" title="0">c := openai.NewClient(m.Options...)
+                client = &amp;c
+</span>        }
+        <span class="cov8" title="1">if req.OnText == nil &amp;&amp; req.OnReasoning == nil </span>{
+                <span class="cov8" title="1">r, err := client.Responses.New(ctx, params)
+                if err != nil </span>{
+                        <span class="cov8" title="1">return afagent.Response{}, apiError(err)
+</span>                }
+                <span class="cov8" title="1">return responsesResult(r)</span>
+        }
+        // Someone is listening: stream, and take the final response from the
+        // event that ends the stream.
+        <span class="cov8" title="1">stream := client.Responses.NewStreaming(ctx, params)
+        defer stream.Close()
+        var final *responses.Response
+        for stream.Next() </span>{
+                <span class="cov8" title="1">e := stream.Current()
+                switch e.Type </span>{
+                case "response.output_text.delta":
+                        <span class="cov8" title="1">if req.OnText != nil </span>{
+                                <span class="cov8" title="1">req.OnText(e.AsResponseOutputTextDelta().Delta)
+</span>                        }
+                case "response.reasoning_summary_text.delta":
+                        <span class="cov8" title="1">if req.OnReasoning != nil </span>{
+                                <span class="cov8" title="1">req.OnReasoning(e.AsResponseReasoningSummaryTextDelta().Delta)
+</span>                        }
+                case "response.completed":
+                        <span class="cov8" title="1">r := e.AsResponseCompleted().Response
+                        final = &amp;r</span>
+                case "response.incomplete":
+                        <span class="cov0" title="0">r := e.AsResponseIncomplete().Response
+                        final = &amp;r</span>
+                case "response.failed":
+                        <span class="cov8" title="1">r := e.AsResponseFailed().Response
+                        final = &amp;r</span>
+                case "error":
+                        <span class="cov8" title="1">return afagent.Response{}, fmt.Errorf("afopenai: stream error: %s", e.AsError().Message)</span>
+                }
+        }
+        <span class="cov8" title="1">if err := stream.Err(); err != nil </span>{
+                <span class="cov0" title="0">return afagent.Response{}, apiError(err)
+</span>        }
+        <span class="cov8" title="1">if final == nil </span>{
+                <span class="cov8" title="1">return afagent.Response{}, errors.New("afopenai: the stream ended without a response")
+</span>        }
+        <span class="cov8" title="1">return responsesResult(final)</span>
+}
+
+func (m *ResponsesModel) params(req afagent.Request) (responses.ResponseNewParams, error) {
+        <span class="cov8" title="1">p := responses.ResponseNewParams{Model: shared.ResponsesModel(m.Model), Store: openai.Bool(false), Reasoning: m.Reasoning}
+        if m.MaxOutputTokens &gt; 0 </span>{
+                <span class="cov8" title="1">p.MaxOutputTokens = openai.Int(m.MaxOutputTokens)
+</span>        }
+        <span class="cov8" title="1">if req.System != "" </span>{
+                <span class="cov8" title="1">p.Instructions = openai.String(req.System)
+</span>        }
+        <span class="cov8" title="1">if m.Reasoning.Effort != "" || m.Reasoning.Summary != "" </span>{
+                // Without stored state, reasoning travels back encrypted.
+                <span class="cov8" title="1">p.Include = append(p.Include, responses.ResponseIncludableReasoningEncryptedContent)
+</span>        }
+        <span class="cov8" title="1">var input responses.ResponseInputParam
+        for i, msg := range req.Messages </span>{
+                <span class="cov8" title="1">switch msg.Role </span>{
+                case afagent.User:
+                        <span class="cov8" title="1">input = append(input, responses.ResponseInputItemParamOfMessage(msg.Content, responses.EasyInputMessageRoleUser))</span>
+                case afagent.Assistant:
+                        <span class="cov8" title="1">items, err := assistantItems(msg)
+                        if err != nil </span>{
+                                <span class="cov0" title="0">return p, fmt.Errorf("afopenai: message %d: %w", i, err)
+</span>                        }
+                        <span class="cov8" title="1">input = append(input, items...)</span>
+                case afagent.Tool:
+                        <span class="cov8" title="1">content := msg.Content
+                        if msg.IsError </span>{
+                                <span class="cov8" title="1">content = errorPrefix + content
+</span>                        }
+                        <span class="cov8" title="1">out := responses.ResponseInputItemParamOfFunctionCallOutput(content)
+                        out.OfFunctionCallOutput.CallID = openai.String(msg.ToolCallID)
+                        input = append(input, out)</span>
+                default:
+                        <span class="cov8" title="1">return p, fmt.Errorf("afopenai: message %d has unknown role %q", i, msg.Role)</span>
+                }
+        }
+        <span class="cov8" title="1">p.Input.OfInputItemList = input
+        for _, t := range req.Tools </span>{
+                <span class="cov8" title="1">var schema map[string]any
+                if err := json.Unmarshal(t.Schema, &amp;schema); err != nil </span>{
+                        <span class="cov0" title="0">return p, fmt.Errorf("afopenai: tool %s: schema: %w", t.Name, err)
+</span>                }
+                // Not strict: optional parameters aren't in required, which
+                // strict mode rejects. The tool's decoder checks the arguments.
+                <span class="cov8" title="1">tool := responses.ToolParamOfFunction(t.Name, schema, false)
+                if t.Description != "" </span>{
+                        <span class="cov8" title="1">tool.OfFunction.Description = openai.String(t.Description)
+</span>                }
+                <span class="cov8" title="1">p.Tools = append(p.Tools, tool)</span>
+        }
+        <span class="cov8" title="1">if req.NoToolCalls &amp;&amp; len(p.Tools) &gt; 0 </span>{
+                <span class="cov8" title="1">p.ToolChoice.OfToolChoiceMode = param.NewOpt(responses.ToolChoiceOptionsNone)
+</span>        }
+        <span class="cov8" title="1">if req.Output != nil </span>{
+                <span class="cov8" title="1">var schema map[string]any
+                if err := json.Unmarshal(req.Output.Schema, &amp;schema); err != nil </span>{
+                        <span class="cov0" title="0">return p, fmt.Errorf("afopenai: output %s: schema: %w", req.Output.Name, err)
+</span>                }
+                <span class="cov8" title="1">format := &amp;responses.ResponseFormatTextJSONSchemaConfigParam{Name: req.Output.Name, Schema: schema, Strict: openai.Bool(true)}
+                if req.Output.Description != "" </span>{
+                        <span class="cov8" title="1">format.Description = openai.String(req.Output.Description)
+</span>                }
+                <span class="cov8" title="1">p.Text.Format.OfJSONSchema = format</span>
+        }
+        <span class="cov8" title="1">if m.Params != nil </span>{
+                <span class="cov8" title="1">m.Params(&amp;p)
+</span>        }
+        <span class="cov8" title="1">return p, nil</span>
+}
+
+// assistantItems are the input items of an assistant message: the output
+// items the Responses API gave it, as they were, or else ones built from
+// its text and tool calls, as a message from another provider needs.
+func assistantItems(msg afagent.Message) ([]responses.ResponseInputItemUnionParam, error) {
+        <span class="cov8" title="1">if n := msg.Native; n != nil &amp;&amp; n.Provider == NativeResponses </span>{
+                <span class="cov8" title="1">var raw []json.RawMessage
+                if err := json.Unmarshal(n.Data, &amp;raw); err != nil </span>{
+                        <span class="cov0" title="0">return nil, fmt.Errorf("native output items: %w", err)
+</span>                }
+                <span class="cov8" title="1">items := make([]responses.ResponseInputItemUnionParam, 0, len(raw))
+                for _, r := range raw </span>{
+                        <span class="cov8" title="1">var item struct {
+                                Type             string  `json:"type"`
+                                EncryptedContent *string `json:"encrypted_content"`
+</span>                        }
+                        <span class="cov8" title="1">if err := json.Unmarshal(r, &amp;item); err != nil </span>{
+                                <span class="cov0" title="0">return nil, fmt.Errorf("native output item: %w", err)
+</span>                        }
+                        // Nothing is stored on OpenAI's side, so reasoning can only go
+                        // back encrypted; without that, the API rejects its ID.
+                        <span class="cov8" title="1">if item.Type == "reasoning" &amp;&amp; item.EncryptedContent == nil </span>{
+                                <span class="cov8" title="1">continue</span>
+                        }
+                        <span class="cov8" title="1">items = append(items, param.Override[responses.ResponseInputItemUnionParam](r))</span>
+                }
+                <span class="cov8" title="1">return items, nil</span>
+        }
+        <span class="cov8" title="1">var items []responses.ResponseInputItemUnionParam
+        if msg.Content != "" </span>{
+                <span class="cov8" title="1">items = append(items, responses.ResponseInputItemParamOfMessage(msg.Content, responses.EasyInputMessageRoleAssistant))
+</span>        }
+        <span class="cov8" title="1">for _, c := range msg.ToolCalls </span>{
+                <span class="cov8" title="1">args := c.Arguments
+                if args == "" </span>{
+                        <span class="cov8" title="1">args = "{}"
+</span>                }
+                <span class="cov8" title="1">items = append(items, responses.ResponseInputItemParamOfFunctionCall(args, c.ID, c.Name))</span>
+        }
+        <span class="cov8" title="1">return items, nil</span>
+}
+
+func responsesResult(r *responses.Response) (afagent.Response, error) {
+        <span class="cov8" title="1">resp := afagent.Response{Usage: afagent.Usage{
+                InputTokens:       int(r.Usage.InputTokens),
+                CachedInputTokens: int(r.Usage.InputTokensDetails.CachedTokens),
+                OutputTokens:      int(r.Usage.OutputTokens),
+</span>        }}
+        <span class="cov8" title="1">switch r.Status </span>{
+        case responses.ResponseStatusIncomplete:
+                <span class="cov8" title="1">reason := r.IncompleteDetails.Reason
+                if reason == "content_filter" </span>{
+                        <span class="cov8" title="1">return resp, fmt.Errorf("afopenai: incomplete: %s: %w", reason, afagent.ErrRefused)
+</span>                }
+                <span class="cov8" title="1">return resp, fmt.Errorf("afopenai: incomplete: %s: %w", reason, afagent.ErrTruncated)</span>
+        case responses.ResponseStatusFailed:
+                <span class="cov8" title="1">msg := r.Error.Message
+                if msg == "" </span>{
+                        <span class="cov8" title="1">msg = "no reason given"
+</span>                }
+                <span class="cov8" title="1">return resp, fmt.Errorf("afopenai: response failed: %s", msg)</span>
+        case responses.ResponseStatusCancelled:
+                <span class="cov8" title="1">return resp, errors.New("afopenai: response cancelled")</span>
+        }
+        <span class="cov8" title="1">msg := afagent.Message{Role: afagent.Assistant}
+        var text strings.Builder
+        raw := make([]json.RawMessage, 0, len(r.Output))
+        for _, item := range r.Output </span>{
+                <span class="cov8" title="1">raw = append(raw, json.RawMessage(item.RawJSON()))
+                switch item.Type </span>{
+                case "message":
+                        <span class="cov8" title="1">for _, c := range item.AsMessage().Content </span>{
+                                <span class="cov8" title="1">switch c.Type </span>{
+                                case "output_text":
+                                        <span class="cov8" title="1">text.WriteString(c.Text)</span>
+                                case "refusal":
+                                        <span class="cov8" title="1">return resp, fmt.Errorf("afopenai: %w: %s", afagent.ErrRefused, c.Refusal)</span>
+                                }
+                        }
+                case "function_call":
+                        <span class="cov8" title="1">fc := item.AsFunctionCall()
+                        msg.ToolCalls = append(msg.ToolCalls, afagent.ToolCall{ID: fc.CallID, Name: fc.Name, Arguments: fc.Arguments})</span>
+                }
+        }
+        <span class="cov8" title="1">msg.Content = text.String()
+        data, err := json.Marshal(raw)
+        if err != nil </span>{
+                <span class="cov0" title="0">return resp, err
+</span>        }
+        <span class="cov8" title="1">msg.Native = &amp;afagent.Native{Provider: NativeResponses, Data: data}
+        resp.Message = msg
+        return resp, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file71" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
 // transcripts, and an inbox of messages waiting for a thread's agent, sent by
 // users or by other agents. Everything an agent run needs survives a restart,
 // so any server can pick a thread up.
@@ -23904,7 +24214,7 @@ func sameStart(msgs, prefix []afagent.Message) bool {
 }
 </pre>
 		
-		<pre class="file" id="file71" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
+		<pre class="file" id="file72" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
 // expects. Run it against an adapter's test database:
 //
 //        func TestStore(t *testing.T) {
@@ -24194,7 +24504,7 @@ func sameJSON(data []byte, want string) bool {
 </span>}
 </pre>
 		
-		<pre class="file" id="file72" style="display: none">package afthread
+		<pre class="file" id="file73" style="display: none">package afthread
 
 import (
         "context"
@@ -24514,7 +24824,7 @@ func (m *Memory) Inbox(owner, id string) []Incoming {
 }
 </pre>
 		
-		<pre class="file" id="file73" style="display: none">package afthread
+		<pre class="file" id="file74" style="display: none">package afthread
 
 import (
         "context"
@@ -24637,7 +24947,7 @@ func (m *Messenger) List(ctx context.Context) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file74" style="display: none">package afthread
+		<pre class="file" id="file75" style="display: none">package afthread
 
 import (
         "context"
@@ -24763,7 +25073,7 @@ func errString(err error) string {
 }
 </pre>
 		
-		<pre class="file" id="file75" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file76" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -25192,7 +25502,7 @@ func (e *Error) Error() string { <span class="cov0" title="0">return e.Msg }</sp
 func (e *Error) Unwrap() error { <span class="cov0" title="0">return e.Err }</span>
 </pre>
 		
-		<pre class="file" id="file76" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file77" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
