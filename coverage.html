@@ -189,7 +189,7 @@
 				
 				<option value="file66">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (90.6%)</option>
 				
-				<option value="file67">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.9%)</option>
+				<option value="file67">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.4%)</option>
 				
 				<option value="file68">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (100.0%)</option>
 				
@@ -197,7 +197,7 @@
 				
 				<option value="file70">github.com/omniaura/agentflow/runtime/afopenai/responses.go (91.7%)</option>
 				
-				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.7%)</option>
+				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.2%)</option>
 				
 				<option value="file72">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
 				
@@ -207,11 +207,13 @@
 				
 				<option value="file75">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
 				
-				<option value="file76">github.com/omniaura/agentflow/runtime/afthread/worker.go (93.2%)</option>
+				<option value="file76">github.com/omniaura/agentflow/runtime/afthread/server.go (94.1%)</option>
 				
-				<option value="file77">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				<option value="file77">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
 				
-				<option value="file78">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file78">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				
+				<option value="file79">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -22030,7 +22032,15 @@ type Message struct {
         // adapter sends it back as is, keeping what Message can't express,
         // such as thinking blocks; other providers ignore it.
         Native *Native `json:"native,omitempty"`
+        // Source says who wrote a user message the user didn't, such as
+        // SourceLoop, so a transcript shown to the user can leave it out. The
+        // model sees it as any user message.
+        Source string `json:"source,omitempty"`
 }
+
+// SourceLoop is the Source of the loop's own messages, such as asking the
+// model again after Check rejected its answer.
+const SourceLoop = "loop"
 
 // Native is a message as a provider encodes it.
 type Native struct {
@@ -22260,10 +22270,13 @@ func Nest(ctx context.Context) (context.Context, error) {
 
 type eventsKey struct{}
 
-// observer is a WithEvents func, for the loops at its depth.
+// observer is a WithEvents or WithStream func, for the loops at its
+// depth.
 type observer struct {
         depth int
         fn    func(Event)
+        // text is whether fn wants streamed text and reasoning.
+        text bool
 }
 
 // WithEvents returns ctx with fn also seeing the events of the loops run
@@ -22273,22 +22286,33 @@ type observer struct {
 // which fn doesn't see. A store recording runs uses it, so the agents it
 // runs need no wiring. Like OnEvent, fn must be safe for concurrent use.
 func WithEvents(ctx context.Context, fn func(Event)) context.Context {
-        <span class="cov8" title="1">d, _ := ctx.Value(depthKey{}).(int)
-        obs, _ := ctx.Value(eventsKey{}).([]observer)
-        return context.WithValue(ctx, eventsKey{}, append(obs[:len(obs):len(obs)], observer{depth: d, fn: fn}))
+        <span class="cov8" title="1">return withObserver(ctx, fn, false)
 </span>}
 
-// observers returns the WithEvents funcs for a loop run with ctx.
-func observers(ctx context.Context) []func(Event) {
+// WithStream is WithEvents with streamed text and reasoning too, for
+// streaming a run to a client: adapters stream for it.
+func WithStream(ctx context.Context, fn func(Event)) context.Context {
+        <span class="cov8" title="1">return withObserver(ctx, fn, true)
+</span>}
+
+func withObserver(ctx context.Context, fn func(Event), text bool) context.Context {
         <span class="cov8" title="1">d, _ := ctx.Value(depthKey{}).(int)
         obs, _ := ctx.Value(eventsKey{}).([]observer)
-        var fns []func(Event)
+        return context.WithValue(ctx, eventsKey{}, append(obs[:len(obs):len(obs)], observer{depth: d, fn: fn, text: text}))
+</span>}
+
+// observers returns the WithEvents and WithStream funcs for a loop run
+// with ctx.
+func observers(ctx context.Context) []observer {
+        <span class="cov8" title="1">d, _ := ctx.Value(depthKey{}).(int)
+        obs, _ := ctx.Value(eventsKey{}).([]observer)
+        var out []observer
         for _, o := range obs </span>{
                 <span class="cov8" title="1">if o.depth == d </span>{
-                        <span class="cov8" title="1">fns = append(fns, o.fn)
+                        <span class="cov8" title="1">out = append(out, o)
 </span>                }
         }
-        <span class="cov8" title="1">return fns</span>
+        <span class="cov8" title="1">return out</span>
 }
 
 // ErrMaxToolCalls means the model kept calling tools after MaxToolCalls
@@ -22342,22 +22366,26 @@ type Loop struct {
 // context, the Result holds the conversation so far.
 func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
         <span class="cov8" title="1">res := Result{Messages: append([]Message(nil), messages...)}
-</span>        // Streamed text goes to OnEvent only: WithEvents funcs don't want it.
+</span>        // Streamed text goes to OnEvent and WithStream funcs, not WithEvents
+        // funcs: the model streams only when someone wants it.
         <span class="cov8" title="1">streaming := l.OnEvent != nil
-        if fns := observers(ctx); len(fns) &gt; 0 </span>{
+        if obs := observers(ctx); len(obs) &gt; 0 </span>{
                 <span class="cov8" title="1">copied, own := *l, l.OnEvent
                 copied.OnEvent = func(e Event) </span>{
                         <span class="cov8" title="1">if own != nil </span>{
                                 <span class="cov8" title="1">own(e)
 </span>                        }
-                        <span class="cov8" title="1">if e.Kind == TextDelta || e.Kind == ReasoningDelta </span>{
-                                <span class="cov8" title="1">return
-</span>                        }
-                        <span class="cov8" title="1">for _, fn := range fns </span>{
-                                <span class="cov8" title="1">fn(e)
-</span>                        }
+                        <span class="cov8" title="1">text := e.Kind == TextDelta || e.Kind == ReasoningDelta
+                        for _, o := range obs </span>{
+                                <span class="cov8" title="1">if o.text || !text </span>{
+                                        <span class="cov8" title="1">o.fn(e)
+</span>                                }
+                        }
                 }
-                <span class="cov8" title="1">l = &amp;copied</span>
+                <span class="cov8" title="1">l = &amp;copied
+                for _, o := range obs </span>{
+                        <span class="cov8" title="1">streaming = streaming || o.text
+</span>                }
         }
         <span class="cov8" title="1">maxTurns := l.MaxTurns
         if maxTurns &lt;= 0 </span>{
@@ -22439,7 +22467,7 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
                                         // No turn is left to ask again: end on the rejected answer.
                                         <span class="cov8" title="1">return res, fmt.Errorf("%w: the last answer was rejected: %w", ErrMaxTurns, rejected)
 </span>                                }
-                                <span class="cov8" title="1">res.Messages = append(res.Messages, Message{Role: User, Content: fmt.Sprintf("Your answer was rejected: %v. Answer again.", rejected)})
+                                <span class="cov8" title="1">res.Messages = append(res.Messages, Message{Role: User, Content: fmt.Sprintf("Your answer was rejected: %v. Answer again.", rejected), Source: SourceLoop})
                                 continue</span>
                         }
                         <span class="cov8" title="1">res.Final = resp.Message.Content
@@ -22927,6 +22955,9 @@ func Summarize(model afagent.Model) Summarizer {
 // SummaryPrefix starts the message Fold puts in place of what it folded.
 const SummaryPrefix = "[Summary of the earlier conversation, compacted to save context]\n"
 
+// SourceSummary is the Source of that message: the user didn't write it.
+const SourceSummary = "summary"
+
 // Fold replaces the messages between the first one, the request, and the
 // last keep messages with one user message holding their summary. The
 // tail starts at a round boundary, never between a tool call and its
@@ -22945,7 +22976,7 @@ func Fold(ctx context.Context, msgs []afagent.Message, keep int, summarize Summa
         if err != nil </span>{
                 <span class="cov8" title="1">return nil, err
 </span>        }
-        <span class="cov8" title="1">out := []afagent.Message{msgs[0], {Role: afagent.User, Content: SummaryPrefix + summary}}
+        <span class="cov8" title="1">out := []afagent.Message{msgs[0], {Role: afagent.User, Content: SummaryPrefix + summary, Source: SourceSummary}}
         return append(out, msgs[start:]...), nil</span>
 }
 
@@ -23222,6 +23253,7 @@ import (
         "strconv"
         "strings"
         "sync"
+        "time"
 
         "github.com/omniaura/go-kit/errs"
 )
@@ -23576,9 +23608,18 @@ func quality(params string) float64 {
 // EventStream writes server-sent events. Its methods are safe to call from
 // several goroutines.
 type EventStream struct {
-        mu sync.Mutex
-        w  http.ResponseWriter
-        rc *http.ResponseController
+        // WriteTimeout, when set, bounds each event's write, so a client that
+        // stops reading can't block the sender for longer. After a write
+        // fails, the stream writes nothing more and Send returns that error.
+        // It needs a ResponseWriter that can set write deadlines; middleware
+        // that wraps one should implement Unwrap, as http.ResponseController
+        // expects. Writers that can't, such as a recorder, write without one.
+        WriteTimeout time.Duration
+
+        mu     sync.Mutex
+        w      http.ResponseWriter
+        rc     *http.ResponseController
+        broken error
 }
 
 // NewEventStream starts a 200 text/event-stream response on w.
@@ -23602,13 +23643,54 @@ func (s *EventStream) Send(event string, data any) error {
 </span>        }
         <span class="cov8" title="1">s.mu.Lock()
         defer s.mu.Unlock()
-        if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", event, b); err != nil </span>{
-                <span class="cov0" title="0">return err
+        if s.broken != nil </span>{
+                <span class="cov8" title="1">return s.broken
+</span>        }
+        <span class="cov8" title="1">if s.WriteTimeout &gt; 0 </span>{
+                // Writers that can't time out, such as a recorder, never block.
+                <span class="cov8" title="1">if err := s.rc.SetWriteDeadline(time.Now().Add(s.WriteTimeout)); err != nil &amp;&amp; !errors.Is(err, http.ErrNotSupported) </span>{
+                        <span class="cov8" title="1">s.broken = err
+                        return err
+</span>                }
+        }
+        <span class="cov8" title="1">if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", event, b); err != nil </span>{
+                <span class="cov8" title="1">s.broken = err
+                return err
 </span>        }
         <span class="cov8" title="1">if err := s.rc.Flush(); err != nil &amp;&amp; !errors.Is(err, http.ErrNotSupported) </span>{
-                <span class="cov0" title="0">return err
+                <span class="cov0" title="0">s.broken = err
+                return err
 </span>        }
+        <span class="cov8" title="1">if s.WriteTimeout &gt; 0 </span>{
+                // The connection may serve another request after this one: leave
+                // it no deadline.
+                <span class="cov8" title="1">if err := s.rc.SetWriteDeadline(time.Time{}); err != nil &amp;&amp; !errors.Is(err, http.ErrNotSupported) </span>{
+                        <span class="cov0" title="0">s.broken = err
+                        return err
+</span>                }
+        }
         <span class="cov8" title="1">return nil</span>
+}
+
+// ErrStreamClosed is what Send returns after Close.
+var ErrStreamClosed = errors.New("afhttp: the event stream is closed")
+
+// Close ends the stream: it fails a write in progress, waits for it, and
+// Send writes nothing after it. Call it before the handler returns when other
+// goroutines may still send, since the ResponseWriter is done then. Failing
+// the write takes a ResponseWriter that can set write deadlines, as
+// WriteTimeout does; with one that can't, Close waits for the write.
+func (s *EventStream) Close() {
+        // A write stalled on a client that stopped reading would hold the lock;
+        // this fails it now.
+        <span class="cov8" title="1">_ = s.rc.SetWriteDeadline(time.Now())
+        s.mu.Lock()
+        defer s.mu.Unlock()
+        if s.broken == nil </span>{
+                <span class="cov8" title="1">s.broken = ErrStreamClosed
+</span>        }
+        // The response may still end well, and the connection serve another.
+        <span class="cov8" title="1">_ = s.rc.SetWriteDeadline(time.Time{})</span>
 }
 
 // SendError writes an error event whose data is the client view of err,
@@ -24348,12 +24430,13 @@ type Store interface {
 }
 
 // Message is what the agent sees of an incoming message: its text, marked
-// with the sender when another agent sent it.
+// with the sender when another agent sent it, whose name is then in Source
+// as "agent:&lt;name&gt;".
 func (in Incoming) Message() afagent.Message {
         <span class="cov8" title="1">if in.From == "" </span>{
                 <span class="cov8" title="1">return afagent.Message{Role: afagent.User, Content: in.Content}
 </span>        }
-        <span class="cov8" title="1">return afagent.Message{Role: afagent.User, Content: fmt.Sprintf("[message from the %s agent]\n%s", in.From, in.Content)}</span>
+        <span class="cov8" title="1">return afagent.Message{Role: afagent.User, Content: fmt.Sprintf("[message from the %s agent]\n%s", in.From, in.Content), Source: "agent:" + in.From}</span>
 }
 
 // Agent runs an agent on a conversation with before as its BeforeTurn.
@@ -24455,12 +24538,27 @@ func Run(ctx context.Context, s Store, owner, id string, agent Agent) (afagent.R
                 }
                 <span class="cov8" title="1">return msgs, save(ctx, msgs)</span>
         }
-        <span class="cov8" title="1">res, runErr := agent(ctx, msgs, before)
+        <span class="cov8" title="1">res, runErr := runAgent(ctx, agent, msgs, before)
         var saveErr error
         if len(res.Messages) &gt; 0 </span>{
                 <span class="cov8" title="1">saveErr = save(context.WithoutCancel(ctx), res.Messages)
 </span>        }
         <span class="cov8" title="1">return done(res, errors.Join(runErr, saveErr))</span>
+}
+
+// runAgent runs agent, turning a panic into its error, so the run fails
+// like any other: its messages are finished and the run record ended.
+func runAgent(ctx context.Context, agent Agent, msgs []afagent.Message, before BeforeTurn) (res afagent.Result, err error) {
+        <span class="cov8" title="1">defer func() </span>{
+                <span class="cov8" title="1">if p := recover(); p != nil </span>{
+                        <span class="cov8" title="1">if e, ok := p.(error); ok </span>{
+                                <span class="cov8" title="1">err = fmt.Errorf("afthread: the agent panicked: %w", e)
+</span>                        } else {
+                                <span class="cov8" title="1">err = fmt.Errorf("afthread: the agent panicked: %v", p)
+</span>                        }
+                }
+        }()
+        <span class="cov8" title="1">return agent(ctx, msgs, before)</span>
 }
 
 func finish(ctx context.Context, s Store, owner, id string, claimed []Incoming, failure error) error {
@@ -25468,6 +25566,352 @@ import (
         "crypto/rand"
         "errors"
         "fmt"
+        "net/http"
+        "strings"
+        "sync"
+        "time"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+        "github.com/omniaura/agentflow/runtime/afhttp"
+        "github.com/omniaura/go-kit/errs"
+)
+
+// Server serves threads over HTTP, as a chat client uses them: it sends a
+// message to a thread's agent, which answers in the background, and reads
+// the conversation back. Create threads with Store.Create, such as when a
+// user starts a chat.
+//
+//        srv := &amp;afthread.Server{Store: store, Worker: worker, Owner: userID}
+//        srv.Register(mux, "/threads")
+//        ...
+//        httpServer.Shutdown(ctx)
+//        srv.Shutdown(ctx)
+type Server struct {
+        Store Store
+        // Worker answers sent messages. Nil leaves them queued, for workers
+        // of your own.
+        Worker *Worker
+        // Owner authenticates the request and returns whose threads it may
+        // use. Its error fails the request as it is when it is an
+        // *errs.Error; wrap authentication failures with afhttp.Unauthorized.
+        Owner func(r *http.Request) (string, error)
+        // MaxBytes caps the request body; 0 means 1 MiB.
+        MaxBytes int64
+        // OnError writes a failed request's error; nil means afhttp.WriteError.
+        OnError func(w http.ResponseWriter, r *http.Request, err error)
+        // OnDrainError, when set, gets the error of a background Drain: a run
+        // that failed, or a store that did.
+        OnDrainError func(ctx context.Context, owner, thread string, err error)
+        // WriteTimeout bounds each event's write to a streaming client, so one
+        // that stops reading can't hold up the run: past it, the client gets
+        // no more events and the run goes on. 0 means 10 seconds.
+        WriteTimeout time.Duration
+
+        wg       sync.WaitGroup
+        once     sync.Once
+        life     context.Context
+        shutdown context.CancelFunc
+        mu       sync.Mutex
+        closing  bool
+}
+
+// errShuttingDown refuses messages once Shutdown has begun.
+var errShuttingDown = errs.NewFactory(http.StatusServiceUnavailable, "the server is shutting down", errs.WithCode("shutting_down"), errs.WithAction(errs.ActionRetry))
+
+// SendRequest is the body of POST {prefix}/{thread}/messages.
+type SendRequest struct {
+        // Message is the user's new message.
+        Message string `json:"message"`
+        // Key makes sending idempotent, as a client retrying a request needs:
+        // a key sent before returns that message. The Idempotency-Key header
+        // sets it too.
+        Key string `json:"key,omitempty"`
+}
+
+// SentMessage is a queued message, as POST {prefix}/{thread}/messages
+// answers. Why a failed message failed stays on the server: it may hold a
+// provider's or the database's error.
+type SentMessage struct {
+        ID     int64  `json:"id"`
+        Key    string `json:"key"`
+        Status Status `json:"status"`
+}
+
+// ThreadMessage is a message of the conversation, as a client sees it.
+type ThreadMessage struct {
+        // Role is "user" or "assistant".
+        Role    string `json:"role"`
+        Content string `json:"content"`
+}
+
+// ThreadMessages is the answer to GET {prefix}/{thread}/messages.
+type ThreadMessages struct {
+        Messages []ThreadMessage `json:"messages"`
+}
+
+// Register adds to mux, under prefix such as "/threads":
+//
+//        POST {prefix}/{thread}/messages  queues a SendRequest for the thread's agent: 202 and the SentMessage
+//        GET  {prefix}/{thread}/messages  the conversation: 200 and ThreadMessages
+//
+// With a Worker, the agent answers in the background. A client sending
+// Accept: text/event-stream instead gets the run as server-sent events:
+// "queued" with the SentMessage, the agent's events as afagent.ClientEvent
+// names them ("text", "tool_called", ...), then "done" with the
+// SentMessage as it ended. When another worker holds the thread, "done"
+// comes at once with the message still queued: that worker answers it.
+// A key sent before, for a message already answered, gets only "done".
+func (s *Server) Register(mux *http.ServeMux, prefix string) {
+        <span class="cov8" title="1">if s.Owner == nil </span>{
+                <span class="cov8" title="1">panic("afthread: Server.Owner is not set")</span>
+        }
+        <span class="cov8" title="1">prefix = strings.TrimSuffix(prefix, "/")
+        mux.HandleFunc("POST "+prefix+"/{thread}/messages", s.send)
+        mux.HandleFunc("GET "+prefix+"/{thread}/messages", s.messages)</span>
+}
+
+// Shutdown waits for the runs the server started to finish, like
+// http.Server.Shutdown: call it after that, so no request starts another.
+// If ctx ends first, it cancels them, which fails their messages, and
+// returns ctx's error without waiting for them to stop.
+func (s *Server) Shutdown(ctx context.Context) error {
+        <span class="cov8" title="1">s.init()
+</span>        // No request may start a run once Wait may be waiting.
+        <span class="cov8" title="1">s.mu.Lock()
+        s.closing = true
+        s.mu.Unlock()
+        done := make(chan struct{})
+        go func() </span>{
+                <span class="cov8" title="1">s.wg.Wait()
+                close(done)
+</span>        }()
+        <span class="cov8" title="1">select </span>{
+        case &lt;-done:
+                <span class="cov8" title="1">return nil</span>
+        case &lt;-ctx.Done():
+                <span class="cov8" title="1">select </span>{
+                case &lt;-done:
+                        // Both were ready: the runs finished in time.
+                        <span class="cov0" title="0">return nil</span>
+                default:<span class="cov8" title="1"></span>
+                }
+                // Cancellation is cooperative: a run may take a while to stop, and
+                // Shutdown doesn't wait for it past ctx.
+                <span class="cov8" title="1">s.shutdown()
+                return ctx.Err()</span>
+        }
+}
+
+// enter counts a request that may start a run, unless Shutdown has begun.
+func (s *Server) enter() bool {
+        <span class="cov8" title="1">s.mu.Lock()
+        defer s.mu.Unlock()
+        if s.closing </span>{
+                <span class="cov8" title="1">return false
+</span>        }
+        <span class="cov8" title="1">s.wg.Add(1)
+        return true</span>
+}
+
+func (s *Server) init() {
+        <span class="cov8" title="1">s.once.Do(func() </span>{ <span class="cov8" title="1">s.life, s.shutdown = context.WithCancel(context.Background()) }</span>)
+}
+
+// detach returns a ctx for a run started by a request: it keeps the
+// request's values but not its cancellation, since a client that goes away
+// mustn't stop the run, and Shutdown can cancel it.
+func (s *Server) detach(ctx context.Context) (context.Context, context.CancelFunc) {
+        <span class="cov8" title="1">s.init()
+        ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+        stop := context.AfterFunc(s.life, cancel)
+        return ctx, func() </span>{
+                <span class="cov8" title="1">stop()
+                cancel()
+</span>        }
+}
+
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+        <span class="cov8" title="1">if errors.Is(err, ErrNotFound) </span>{
+                <span class="cov8" title="1">err = afhttp.ErrNotFound.New(r.Context()).AddError(err)
+</span>        }
+        <span class="cov8" title="1">if s.OnError != nil </span>{
+                <span class="cov0" title="0">s.OnError(w, r, err)
+                return
+</span>        }
+        <span class="cov8" title="1">afhttp.WriteError(w, r, err)</span>
+}
+
+func (s *Server) send(w http.ResponseWriter, r *http.Request) {
+        <span class="cov8" title="1">ctx := r.Context()
+        if !s.enter() </span>{
+                <span class="cov8" title="1">s.fail(w, r, errShuttingDown.New(ctx))
+                return
+</span>        }
+        <span class="cov8" title="1">defer s.wg.Done()
+        owner, err := s.Owner(r)
+        if err != nil </span>{
+                <span class="cov8" title="1">s.fail(w, r, err)
+                return
+</span>        }
+        <span class="cov8" title="1">maxBytes := s.MaxBytes
+        if maxBytes &lt;= 0 </span>{
+                <span class="cov8" title="1">maxBytes = 1 &lt;&lt; 20
+</span>        }
+        <span class="cov8" title="1">var body SendRequest
+        if err := afhttp.DecodeBody(w, r, maxBytes, &amp;body); err != nil </span>{
+                <span class="cov8" title="1">s.fail(w, r, err)
+                return
+</span>        }
+        <span class="cov8" title="1">if strings.TrimSpace(body.Message) == "" </span>{
+                <span class="cov8" title="1">s.fail(w, r, afhttp.ErrInvalidRequest.New(ctx).Field("message", "is required"))
+                return
+</span>        }
+        <span class="cov8" title="1">key := body.Key
+        if key == "" </span>{
+                <span class="cov8" title="1">key = r.Header.Get("Idempotency-Key")
+</span>        }
+        <span class="cov8" title="1">if key == "" </span>{
+                // A key of our own, to look the message up once it is answered.
+                <span class="cov8" title="1">key = rand.Text()
+</span>        }
+        <span class="cov8" title="1">thread := r.PathValue("thread")
+        in, err := s.Store.Send(ctx, owner, thread, Incoming{Key: key, Content: body.Message})
+        if err != nil </span>{
+                <span class="cov8" title="1">s.fail(w, r, err)
+                return
+</span>        }
+        <span class="cov8" title="1">if s.Worker == nil || !afhttp.WantsEventStream(r) </span>{
+                <span class="cov8" title="1">if s.Worker != nil </span>{
+                        <span class="cov8" title="1">s.drain(ctx, owner, thread)
+</span>                }
+                <span class="cov8" title="1">afhttp.WriteJSON(w, r, http.StatusAccepted, sent(in))
+                return</span>
+        }
+        <span class="cov8" title="1">stream := afhttp.NewEventStream(w)
+        stream.WriteTimeout = s.WriteTimeout
+        if stream.WriteTimeout &lt;= 0 </span>{
+                <span class="cov8" title="1">stream.WriteTimeout = 10 * time.Second
+</span>        }
+        // The run goes on in the background when the client goes away or stops
+        // reading; this request then ends, and the stream writes no more.
+        <span class="cov8" title="1">var gone sync.Once
+        broken := make(chan struct{})
+        if in.Status == Done || in.Status == Failed </span>{
+                // A key sent before, for a message already answered: there is no
+                // run to stream. One still started may be a crashed worker's,
+                // which draining reclaims.
+                <span class="cov8" title="1">stream.Send("done", sent(in))
+                return
+</span>        }
+        <span class="cov8" title="1">if stream.Send("queued", sent(in)) != nil </span>{
+                <span class="cov8" title="1">gone.Do(func() </span>{ <span class="cov8" title="1">close(broken) }</span>)
+        }
+        <span class="cov8" title="1">run, cancel := s.detach(ctx)
+        run = afagent.WithStream(run, func(e afagent.Event) </span>{
+                <span class="cov8" title="1">if name, data, ok := afagent.ClientEvent(e); ok </span>{
+                        <span class="cov8" title="1">if stream.Send(name, data) != nil </span>{
+                                <span class="cov8" title="1">gone.Do(func() </span>{ <span class="cov8" title="1">close(broken) }</span>)
+                        }
+                }
+        })
+        <span class="cov8" title="1">done := make(chan struct{})
+        s.wg.Go(func() </span>{
+                <span class="cov8" title="1">defer close(done)
+                defer cancel()
+                s.drainNow(run, owner, thread)
+</span>        })
+        <span class="cov8" title="1">select </span>{
+        case &lt;-done:<span class="cov8" title="1"></span>
+        case &lt;-ctx.Done():
+                <span class="cov8" title="1">stream.Close()
+                return</span>
+        case &lt;-broken:
+                <span class="cov8" title="1">stream.Close()
+                return</span>
+        }
+        // Sending the key again looks the message up.
+        <span class="cov8" title="1">in, err = s.Store.Send(context.WithoutCancel(ctx), owner, thread, Incoming{Key: key, Content: body.Message})
+        if err != nil </span>{
+                <span class="cov0" title="0">stream.SendError(ctx, err)
+                return
+</span>        }
+        <span class="cov8" title="1">stream.Send("done", sent(in))</span>
+}
+
+// drain answers the thread's messages in the background.
+func (s *Server) drain(ctx context.Context, owner, thread string) {
+        <span class="cov8" title="1">ctx, cancel := s.detach(ctx)
+        s.wg.Go(func() </span>{
+                <span class="cov8" title="1">defer cancel()
+                s.drainNow(ctx, owner, thread)
+</span>        })
+}
+
+// drainNow runs Worker.Drain in a goroutine of the server's, where a panic
+// would end the process: it reports one as an error instead.
+func (s *Server) drainNow(ctx context.Context, owner, thread string) {
+        <span class="cov8" title="1">defer func() </span>{
+                <span class="cov8" title="1">if p := recover(); p != nil </span>{
+                        <span class="cov0" title="0">s.reportDrain(ctx, owner, thread, fmt.Errorf("afthread: draining the thread panicked: %v", p))
+</span>                }
+        }()
+        <span class="cov8" title="1">if err := s.Worker.Drain(ctx, owner, thread); err != nil </span>{
+                <span class="cov8" title="1">s.reportDrain(ctx, owner, thread, err)
+</span>        }
+}
+
+// reportDrain hands err to OnDrainError, ignoring a panic in it.
+func (s *Server) reportDrain(ctx context.Context, owner, thread string, err error) {
+        <span class="cov8" title="1">if s.OnDrainError == nil </span>{
+                <span class="cov8" title="1">return
+</span>        }
+        <span class="cov8" title="1">defer func() </span>{ <span class="cov8" title="1">_ = recover() }</span>()
+        <span class="cov8" title="1">s.OnDrainError(context.WithoutCancel(ctx), owner, thread, err)</span>
+}
+
+func sent(in Incoming) SentMessage {
+        <span class="cov8" title="1">return SentMessage{ID: in.ID, Key: in.Key, Status: in.Status}
+</span>}
+
+func (s *Server) messages(w http.ResponseWriter, r *http.Request) {
+        <span class="cov8" title="1">owner, err := s.Owner(r)
+        if err != nil </span>{
+                <span class="cov0" title="0">s.fail(w, r, err)
+                return
+</span>        }
+        <span class="cov8" title="1">msgs, err := s.Store.Transcript(r.Context(), owner, r.PathValue("thread"))
+        if err != nil </span>{
+                <span class="cov8" title="1">s.fail(w, r, err)
+                return
+</span>        }
+        <span class="cov8" title="1">afhttp.WriteJSON(w, r, http.StatusOK, ThreadMessages{Messages: clientView(msgs)})</span>
+}
+
+// clientView is the conversation a client sees: the user's messages and
+// the agent's answers. Tool calls and results stay on the server, as
+// afagent.ClientEvent keeps them, and so do user messages the user didn't
+// write (a Source): the loop's prompts, other agents' messages, summaries.
+func clientView(msgs []afagent.Message) []ThreadMessage {
+        <span class="cov8" title="1">out := []ThreadMessage{}
+        for _, m := range msgs </span>{
+                <span class="cov8" title="1">switch </span>{
+                case m.Role == afagent.User &amp;&amp; m.Source == "":
+                        <span class="cov8" title="1">out = append(out, ThreadMessage{Role: "user", Content: m.Content})</span>
+                case m.Role == afagent.Assistant &amp;&amp; m.Content != "":
+                        <span class="cov8" title="1">out = append(out, ThreadMessage{Role: "assistant", Content: m.Content})</span>
+                }
+        }
+        <span class="cov8" title="1">return out</span>
+}
+</pre>
+		
+		<pre class="file" id="file77" style="display: none">package afthread
+
+import (
+        "context"
+        "crypto/rand"
+        "errors"
+        "fmt"
         "sync"
         "time"
 
@@ -25530,7 +25974,15 @@ type Worker struct {
 // them. If the lease is lost mid-run, the run stops with ErrLeaseLost.
 // A run's error fails the messages it claimed, and Drain goes on to the
 // ones queued since; it returns the runs' errors joined.
-func (w *Worker) Drain(ctx context.Context, owner, id string) error {
+func (w *Worker) Drain(ctx context.Context, owner, id string) (err error) {
+        // Leasing is outside run's recover; a store's panic there is an error
+        // too.
+        <span class="cov8" title="1">var failed error
+        defer func() </span>{
+                <span class="cov8" title="1">if p := recover(); p != nil </span>{
+                        <span class="cov8" title="1">err = errors.Join(failed, panicError(id, p))
+</span>                }
+        }()
         <span class="cov8" title="1">locker, ok := w.Store.(Locker)
         if !ok </span>{
                 <span class="cov8" title="1">return fmt.Errorf("afthread: Worker's Store, %T, doesn't implement Locker", w.Store)
@@ -25543,7 +25995,7 @@ func (w *Worker) Drain(ctx context.Context, owner, id string) error {
                 <span class="cov8" title="1">lease = DefaultLease
 </span>        }
         <span class="cov8" title="1">worker := rand.Text()
-        var failed error
+        panicked := false
         for </span>{
                 <span class="cov8" title="1">held, err := locker.Lock(ctx, owner, id, worker, lease)
                 if err != nil || !held </span>{
@@ -25560,6 +26012,13 @@ func (w *Worker) Drain(ctx context.Context, owner, id string) error {
                         <span class="cov8" title="1">return errors.Join(failed, stop.err)
 </span>                }
                 <span class="cov8" title="1">failed = errors.Join(failed, err)
+                var p *runPanic
+                if errors.As(err, &amp;p) &amp;&amp; panicked </span>{
+                        // Twice in a row: the next run would panic the same way. The
+                        // messages stay queued for a later Drain.
+                        <span class="cov8" title="1">return failed
+</span>                }
+                <span class="cov8" title="1">panicked = errors.As(err, &amp;p)
                 if !queued || ctx.Err() != nil </span>{
                         <span class="cov8" title="1">return errors.Join(failed, ctx.Err())
 </span>                }
@@ -25571,8 +26030,52 @@ type stopError struct{ err error }
 
 func (e *stopError) Error() string { <span class="cov0" title="0">return e.err.Error() }</span>
 
-// run answers the queued messages once, under the lease, renewing it.
-func (w *Worker) run(ctx context.Context, locker Locker, owner, id, worker string, lease time.Duration) error {
+// runPanic is a panic in Run, after which its messages are queued again.
+type runPanic struct{ err error }
+
+func (e *runPanic) Error() string { <span class="cov8" title="1">return e.err.Error() }</span>
+func (e *runPanic) Unwrap() error { <span class="cov8" title="1">return e.err }</span>
+
+// panicError is p as an error, wrapping p when it is one.
+func panicError(id string, p any) error {
+        <span class="cov8" title="1">if e, ok := p.(error); ok </span>{
+                <span class="cov8" title="1">return fmt.Errorf("afthread: thread %s: panic: %w", id, e)
+</span>        }
+        <span class="cov8" title="1">return fmt.Errorf("afthread: thread %s: panic: %v", id, p)</span>
+}
+
+// reclaim queues the thread's started messages again after a panic in
+// Run. It runs in run's recover, so it recovers a panic of its own: Drain
+// must still let go of the lease.
+func (w *Worker) reclaim(ctx context.Context, owner, id string) (err error) {
+        <span class="cov8" title="1">defer func() </span>{
+                <span class="cov8" title="1">if p := recover(); p != nil </span>{
+                        <span class="cov8" title="1">err = panicError(id, p)
+</span>                }
+        }()
+        <span class="cov8" title="1">_, err = w.Store.Reclaim(ctx, owner, id, time.Now())
+        return err</span>
+}
+
+// run answers the queued messages once, under the lease, renewing it. A
+// panic is an error, after which the lease is released: before Run
+// starts, such as in Agent, it ends Drain, since nothing was claimed; in
+// Run, it fails the run and queues the messages it claimed again, and
+// Drain goes on, unless the run before panicked too. (Run itself
+// recovers the agent's panics.)
+func (w *Worker) run(ctx context.Context, locker Locker, owner, id, worker string, lease time.Duration) (err error) {
+        <span class="cov8" title="1">running := false
+        defer func() </span>{
+                <span class="cov8" title="1">if p := recover(); p != nil </span>{
+                        <span class="cov8" title="1">err = panicError(id, p)
+                        if !running </span>{
+                                <span class="cov8" title="1">err = &amp;stopError{err}
+                                return
+</span>                        }
+                        // The lease is still held: the messages started are this run's.
+                        <span class="cov8" title="1">err = &amp;runPanic{errors.Join(err, w.reclaim(context.WithoutCancel(ctx), owner, id))}</span>
+                }
+        }()
         <span class="cov8" title="1">if _, err := w.Store.Reclaim(ctx, owner, id, time.Now()); err != nil </span>{
                 <span class="cov0" title="0">return &amp;stopError{err}
 </span>        }
@@ -25587,9 +26090,19 @@ func (w *Worker) run(ctx context.Context, locker Locker, owner, id, worker strin
         <span class="cov8" title="1">ctx, cancel := context.WithCancelCause(ctx)
         defer cancel(nil)
         var wg sync.WaitGroup
-        wg.Go(func() </span>{ <span class="cov8" title="1">renew(ctx, cancel, locker, owner, id, worker, lease) }</span>)
+        wg.Go(func() </span>{
+                // A panic here is outside run's recover: renewing can't be
+                // trusted after it, so the lease counts as lost.
+                <span class="cov8" title="1">defer func() </span>{
+                        <span class="cov8" title="1">if p := recover(); p != nil </span>{
+                                <span class="cov8" title="1">cancel(fmt.Errorf("%w: renewing it: %w", ErrLeaseLost, panicError(id, p)))
+</span>                        }
+                }()
+                <span class="cov8" title="1">renew(ctx, cancel, locker, owner, id, worker, lease)</span>
+        })
         <span class="cov8" title="1">defer wg.Wait()
         defer cancel(nil) // Stops renewing, before waiting for it.
+        running = true
         res, err := Run(ctx, w.Store, owner, id, agent)
         if c := context.Cause(ctx); errors.Is(c, ErrLeaseLost) </span>{
                 <span class="cov8" title="1">err = errors.Join(err, c)
@@ -25631,7 +26144,7 @@ func renew(ctx context.Context, cancel context.CancelCauseFunc, locker Locker, o
 }
 </pre>
 		
-		<pre class="file" id="file77" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file78" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -26060,7 +26573,7 @@ func (e *Error) Error() string { <span class="cov0" title="0">return e.Msg }</sp
 func (e *Error) Unwrap() error { <span class="cov0" title="0">return e.Err }</span>
 </pre>
 		
-		<pre class="file" id="file78" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file79" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
