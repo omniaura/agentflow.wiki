@@ -199,17 +199,19 @@
 				
 				<option value="file71">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.6%)</option>
 				
-				<option value="file72">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (75.7%)</option>
+				<option value="file72">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
 				
-				<option value="file73">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.3%)</option>
+				<option value="file73">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.5%)</option>
 				
 				<option value="file74">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
 				
 				<option value="file75">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
 				
-				<option value="file76">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				<option value="file76">github.com/omniaura/agentflow/runtime/afthread/worker.go (93.2%)</option>
 				
-				<option value="file77">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file77">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				
+				<option value="file78">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -24464,6 +24466,89 @@ func Run(t *testing.T, newStore func() afthread.Store) {
 </span>                }
         })
 
+        <span class="cov8" title="1">t.Run("locker", func(t *testing.T) </span>{
+                <span class="cov8" title="1">s := newStore()
+                l, ok := s.(afthread.Locker)
+                if !ok </span>{
+                        <span class="cov0" title="0">t.Skip("the store doesn't lease threads")
+</span>                }
+                <span class="cov8" title="1">th := create(t, s, "ann")
+                if held, err := l.Lock(ctx, "ann", th.ID, "w1", time.Minute); err != nil || !held </span>{
+                        <span class="cov0" title="0">t.Fatalf("Lock = %v, %v", held, err)
+</span>                }
+                // Another worker waits; the holder extends its lease.
+                <span class="cov8" title="1">if held, err := l.Lock(ctx, "ann", th.ID, "w2", time.Minute); err != nil || held </span>{
+                        <span class="cov0" title="0">t.Fatalf("Lock by another worker = %v, %v", held, err)
+</span>                }
+                <span class="cov8" title="1">if held, err := l.Lock(ctx, "ann", th.ID, "w1", time.Minute); err != nil || !held </span>{
+                        <span class="cov0" title="0">t.Fatalf("Lock by the holder = %v, %v", held, err)
+</span>                }
+                // Unlocking by another worker leaves the lease; it reports the queue.
+                <span class="cov8" title="1">s.Send(ctx, "ann", th.ID, afthread.Incoming{Content: "hi"})
+                if queued, err := l.Unlock(ctx, "ann", th.ID, "w2"); err != nil || !queued </span>{
+                        <span class="cov0" title="0">t.Fatalf("Unlock by another worker = %v, %v", queued, err)
+</span>                }
+                <span class="cov8" title="1">if held, _ := l.Lock(ctx, "ann", th.ID, "w2", time.Minute); held </span>{
+                        <span class="cov0" title="0">t.Fatal("another worker's Unlock ended the lease")
+</span>                }
+                <span class="cov8" title="1">if queued, err := l.Unlock(ctx, "ann", th.ID, "w1"); err != nil || !queued </span>{
+                        <span class="cov0" title="0">t.Fatalf("Unlock with a queued message = %v, %v", queued, err)
+</span>                }
+                <span class="cov8" title="1">claimed, _ := s.Claim(ctx, "ann", th.ID)
+</span>                // Claimed isn't queued.
+                <span class="cov8" title="1">if queued, err := l.Unlock(ctx, "ann", th.ID, "w1"); err != nil || queued </span>{
+                        <span class="cov0" title="0">t.Fatalf("Unlock with a claimed message = %v, %v", queued, err)
+</span>                }
+                <span class="cov8" title="1">s.Finish(ctx, "ann", th.ID, []int64{claimed[0].ID}, nil)
+</span>                // Released, the thread is free; an expired lease is too.
+                <span class="cov8" title="1">if held, err := l.Lock(ctx, "ann", th.ID, "w2", 50*time.Millisecond); err != nil || !held </span>{
+                        <span class="cov0" title="0">t.Fatalf("Lock after Unlock = %v, %v", held, err)
+</span>                }
+                <span class="cov8" title="1">time.Sleep(100 * time.Millisecond)
+                if held, err := l.Lock(ctx, "ann", th.ID, "w3", time.Minute); err != nil || !held </span>{
+                        <span class="cov0" title="0">t.Fatalf("Lock after the lease expired = %v, %v", held, err)
+</span>                }
+                // Another owner can't lease or unlock it.
+                <span class="cov8" title="1">if _, err := l.Lock(ctx, "bob", th.ID, "w4", time.Minute); !errors.Is(err, afthread.ErrNotFound) </span>{
+                        <span class="cov0" title="0">t.Errorf("Lock by another owner: %v", err)
+</span>                }
+                <span class="cov8" title="1">if _, err := l.Unlock(ctx, "bob", th.ID, "w3"); !errors.Is(err, afthread.ErrNotFound) </span>{
+                        <span class="cov0" title="0">t.Errorf("Unlock by another owner: %v", err)
+</span>                }
+                <span class="cov8" title="1">if held, _ := l.Lock(ctx, "ann", th.ID, "w5", time.Minute); held </span>{
+                        <span class="cov0" title="0">t.Error("another owner's Unlock ended the lease")
+</span>                }
+        })
+
+        <span class="cov8" title="1">t.Run("concurrent locks", func(t *testing.T) </span>{
+                <span class="cov8" title="1">s := newStore()
+                l, ok := s.(afthread.Locker)
+                if !ok </span>{
+                        <span class="cov0" title="0">t.Skip("the store doesn't lease threads")
+</span>                }
+                <span class="cov8" title="1">th := create(t, s, "ann")
+                var wg sync.WaitGroup
+                var mu sync.Mutex
+                var holders []int
+                for i := range 20 </span>{
+                        <span class="cov8" title="1">wg.Go(func() </span>{
+                                <span class="cov8" title="1">held, err := l.Lock(ctx, "ann", th.ID, fmt.Sprint("w", i), time.Minute)
+                                if err != nil </span>{
+                                        <span class="cov0" title="0">t.Error(err)
+</span>                                }
+                                <span class="cov8" title="1">if held </span>{
+                                        <span class="cov8" title="1">mu.Lock()
+                                        holders = append(holders, i)
+                                        mu.Unlock()
+</span>                                }
+                        })
+                }
+                <span class="cov8" title="1">wg.Wait()
+                if len(holders) != 1 </span>{
+                        <span class="cov0" title="0">t.Fatalf("%d workers hold the lease: %v", len(holders), holders)
+</span>                }
+        })
+
         <span class="cov8" title="1">t.Run("concurrent claims", func(t *testing.T) </span>{
                 <span class="cov8" title="1">s := newStore()
                 th := create(t, s, "ann")
@@ -24518,6 +24603,8 @@ import (
         "github.com/omniaura/agentflow/runtime/afagent"
 )
 
+var _ Locker = (*Memory)(nil)
+
 // Memory is a Store in memory, for tests and examples. The zero value is
 // ready to use.
 type Memory struct {
@@ -24537,6 +24624,9 @@ type memThread struct {
         t          Thread
         transcript []afagent.Message
         inbox      []Incoming
+        // holder holds the thread's lease until until.
+        holder string
+        until  time.Time
 }
 
 func (m *Memory) thread(owner, id string) (*memThread, error) {
@@ -24683,6 +24773,34 @@ func (m *Memory) Reclaim(ctx context.Context, owner, id string, before time.Time
 </span>                }
         }
         <span class="cov8" title="1">return n, nil</span>
+}
+
+func (m *Memory) Lock(ctx context.Context, owner, id, worker string, lease time.Duration) (bool, error) {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        t, err := m.thread(owner, id)
+        if err != nil </span>{
+                <span class="cov8" title="1">return false, err
+</span>        }
+        <span class="cov8" title="1">now := time.Now()
+        if t.holder != "" &amp;&amp; t.holder != worker &amp;&amp; now.Before(t.until) </span>{
+                <span class="cov8" title="1">return false, nil
+</span>        }
+        <span class="cov8" title="1">t.holder, t.until = worker, now.Add(lease)
+        return true, nil</span>
+}
+
+func (m *Memory) Unlock(ctx context.Context, owner, id, worker string) (bool, error) {
+        <span class="cov8" title="1">m.mu.Lock()
+        defer m.mu.Unlock()
+        t, err := m.thread(owner, id)
+        if err != nil </span>{
+                <span class="cov8" title="1">return false, err
+</span>        }
+        <span class="cov8" title="1">if t.holder == worker </span>{
+                <span class="cov8" title="1">t.holder, t.until = "", time.Time{}
+</span>        }
+        <span class="cov8" title="1">return slices.ContainsFunc(t.inbox, func(in Incoming) bool </span>{ <span class="cov8" title="1">return in.Status == Queued }</span>), nil
 }
 
 func (m *Memory) StartRun(ctx context.Context, owner, thread string) (RunRecord, error) {
@@ -25073,7 +25191,177 @@ func errString(err error) string {
 }
 </pre>
 		
-		<pre class="file" id="file76" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file76" style="display: none">package afthread
+
+import (
+        "context"
+        "crypto/rand"
+        "errors"
+        "fmt"
+        "sync"
+        "time"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+// ErrLeaseLost means a worker lost its lease on a thread mid-run, so it
+// stopped: another worker may have taken the thread.
+var ErrLeaseLost = errors.New("afthread: lost the thread's lease")
+
+// Locker leases a thread to one worker at a time, across servers, so only
+// one runs its agent. A Store may implement it; Worker needs it. Memory
+// does.
+type Locker interface {
+        // Lock leases the thread to worker for lease from now, unless another
+        // worker holds a lease that hasn't expired, and reports whether it
+        // did. The worker holding the lease extends it.
+        Lock(ctx context.Context, owner, id, worker string, lease time.Duration) (bool, error)
+        // Unlock ends worker's lease, if it holds it, and reports whether
+        // messages are queued for the thread, checked after the lease ended:
+        // a worker that found the thread leased left its messages to this
+        // one.
+        Unlock(ctx context.Context, owner, id, worker string) (queued bool, err error)
+}
+
+// DefaultLease is Worker's lease when Lease is 0.
+const DefaultLease = time.Minute
+
+// Worker answers threads' queued messages, running one agent at a time
+// per thread, across servers. Call Drain after sending a message, such as
+// from the request that sent it or from Messenger's Notify:
+//
+//        w := &amp;afthread.Worker{Store: store, Agent: agentFor}
+//        messenger.Notify = func(ctx context.Context, owner, thread string) error {
+//                go w.Drain(context.WithoutCancel(ctx), owner, thread)
+//                return nil
+//        }
+type Worker struct {
+        // Store keeps the threads. It must implement Locker.
+        Store Store
+        // Agent returns the agent that answers on the thread, such as the
+        // one its Agent field names. It is required: Drain fails without it,
+        // before taking the thread.
+        Agent func(ctx context.Context, t Thread) (Agent, error)
+        // Lease is how long a worker that stopped mid-run keeps others from
+        // the thread. A running worker renews it every third of it, and stops
+        // its run when it can't for two thirds. Make it longer than the
+        // pauses a worker may stall for. 0 means DefaultLease.
+        Lease time.Duration
+        // OnRun, when set, sees each run that answered messages.
+        OnRun func(ctx context.Context, t Thread, res afagent.Result, err error)
+}
+
+// Drain runs the thread's agent until no messages are queued for it. When
+// another worker holds the thread, Drain returns nil at once: that worker
+// answers the messages, since it checks the queue as it lets go.
+//
+// Messages a crashed worker claimed and never finished are queued again
+// first: while Drain holds the lease, no other worker can be answering
+// them. If the lease is lost mid-run, the run stops with ErrLeaseLost.
+// A run's error fails the messages it claimed, and Drain goes on to the
+// ones queued since; it returns the runs' errors joined.
+func (w *Worker) Drain(ctx context.Context, owner, id string) error {
+        <span class="cov8" title="1">locker, ok := w.Store.(Locker)
+        if !ok </span>{
+                <span class="cov8" title="1">return fmt.Errorf("afthread: Worker's Store, %T, doesn't implement Locker", w.Store)
+</span>        }
+        <span class="cov8" title="1">if w.Agent == nil </span>{
+                <span class="cov8" title="1">return errors.New("afthread: Worker's Agent is nil")
+</span>        }
+        <span class="cov8" title="1">lease := w.Lease
+        if lease &lt;= 0 </span>{
+                <span class="cov8" title="1">lease = DefaultLease
+</span>        }
+        <span class="cov8" title="1">worker := rand.Text()
+        var failed error
+        for </span>{
+                <span class="cov8" title="1">held, err := locker.Lock(ctx, owner, id, worker, lease)
+                if err != nil || !held </span>{
+                        <span class="cov8" title="1">return errors.Join(failed, err)
+</span>                }
+                <span class="cov8" title="1">err = w.run(ctx, locker, owner, id, worker, lease)
+                queued, uerr := locker.Unlock(context.WithoutCancel(ctx), owner, id, worker)
+                if uerr != nil </span>{
+                        <span class="cov0" title="0">return errors.Join(failed, err, uerr)
+</span>                }
+                <span class="cov8" title="1">var stop *stopError
+                if errors.As(err, &amp;stop) </span>{
+                        // Nothing was claimed: trying again would fail the same way.
+                        <span class="cov8" title="1">return errors.Join(failed, stop.err)
+</span>                }
+                <span class="cov8" title="1">failed = errors.Join(failed, err)
+                if !queued || ctx.Err() != nil </span>{
+                        <span class="cov8" title="1">return errors.Join(failed, ctx.Err())
+</span>                }
+        }
+}
+
+// stopError is a failure before Run claimed anything, which ends Drain.
+type stopError struct{ err error }
+
+func (e *stopError) Error() string { <span class="cov0" title="0">return e.err.Error() }</span>
+
+// run answers the queued messages once, under the lease, renewing it.
+func (w *Worker) run(ctx context.Context, locker Locker, owner, id, worker string, lease time.Duration) error {
+        <span class="cov8" title="1">if _, err := w.Store.Reclaim(ctx, owner, id, time.Now()); err != nil </span>{
+                <span class="cov0" title="0">return &amp;stopError{err}
+</span>        }
+        <span class="cov8" title="1">t, err := w.Store.Get(ctx, owner, id)
+        if err != nil </span>{
+                <span class="cov0" title="0">return &amp;stopError{err}
+</span>        }
+        <span class="cov8" title="1">agent, err := w.Agent(ctx, t)
+        if err != nil </span>{
+                <span class="cov8" title="1">return &amp;stopError{fmt.Errorf("afthread: thread %s: %w", id, err)}
+</span>        }
+        <span class="cov8" title="1">ctx, cancel := context.WithCancelCause(ctx)
+        defer cancel(nil)
+        var wg sync.WaitGroup
+        wg.Go(func() </span>{ <span class="cov8" title="1">renew(ctx, cancel, locker, owner, id, worker, lease) }</span>)
+        <span class="cov8" title="1">defer wg.Wait()
+        defer cancel(nil) // Stops renewing, before waiting for it.
+        res, err := Run(ctx, w.Store, owner, id, agent)
+        if c := context.Cause(ctx); errors.Is(c, ErrLeaseLost) </span>{
+                <span class="cov8" title="1">err = errors.Join(err, c)
+</span>        }
+        <span class="cov8" title="1">if w.OnRun != nil &amp;&amp; (err != nil || res.Turns &gt; 0) </span>{
+                // The run's ctx may be canceled by now; reporting it shouldn't fail.
+                <span class="cov8" title="1">w.OnRun(context.WithoutCancel(ctx), t, res, err)
+</span>        }
+        <span class="cov8" title="1">return err</span>
+}
+
+// renew extends the lease every third of it until ctx ends, and cancels
+// ctx with ErrLeaseLost once another worker holds it, or once renewing
+// has failed for two thirds of the lease, leaving the run time to stop
+// before the lease ends.
+func renew(ctx context.Context, cancel context.CancelCauseFunc, locker Locker, owner, id, worker string, lease time.Duration) {
+        <span class="cov8" title="1">tick := time.NewTicker(max(lease/3, 1))
+        defer tick.Stop()
+        renewed := time.Now()
+        for </span>{
+                <span class="cov8" title="1">select </span>{
+                case &lt;-ctx.Done():
+                        <span class="cov8" title="1">return</span>
+                case &lt;-tick.C:<span class="cov8" title="1"></span>
+                }
+                // An attempt that stalls ends in time for the run to stop before
+                // the lease does.
+                <span class="cov8" title="1">attempt, stop := context.WithDeadline(ctx, renewed.Add(lease*2/3))
+                held, err := locker.Lock(attempt, owner, id, worker, lease)
+                stop()
+                switch </span>{
+                case err == nil &amp;&amp; held:
+                        <span class="cov8" title="1">renewed = time.Now()</span>
+                case err == nil, time.Since(renewed) &gt;= lease*2/3:
+                        <span class="cov8" title="1">cancel(ErrLeaseLost)
+                        return</span>
+                }
+        }
+}
+</pre>
+		
+		<pre class="file" id="file77" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -25502,7 +25790,7 @@ func (e *Error) Error() string { <span class="cov0" title="0">return e.Msg }</sp
 func (e *Error) Unwrap() error { <span class="cov0" title="0">return e.Err }</span>
 </pre>
 		
-		<pre class="file" id="file77" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file78" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
