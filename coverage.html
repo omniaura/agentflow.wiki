@@ -71,7 +71,7 @@
 				
 				<option value="file7">github.com/omniaura/agentflow/cmd/af/gen/gen.go (100.0%)</option>
 				
-				<option value="file8">github.com/omniaura/agentflow/cmd/af/gen/prompts/prompts.go (80.8%)</option>
+				<option value="file8">github.com/omniaura/agentflow/cmd/af/gen/prompts/prompts.go (80.9%)</option>
 				
 				<option value="file9">github.com/omniaura/agentflow/cmd/af/gen/prompts/sql.go (93.4%)</option>
 				
@@ -141,9 +141,9 @@
 				
 				<option value="file42">github.com/omniaura/agentflow/pkg/gen/gogen/loops.go (88.9%)</option>
 				
-				<option value="file43">github.com/omniaura/agentflow/pkg/gen/gogen/mapfuncs.go (97.4%)</option>
+				<option value="file43">github.com/omniaura/agentflow/pkg/gen/gogen/routefuncs.go (97.0%)</option>
 				
-				<option value="file44">github.com/omniaura/agentflow/pkg/gen/gogen/routes.go (96.8%)</option>
+				<option value="file44">github.com/omniaura/agentflow/pkg/gen/gogen/routes.go (97.0%)</option>
 				
 				<option value="file45">github.com/omniaura/agentflow/pkg/gen/gogen/sqltools.go (91.1%)</option>
 				
@@ -159,7 +159,7 @@
 				
 				<option value="file51">github.com/omniaura/agentflow/pkg/lsp/document.go (78.5%)</option>
 				
-				<option value="file52">github.com/omniaura/agentflow/pkg/lsp/features.go (90.3%)</option>
+				<option value="file52">github.com/omniaura/agentflow/pkg/lsp/features.go (90.2%)</option>
 				
 				<option value="file53">github.com/omniaura/agentflow/pkg/lsp/granular_tokens.go (88.0%)</option>
 				
@@ -1486,10 +1486,12 @@ func Render(name string, src []byte) (outPath string, code []byte, err error) {
                 <span class="cov8" title="1">if err := checkSQLRoutes(name, ff, repo); err != nil </span>{
                         <span class="cov8" title="1">return "", nil, err
 </span>                }
-                <span class="cov8" title="1">if opts.MapFuncs, err = gogen.ReadMapFuncs(name, OutputPath(name), ff); err != nil </span>{
+                <span class="cov8" title="1">funcs, err := gogen.ReadRouteFuncs(name, OutputPath(name), ff)
+                if err != nil </span>{
                         <span class="cov8" title="1">return "", nil, err
 </span>                }
-                <span class="cov8" title="1">if len(ff.Routes) &gt; 0 </span>{
+                <span class="cov8" title="1">opts.MapFuncs, opts.PrepareFuncs = funcs.Map, funcs.Prepare
+                if len(ff.Routes) &gt; 0 </span>{
                         <span class="cov8" title="1">opts.Swag = swagOptions(name, ff)
 </span>                }
                 <span class="cov8" title="1">pinned := map[string]*sqlcgo.Package{}
@@ -11088,7 +11090,7 @@ import (
 )
 
 // RouteDirectives are the directives allowed inside a route section.
-var RouteDirectives = []string{".auth", ".bind", ".public", ".status", ".maxbytes", ".empty", ".wrap", ".map", ".cache", ".sql"}
+var RouteDirectives = []string{".auth", ".bind", ".public", ".status", ".maxbytes", ".empty", ".prepare", ".wrap", ".map", ".cache", ".sql"}
 
 // SQLKinds are the sqlc query commands a .sql line may name.
 var SQLKinds = []string{":one", ":many", ":exec", ":execrows"}
@@ -11134,6 +11136,12 @@ type Route struct {
         // result. MapOffset is the .map line's.
         Map       string
         MapOffset int
+        // Prepare, from .prepare, names a func of the route's Go package that
+        // gets the query's arguments, bound and decoded, before the query
+        // runs: to normalize, default, derive or check them. PrepareOffset is
+        // the .prepare line's.
+        Prepare       string
+        PrepareOffset int
         // Cache, from .cache, is the Cache-Control value written as is, and
         // MaxAge the seconds of a .cache duration; CacheOffset is the .cache
         // line's. CacheControl resolves them.
@@ -11275,6 +11283,15 @@ func ParseRoute(src []byte, start, end int) (*Route, error) {
                                 <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf("usage: .map fn, naming a func of this package that turns a row into the response, as in .map todoCard; got %q", fn)}
 </span>                        }
                         <span class="cov8" title="1">r.Map, r.MapOffset = fn, off</span>
+                case hasDirective(b, ".prepare"):
+                        <span class="cov8" title="1">if r.Prepare != "" </span>{
+                                <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: "only one .prepare line"}
+</span>                        }
+                        <span class="cov8" title="1">fn := strings.TrimSpace(strings.TrimPrefix(l, ".prepare"))
+                        if !identRE.MatchString(fn) </span>{
+                                <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf("usage: .prepare fn, naming a func of this package that gets the query's arguments before it runs, as in .prepare tidyNote; got %q", fn)}
+</span>                        }
+                        <span class="cov8" title="1">r.Prepare, r.PrepareOffset = fn, off</span>
                 case hasDirective(b, ".cache"):
                         <span class="cov8" title="1">if r.CacheOffset != 0 </span>{
                                 <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: "only one .cache line"}
@@ -13792,34 +13809,103 @@ import (
         afast "github.com/omniaura/agentflow/pkg/ast"
 )
 
-// ReadMapFuncs reads the signatures of the .map funcs of f's routes in the
-// Go package next to name, the .af file, leaving out the file generated
-// from it at out: top-level funcs, or vars holding one, which the generated
-// handlers call. It reports a .map naming none, or one that doesn't take the
-// query's row (or all its rows, a slice), optionally with the Caller, the
-// request's context.Context or the *http.Request, and return the response,
-// optionally with an error. Without the check, the mistake surfaces as a
-// compile error in the generated file. Whether the row's type is right is
-// left to the compiler. It returns nil, and no error, when a Go file of the
-// package doesn't parse: the compiler reports that better.
-func ReadMapFuncs(name, out string, f afast.File) (map[string]MapFunc, error) {
-        <span class="cov8" title="1">var want []int
-        for i, r := range f.Routes </span>{
-                <span class="cov8" title="1">if r.Map != "" </span>{
-                        <span class="cov8" title="1">want = append(want, i)
-</span>                }
-        }
-        <span class="cov8" title="1">if len(want) == 0 </span>{
-                <span class="cov8" title="1">return nil, nil
+// RouteFuncs are the signatures of the Go funcs a file's routes call, by
+// name.
+type RouteFuncs struct {
+        Map     map[string]MapFunc
+        Prepare map[string]PrepareFunc
+        // Unread reports that a Go file of the package doesn't parse, so no
+        // signature was read.
+        Unread bool
+}
+
+// ReadRouteFuncs reads the signatures of the .map and .prepare funcs of f's
+// routes in the Go package next to name, the .af file, leaving out the file
+// generated from it at out: top-level funcs, or vars holding one, which the
+// generated handlers call. It reports a func the package doesn't declare,
+// or one whose signature doesn't fit (see MapFunc and PrepareFunc), at the
+// directive's line. Without the check, the mistake surfaces as a compile
+// error in the generated file. Whether the row's or arguments' types are
+// right is left to the compiler. When a Go file of the package doesn't
+// parse, it reads none and reports no error, which the compiler reports
+// better, but sets Unread.
+func ReadRouteFuncs(name, out string, f afast.File) (RouteFuncs, error) {
+        <span class="cov8" title="1">var funcs RouteFuncs
+        want := map[string]bool{}
+        for _, r := range f.Routes </span>{
+                <span class="cov8" title="1">want[r.Map], want[r.Prepare] = true, true
+</span>        }
+        <span class="cov8" title="1">delete(want, "")
+        if len(want) == 0 </span>{
+                <span class="cov8" title="1">return funcs, nil
 </span>        }
         <span class="cov8" title="1">dir := filepath.Dir(name)
-        paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
+        declared, fset, err := readFuncs(dir, out)
         if err != nil </span>{
-                <span class="cov0" title="0">return nil, err
+                <span class="cov0" title="0">return funcs, err
 </span>        }
-        // declared holds what each name may be as a .map func: its shape, or
-        // nil when it may be one but its signature isn't known.
-        <span class="cov8" title="1">declared := map[string]*mapShape{}
+        <span class="cov8" title="1">if declared == nil </span>{
+                <span class="cov8" title="1">funcs.Unread = true
+                return funcs, nil
+</span>        }
+        <span class="cov8" title="1">missing := func(directive, fn, what string, off int) error </span>{
+                <span class="cov8" title="1">return &amp;RouteError{Offset: off, Err: fmt.Errorf("%s %s: package %s declares no func %s; declare it in a .go file next to %s, %s", directive, fn, filepath.Base(dir), fn, filepath.Base(name), what)}
+</span>        }
+        <span class="cov8" title="1">for _, r := range f.Routes </span>{
+                <span class="cov8" title="1">if r.Map != "" </span>{
+                        <span class="cov8" title="1">d, found := declared[r.Map]
+                        if !found </span>{
+                                <span class="cov8" title="1">return funcs, missing(".map", r.Map, "taking the query's row and returning the response", r.MapOffset)
+</span>                        }
+                        <span class="cov8" title="1">shape := d.mapShape(fset)
+                        if shape == nil </span>{
+                                <span class="cov8" title="1">continue</span>
+                        }
+                        <span class="cov8" title="1">if shape.err != "" </span>{
+                                <span class="cov8" title="1">return funcs, &amp;RouteError{Offset: r.MapOffset, Err: fmt.Errorf(".map %s: %s must be a func taking the query's row, or all its rows as a slice, optionally with the Caller, a context.Context or the *http.Request, and returning the response, optionally with an error; %s", r.Map, r.Map, shape.err)}
+</span>                        }
+                        <span class="cov8" title="1">if funcs.Map == nil </span>{
+                                <span class="cov8" title="1">funcs.Map = map[string]MapFunc{}
+</span>                        }
+                        <span class="cov8" title="1">funcs.Map[r.Map] = shape.fn</span>
+                }
+                <span class="cov8" title="1">if r.Prepare != "" </span>{
+                        <span class="cov8" title="1">d, found := declared[r.Prepare]
+                        if !found </span>{
+                                <span class="cov8" title="1">return funcs, missing(".prepare", r.Prepare, "taking a pointer to the query's arguments", r.PrepareOffset)
+</span>                        }
+                        <span class="cov8" title="1">fn, why := d.prepareShape()
+                        if why == "" &amp;&amp; fn == nil </span>{
+                                <span class="cov8" title="1">continue</span>
+                        }
+                        <span class="cov8" title="1">if why != "" </span>{
+                                <span class="cov8" title="1">return funcs, &amp;RouteError{Offset: r.PrepareOffset, Err: fmt.Errorf(".prepare %s: %s must be a func taking a pointer to the query's arguments, optionally with the Caller, a context.Context or the *http.Request, and returning nothing or an error; %s", r.Prepare, r.Prepare, why)}
+</span>                        }
+                        <span class="cov8" title="1">if funcs.Prepare == nil </span>{
+                                <span class="cov8" title="1">funcs.Prepare = map[string]PrepareFunc{}
+</span>                        }
+                        <span class="cov8" title="1">funcs.Prepare[r.Prepare] = *fn</span>
+                }
+        }
+        <span class="cov8" title="1">return funcs, nil</span>
+}
+
+// funcDecl is a func of the package, or what may be one: its type, nil
+// when its signature isn't known, or notFunc when it plainly isn't a func.
+type funcDecl struct {
+        ft      *ast.FuncType
+        notFunc bool
+}
+
+// readFuncs reads the funcs of the Go package in dir, leaving out out, the
+// generated file: top-level funcs, and vars that may hold one. It returns
+// nil when a file doesn't parse, which the compiler reports better.
+func readFuncs(dir, out string) (map[string]funcDecl, *gotoken.FileSet, error) {
+        <span class="cov8" title="1">paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
+        if err != nil </span>{
+                <span class="cov0" title="0">return nil, nil, err
+</span>        }
+        <span class="cov8" title="1">declared := map[string]funcDecl{}
 </span>        // Vars are judged after the scan, once every local type is known.
         <span class="cov8" title="1">type varDecl struct{ typ, v ast.Expr }
         vars := map[string]varDecl{}
@@ -13836,18 +13922,17 @@ func ReadMapFuncs(name, out string, f afast.File) (map[string]MapFunc, error) {
                 }
                 <span class="cov8" title="1">src, err := os.ReadFile(p)
                 if err != nil </span>{
-                        <span class="cov0" title="0">return nil, err
+                        <span class="cov0" title="0">return nil, nil, err
 </span>                }
                 <span class="cov8" title="1">gf, err := parser.ParseFile(fset, p, src, parser.SkipObjectResolution)
                 if err != nil </span>{
-                        // The compiler reports it better; don't block generation.
-                        <span class="cov8" title="1">return nil, nil
+                        <span class="cov8" title="1">return nil, nil, nil
 </span>                }
                 <span class="cov8" title="1">for _, d := range gf.Decls </span>{
                         <span class="cov8" title="1">switch d := d.(type) </span>{
                         case *ast.FuncDecl:
                                 <span class="cov8" title="1">if d.Recv == nil </span>{
-                                        <span class="cov8" title="1">declared[d.Name.Name] = shapeOf(fset, d.Type)
+                                        <span class="cov8" title="1">declared[d.Name.Name] = funcDecl{ft: d.Type}
 </span>                                }
                         case *ast.GenDecl:
                                 <span class="cov8" title="1">for _, s := range d.Specs </span>{
@@ -13873,24 +13958,9 @@ func ReadMapFuncs(name, out string, f afast.File) (map[string]MapFunc, error) {
                 }
         }
         <span class="cov8" title="1">for n, d := range vars </span>{
-                <span class="cov8" title="1">declared[n] = shapeOfVar(fset, d.typ, d.v, types)
+                <span class="cov8" title="1">declared[n] = varFunc(d.typ, d.v, types)
 </span>        }
-        <span class="cov8" title="1">funcs := map[string]MapFunc{}
-        for _, i := range want </span>{
-                <span class="cov8" title="1">r := f.Routes[i]
-                shape, found := declared[r.Map]
-                if !found </span>{
-                        <span class="cov8" title="1">return nil, &amp;RouteError{Offset: r.MapOffset, Err: fmt.Errorf(".map %s: package %s declares no func %s; declare it in a .go file next to %s, taking the query's row and returning the response", r.Map, filepath.Base(dir), r.Map, filepath.Base(name))}
-</span>                }
-                <span class="cov8" title="1">if shape == nil </span>{
-                        <span class="cov8" title="1">continue</span>
-                }
-                <span class="cov8" title="1">if shape.err != "" </span>{
-                        <span class="cov8" title="1">return nil, &amp;RouteError{Offset: r.MapOffset, Err: fmt.Errorf(".map %s: %s must be a func taking the query's row, or all its rows as a slice, optionally with the Caller, a context.Context or the *http.Request, and returning the response, optionally with an error; %s", r.Map, r.Map, shape.err)}
-</span>                }
-                <span class="cov8" title="1">funcs[r.Map] = shape.fn</span>
-        }
-        <span class="cov8" title="1">return funcs, nil</span>
+        <span class="cov8" title="1">return declared, fset, nil</span>
 }
 
 // mapShape is what a func can be as a .map func: its signature, or why it
@@ -13900,9 +13970,16 @@ type mapShape struct {
         err string
 }
 
-// shapeOf reads a func type as a .map func's.
-func shapeOf(fset *gotoken.FileSet, ft *ast.FuncType) *mapShape {
-        <span class="cov8" title="1">var fn MapFunc
+// mapShape reads d as a .map func: nil when its signature isn't known.
+func (d funcDecl) mapShape(fset *gotoken.FileSet) *mapShape {
+        <span class="cov8" title="1">switch </span>{
+        case d.notFunc:
+                <span class="cov8" title="1">return &amp;mapShape{err: "it isn't a func"}</span>
+        case d.ft == nil:
+                <span class="cov8" title="1">return nil</span>
+        }
+        <span class="cov8" title="1">ft := d.ft
+        var fn MapFunc
         rows := 0
         if ft.Params != nil </span>{
                 <span class="cov8" title="1">for _, field := range ft.Params.List </span>{
@@ -13940,11 +14017,57 @@ func shapeOf(fset *gotoken.FileSet, ft *ast.FuncType) *mapShape {
         return &amp;mapShape{fn: fn}</span>
 }
 
+// prepareShape reads d as a .prepare func: its signature, or why it can't
+// be one; neither when its signature isn't known.
+func (d funcDecl) prepareShape() (*PrepareFunc, string) {
+        <span class="cov8" title="1">switch </span>{
+        case d.notFunc:
+                <span class="cov8" title="1">return nil, "it isn't a func"</span>
+        case d.ft == nil:
+                <span class="cov8" title="1">return nil, ""</span>
+        }
+        <span class="cov8" title="1">var fn PrepareFunc
+        args := 0
+        if d.ft.Params != nil </span>{
+                <span class="cov8" title="1">for _, field := range d.ft.Params.List </span>{
+                        <span class="cov8" title="1">kind := paramKind(field.Type)
+                        switch kind </span>{
+                        case "row", "rows":
+                                <span class="cov8" title="1">if _, ptr := field.Type.(*ast.StarExpr); !ptr </span>{
+                                        <span class="cov8" title="1">return nil, "it takes the arguments by value, so its changes would be lost; take a pointer"
+</span>                                }
+                                <span class="cov8" title="1">kind = "args"</span>
+                        }
+                        <span class="cov8" title="1">for range max(1, len(field.Names)) </span>{
+                                <span class="cov8" title="1">if kind == "args" </span>{
+                                        <span class="cov8" title="1">args++
+</span>                                } else <span class="cov8" title="1">if slices.Contains(fn.Params, kind) </span>{
+                                        <span class="cov0" title="0">return nil, "it takes the " + kindNames[kind] + " twice"
+</span>                                }
+                                <span class="cov8" title="1">fn.Params = append(fn.Params, kind)</span>
+                        }
+                }
+        }
+        <span class="cov8" title="1">switch </span>{
+        case args == 0:
+                <span class="cov8" title="1">return nil, "it takes no pointer to the arguments"</span>
+        case args &gt; 1:
+                <span class="cov8" title="1">return nil, "it takes the arguments more than once"</span>
+        }
+        <span class="cov8" title="1">switch n := count(d.ft.Results); </span>{
+        case n == 1 &amp;&amp; isIdent(d.ft.Results.List[0].Type, "error"):
+                <span class="cov8" title="1">fn.Err = true</span>
+        case n != 0:
+                <span class="cov8" title="1">return nil, "it returns something other than an error"</span>
+        }
+        <span class="cov8" title="1">return &amp;fn, ""</span>
+}
+
 var kindNames = map[string]string{"caller": "Caller", "ctx": "context", "request": "request"}
 
-// paramKind is what a .map func parameter of type t is given: the
+// paramKind is what a route func's parameter of type t is given: the
 // "caller", the request's "ctx", the "request", all the "rows" (a slice),
-// or else the "row".
+// or else the "row" (or, for a .prepare func, the arguments).
 func paramKind(t ast.Expr) string {
         <span class="cov8" title="1">switch t := t.(type) </span>{
         case *ast.Ident:
@@ -13972,13 +14095,12 @@ func isIdent(e ast.Expr, name string) bool {
         return ok &amp;&amp; id.Name == name
 </span>}
 
-// shapeOfVar reads a var of type typ, or holding value v when typ is nil,
-// as a .map func: its shape, nil when it may be one of unknown signature,
-// or a shape with an error when it plainly isn't one. Named types resolve
-// through types, the package's own. A var of an imported type, or one
-// holding another func, may compile, and the compiler checks the rest.
-func shapeOfVar(fset *gotoken.FileSet, typ, v ast.Expr, types map[string]ast.Expr) *mapShape {
-        <span class="cov8" title="1">notFunc := &amp;mapShape{err: "it isn't a func"}
+// varFunc reads a var of type typ, or holding value v when typ is nil, as
+// a func. Named types resolve through types, the package's own. A var of
+// an imported type, or one holding another func, may compile: its
+// signature is unknown, and the compiler checks the rest.
+func varFunc(typ, v ast.Expr, types map[string]ast.Expr) funcDecl {
+        <span class="cov8" title="1">notFunc := funcDecl{notFunc: true}
         for range 10 </span>{
                 // Follow type A B chains, but not around a cycle.
                 <span class="cov8" title="1">id, ok := typ.(*ast.Ident)
@@ -13989,25 +14111,25 @@ func shapeOfVar(fset *gotoken.FileSet, typ, v ast.Expr, types map[string]ast.Exp
         }
         <span class="cov8" title="1">switch t := typ.(type) </span>{
         case *ast.FuncType:
-                <span class="cov8" title="1">return shapeOf(fset, t)</span>
+                <span class="cov8" title="1">return funcDecl{ft: t}</span>
         case *ast.Ident:
                 <span class="cov8" title="1">if slices.Contains(basicTypes, t.Name) </span>{
                         <span class="cov8" title="1">return notFunc
 </span>                }
-                <span class="cov8" title="1">return nil</span>
+                <span class="cov8" title="1">return funcDecl{}</span>
         case *ast.ArrayType, *ast.MapType, *ast.StructType, *ast.StarExpr, *ast.ChanType, *ast.InterfaceType:
                 <span class="cov8" title="1">return notFunc</span>
         case nil:<span class="cov8" title="1"></span>
         default:
-                <span class="cov0" title="0">return nil</span>
+                <span class="cov0" title="0">return funcDecl{}</span>
         }
         <span class="cov8" title="1">switch v := v.(type) </span>{
         case *ast.FuncLit:
-                <span class="cov8" title="1">return shapeOf(fset, v.Type)</span>
+                <span class="cov8" title="1">return funcDecl{ft: v.Type}</span>
         case *ast.BasicLit, *ast.CompositeLit:
                 <span class="cov8" title="1">return notFunc</span>
         }
-        <span class="cov8" title="1">return nil</span>
+        <span class="cov8" title="1">return funcDecl{}</span>
 }
 
 var basicTypes = []string{"bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64", "complex64", "complex128", "byte", "rune", "error", "any"}
@@ -14058,6 +14180,10 @@ type Options struct {
         // MapFuncs are the signatures of the package's .map funcs, by name. A
         // func missing from it takes the row and returns the response.
         MapFuncs map[string]MapFunc
+        // PrepareFuncs are the signatures of the package's .prepare funcs, by
+        // name. A func missing from it takes a pointer to the arguments and
+        // returns an error.
+        PrepareFuncs map[string]PrepareFunc
         // SiblingTools are the tools of the other .af files of the package,
         // which an agent's .tools may name.
         SiblingTools []ast.SiblingTool
@@ -14103,6 +14229,18 @@ func unqualified(t string) string {
         <span class="cov8" title="1">return qualifierRE.ReplaceAllString(strings.ReplaceAll(t, " ", ""), "")
 </span>}
 
+// PrepareFunc is the signature of a .prepare func, as af reads it in the
+// package.
+type PrepareFunc struct {
+        // Params are what the func takes, in order: a pointer to the query's
+        // "args", the authenticated "caller", the request's "ctx" or the
+        // "request".
+        Params []string
+        // Err reports a result, an error, which fails the request before the
+        // query runs.
+        Err bool
+}
+
 // simple reports whether f takes only the row and can't fail.
 func (f MapFunc) simple() bool {
         <span class="cov8" title="1">return !f.Err &amp;&amp; len(f.Params) == 1 &amp;&amp; f.Params[0] == "row"
@@ -14135,6 +14273,8 @@ type boundRoute struct {
         names []string
         // mapFn is the signature of the route's .map func.
         mapFn MapFunc
+        // prepareFn is the signature of the route's .prepare func.
+        prepareFn PrepareFunc
 }
 
 // genRoutes writes the routes type of file name: an interface of the sqlc
@@ -14185,6 +14325,18 @@ func genRoutes(buf *bytes.Buffer, file string, routes []*decl.Route, opts Option
 </span>                        }
                         <span class="cov8" title="1">if slices.Contains(b.mapFn.Params, "caller") &amp;&amp; b.r.Public </span>{
                                 <span class="cov8" title="1">return &amp;RouteError{Offset: b.r.MapOffset, Err: fmt.Errorf(".map %s takes the Caller, which a .public route has none of", b.r.Map)}
+</span>                        }
+                }
+                <span class="cov8" title="1">if b.r.Prepare != "" </span>{
+                        <span class="cov8" title="1">b.prepareFn = PrepareFunc{Params: []string{"args"}, Err: true}
+                        if f, ok := opts.PrepareFuncs[b.r.Prepare]; ok </span>{
+                                <span class="cov8" title="1">b.prepareFn = f
+</span>                        }
+                        <span class="cov8" title="1">if len(b.q.Args) == 0 </span>{
+                                <span class="cov8" title="1">return &amp;RouteError{Offset: b.r.PrepareOffset, Err: fmt.Errorf(".prepare %s: query %s takes no arguments to prepare", b.r.Prepare, b.q.Name)}
+</span>                        }
+                        <span class="cov8" title="1">if slices.Contains(b.prepareFn.Params, "caller") &amp;&amp; b.r.Public </span>{
+                                <span class="cov8" title="1">return &amp;RouteError{Offset: b.r.PrepareOffset, Err: fmt.Errorf(".prepare %s takes the Caller, which a .public route has none of", b.r.Prepare)}
 </span>                        }
                 }
                 <span class="cov8" title="1">if b.r.Wrap != "" &amp;&amp; b.q.Kind != sqlcgo.One &amp;&amp; b.q.Kind != sqlcgo.Many </span>{
@@ -14521,7 +14673,7 @@ func writeHandler(buf *bytes.Buffer, routes string, b *boundRoute, opts Options,
                 // On every response, errors too: none of them may be kept.
                 <span class="cov8" title="1">fmt.Fprintf(buf, "w.Header().Set(\"Cache-Control\", %q)\n", cc)
 </span>        }
-        <span class="cov8" title="1">usesCaller := slices.Contains(b.sources, "auth") || slices.Contains(b.mapFn.Params, "caller")
+        <span class="cov8" title="1">usesCaller := slices.Contains(b.sources, "auth") || slices.Contains(b.mapFn.Params, "caller") || slices.Contains(b.prepareFn.Params, "caller")
         if !r.Public </span>{
                 // An unset Auth fails closed rather than panicking.
                 <span class="cov8" title="1">buf.WriteString("if rt.Auth == nil {\nrt.fail(w, r, errors.New(\"afhttp: Auth is not set\"))\nreturn\n}\n")
@@ -14572,6 +14724,18 @@ func writeHandler(buf *bytes.Buffer, routes string, b *boundRoute, opts Options,
                 }
         }
 
+        <span class="cov8" title="1">if r.Prepare != "" </span>{
+                <span class="cov8" title="1">var args []string
+                for _, p := range b.prepareFn.Params </span>{
+                        <span class="cov8" title="1">args = append(args, map[string]string{"args": "&amp;arg", "caller": "caller", "ctx": "r.Context()", "request": "r"}[p])
+</span>                }
+                <span class="cov8" title="1">prep := r.Prepare + "(" + strings.Join(args, ", ") + ")"
+                if b.prepareFn.Err </span>{
+                        <span class="cov8" title="1">fmt.Fprintf(buf, "if err := %s; err != nil {\nrt.fail(w, r, err)\nreturn\n}\n", prep)
+</span>                } else {
+                        <span class="cov8" title="1">buf.WriteString(prep + "\n")
+</span>                }
+        }
         <span class="cov8" title="1">call := fmt.Sprintf("rt.Queries.%s(r.Context()", q.Name)
         if len(q.Args) &gt; 0 </span>{
                 <span class="cov8" title="1">call += ", arg"
@@ -17864,6 +18028,7 @@ func (d *Document) directiveCompletions(pos Position, beforeCursor []byte) []Com
                 add(".public", "serve without authentication")
                 add(".status", "success status code")
                 add(".maxbytes", "cap the request body")
+                add(".prepare", "normalize, default or check the arguments before the query, with a func of this package: .prepare tidyNote")
 </span>                // Offer what applies to the query's kind, when it's known.
                 <span class="cov8" title="1">if qk == "" || qk == sqlcgo.One || qk == sqlcgo.ExecRows </span>{
                         <span class="cov8" title="1">add(".empty", "the error when the query finds no row: .empty [4xx] message (default 404)")
@@ -17887,15 +18052,14 @@ func (d *Document) directiveCompletions(pos Position, beforeCursor []byte) []Com
 // func, as its signature in the package says.
 func mapCall(path string, s *decl.Route, q *sqlcgo.Query) string {
         <span class="cov8" title="1">f := gogen.MapFunc{Params: []string{"row"}}
-        funcs, err := gogen.ReadMapFuncs(path, strings.TrimSuffix(path, ".af")+"_af.go", ast.File{Routes: []*decl.Route{s}})
+        funcs, err := routeFuncs(path, &amp;decl.Route{Map: s.Map, MapOffset: s.MapOffset})
         switch </span>{
         case err != nil:
                 <span class="cov8" title="1">return s.Map + " (" + err.Error() + ")"</span>
-        case funcs == nil:
-                // A Go file of the package doesn't parse.
+        case funcs.Unread:
                 <span class="cov8" title="1">return s.Map + " (its signature can't be read now)"</span>
         }
-        <span class="cov8" title="1">if fn, ok := funcs[s.Map]; ok </span>{
+        <span class="cov8" title="1">if fn, ok := funcs.Map[s.Map]; ok </span>{
                 <span class="cov8" title="1">f = fn.For(q.Result.Expr)
 </span>        }
         <span class="cov8" title="1">var args []string
@@ -17907,6 +18071,34 @@ func mapCall(path string, s *decl.Route, q *sqlcgo.Query) string {
                 <span class="cov8" title="1">return "[" + call + " for each row]"
 </span>        }
         <span class="cov8" title="1">return call</span>
+}
+
+// routeFuncs reads the Go funcs route r of the .af file at path calls. A
+// hover passes a route holding only the directive it describes, so another
+// directive's mistake doesn't show in its place.
+func routeFuncs(path string, r *decl.Route) (gogen.RouteFuncs, error) {
+        <span class="cov8" title="1">return gogen.ReadRouteFuncs(path, strings.TrimSuffix(path, ".af")+"_af.go", ast.File{Routes: []*decl.Route{r}})
+</span>}
+
+// prepareCall describes how route s, of the .af file at path, calls its
+// .prepare func.
+func prepareCall(path string, s *decl.Route) string {
+        <span class="cov8" title="1">f := gogen.PrepareFunc{Params: []string{"args"}}
+        funcs, err := routeFuncs(path, &amp;decl.Route{Prepare: s.Prepare, PrepareOffset: s.PrepareOffset})
+        switch </span>{
+        case err != nil:
+                <span class="cov0" title="0">return s.Prepare + " (" + err.Error() + ")"</span>
+        case funcs.Unread:
+                <span class="cov0" title="0">return s.Prepare + " (its signature can't be read now)"</span>
+        }
+        <span class="cov8" title="1">if fn, ok := funcs.Prepare[s.Prepare]; ok </span>{
+                <span class="cov8" title="1">f = fn
+</span>        }
+        <span class="cov8" title="1">var args []string
+        for _, p := range f.Params </span>{
+                <span class="cov8" title="1">args = append(args, map[string]string{"args": "&amp;arg", "caller": "caller", "ctx": "ctx", "request": "r"}[p])
+</span>        }
+        <span class="cov8" title="1">return s.Prepare + "(" + strings.Join(args, ", ") + ")"</span>
 }
 
 // SectionHover describes the .tool or .route header at pos in Markdown:
@@ -17983,6 +18175,9 @@ func (d *Document) SectionHover(pos Position) string {
                 }
                 <span class="cov8" title="1">if !s.Public </span>{
                         <span class="cov8" title="1">b.WriteString("\nRequires authentication.\n")
+</span>                }
+                <span class="cov8" title="1">if s.Prepare != "" </span>{
+                        <span class="cov8" title="1">fmt.Fprintf(&amp;b, "\nPrepares the arguments with `%s` before the query.\n", prepareCall(p, s))
 </span>                }
                 <span class="cov8" title="1">if q.Kind == sqlcgo.One || q.Kind == sqlcgo.Many </span>{
                         <span class="cov8" title="1">v := "row"
