@@ -133,7 +133,7 @@
 				
 				<option value="file38">github.com/omniaura/agentflow/pkg/errs/errors.go (6.7%)</option>
 				
-				<option value="file39">github.com/omniaura/agentflow/pkg/format/format.go (92.7%)</option>
+				<option value="file39">github.com/omniaura/agentflow/pkg/format/format.go (93.0%)</option>
 				
 				<option value="file40">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (93.9%)</option>
 				
@@ -161,7 +161,7 @@
 				
 				<option value="file52">github.com/omniaura/agentflow/pkg/lsp/features.go (89.9%)</option>
 				
-				<option value="file53">github.com/omniaura/agentflow/pkg/lsp/granular_tokens.go (88.0%)</option>
+				<option value="file53">github.com/omniaura/agentflow/pkg/lsp/granular_tokens.go (87.1%)</option>
 				
 				<option value="file54">github.com/omniaura/agentflow/pkg/lsp/hover_operators.go (0.0%)</option>
 				
@@ -175,13 +175,13 @@
 				
 				<option value="file59">github.com/omniaura/agentflow/pkg/survey/survey.go (90.7%)</option>
 				
-				<option value="file60">github.com/omniaura/agentflow/pkg/token/coarse/coarse.go (91.1%)</option>
+				<option value="file60">github.com/omniaura/agentflow/pkg/token/coarse/coarse.go (91.9%)</option>
 				
 				<option value="file61">github.com/omniaura/agentflow/pkg/token/kind/kind.go (0.0%)</option>
 				
 				<option value="file62">github.com/omniaura/agentflow/pkg/token/kind/kind_string.go (0.0%)</option>
 				
-				<option value="file63">github.com/omniaura/agentflow/pkg/token/token.go (79.7%)</option>
+				<option value="file63">github.com/omniaura/agentflow/pkg/token/token.go (80.5%)</option>
 				
 				<option value="file64">github.com/omniaura/agentflow/pkg/vendored/vendored.go (78.6%)</option>
 				
@@ -12051,6 +12051,12 @@ func normalizeDirectives(tokens token.Slice, src []byte) []byte {
         <span class="cov8" title="1">for i := 0; i &lt; len(tokens); i++ </span>{
                 <span class="cov8" title="1">tok := tokens[i]
                 switch tok.Kind </span>{
+                case kind.Comment:
+                        <span class="cov8" title="1">comment := tok.Get(src)
+                        out.Write(bytes.TrimRight(comment, " \t\n"))
+                        if bytes.HasSuffix(comment, []byte("\n")) </span>{
+                                <span class="cov8" title="1">out.WriteByte('\n')
+</span>                        }
                 case kind.TitleDirective:
                         <span class="cov8" title="1">i = writeTitle(&amp;out, tokens, src, i)</span>
                 case kind.OpenBracket:
@@ -18563,6 +18569,8 @@ func generateGranularSemanticTokens(doc *Document) []protocol.UInteger {
                         <span class="cov0" title="0">tokenType = TokenTypeParameter</span> // String values in conditionals should be colored like parameters
                 case kind.IntValue, kind.BoolValue:
                         <span class="cov0" title="0">tokenType = TokenTypeParameter</span>
+                case kind.Comment:
+                        <span class="cov0" title="0">tokenType = TokenTypeComment</span>
                 case kind.Text:
                         <span class="cov8" title="1">tokenType = TokenTypeString</span> // Regular text content
                 case kind.Section:
@@ -21496,6 +21504,17 @@ func Convert(tokens token.Slice, input []byte) []Token {
                                 i++
 </span>                        }
 
+                case kind.Comment:
+                        // Leading comments are transparent to the prompt body's blank
+                        // line boundary, while indentation on its first rendered line stays.
+                        <span class="cov8" title="1">if tokens[i].Start == bodyStart </span>{
+                                <span class="cov8" title="1">bodyStart = tokens[i].End
+                                for bodyStart &lt; len(input) &amp;&amp; input[bodyStart] == '\n' </span>{
+                                        <span class="cov8" title="1">bodyStart++
+</span>                                }
+                        }
+                        <span class="cov8" title="1">i++</span>
+
                 case kind.Text, kind.Whitespace:
                         // Skip whitespace that precedes a title directive (inter-prompt whitespace)
                         <span class="cov8" title="1">if tokens[i].Kind == kind.Whitespace &amp;&amp; i+1 &lt; len(tokens) &amp;&amp; tokens[i+1].Kind == kind.TitleDirective </span>{
@@ -21520,7 +21539,7 @@ func Convert(tokens token.Slice, input []byte) []Token {
 
                         // Trim trailing whitespace at the end of a prompt body: before the
                         // next title directive or section, or at end of file.
-                        <span class="cov8" title="1">if i == len(tokens) || endsBody(tokens[i].Kind) </span>{
+                        <span class="cov8" title="1">if bodyEndsAfterComments(tokens, input, i) </span>{
                                 <span class="cov8" title="1">end = start + len(bytes.TrimRight(input[start:end], " \t\r\n"))
 </span>                        }
 
@@ -21539,6 +21558,20 @@ func Convert(tokens token.Slice, input []byte) []Token {
         }
 
         <span class="cov8" title="1">return coarse</span>
+}
+
+// bodyEndsAfterComments treats comments and blank whitespace as transparent
+// when deciding whether the preceding rendered text ends a prompt body.
+func bodyEndsAfterComments(tokens token.Slice, input []byte, i int) bool {
+        <span class="cov8" title="1">for i &lt; len(tokens) </span>{
+                <span class="cov8" title="1">tok := tokens[i]
+                blank := (tok.Kind == kind.Whitespace || tok.Kind == kind.Text) &amp;&amp; len(bytes.Trim(tok.Get(input), " \t\r\n")) == 0
+                if tok.Kind != kind.Comment &amp;&amp; !blank </span>{
+                        <span class="cov8" title="1">break</span>
+                }
+                <span class="cov8" title="1">i++</span>
+        }
+        <span class="cov8" title="1">return i == len(tokens) || endsBody(tokens[i].Kind)</span>
 }
 
 // endsBody reports whether a token of kind k ends the prompt body before it.
@@ -21663,10 +21696,10 @@ const (
         // Section is a whole declaration section, such as a .tool section,
         // which pkg/decl parses.
         Section
+        Comment // "# comment" line comments
 
         // Future extension tokens (for later)
         // RawBlock       // For future raw block support
-        // Comment        // For future comment support
 )
 
 func (k Kind) IsTag() bool {
@@ -21706,7 +21739,7 @@ func (k Kind) IsValue() bool {
 
 func (k Kind) IsContent() bool {
         <span class="cov0" title="0">switch k </span>{
-        case Text:
+        case Text, Comment:
                 <span class="cov0" title="0">return true</span>
         }
         <span class="cov0" title="0">return false</span>
@@ -21721,7 +21754,7 @@ func (k Kind) IsStructural() bool {
 }
 </pre>
 		
-		<pre class="file" id="file62" style="display: none">// Code generated by "stringer -type=Kind -output pkg/token/kind/kind_string.go ./pkg/token/kind"; DO NOT EDIT.
+		<pre class="file" id="file62" style="display: none">// Code generated by "stringer -type=Kind"; DO NOT EDIT.
 
 package kind
 
@@ -21750,11 +21783,12 @@ func _() {
         _ = x[Whitespace-16]
         _ = x[DirectiveLoop-17]
         _ = x[Section-18]
+        _ = x[Comment-19]
 }
 
-const _Kind_name = "UnsetOpenBracketCloseBracketDirectiveVarDirectiveCondDirectiveEndDirectiveElseTitleDirectiveTitleTextVarNameTypeNameOperatorStringValueIntValueBoolValueTextWhitespaceDirectiveLoopSection"
+const _Kind_name = "UnsetOpenBracketCloseBracketDirectiveVarDirectiveCondDirectiveEndDirectiveElseTitleDirectiveTitleTextVarNameTypeNameOperatorStringValueIntValueBoolValueTextWhitespaceDirectiveLoopSectionComment"
 
-var _Kind_index = [...]uint8{0, 5, 16, 28, 40, 53, 65, 78, 92, 101, 108, 116, 124, 135, 143, 152, 156, 166, 179, 186}
+var _Kind_index = [...]uint8{0, 5, 16, 28, 40, 53, 65, 78, 92, 101, 108, 116, 124, 135, 143, 152, 156, 166, 179, 186, 193}
 
 func (i Kind) String() string {
         <span class="cov0" title="0">idx := int(i) - 0
@@ -21849,6 +21883,13 @@ func Tokenize(input []byte) (Slice, error) {
         i := 0
 </span>
         <span class="cov8" title="1">for i &lt; len(input) </span>{
+                <span class="cov8" title="1">if isCommentStart(input, i) </span>{
+                        <span class="cov8" title="1">comment := parseComment(input, i)
+                        tokens = append(tokens, comment)
+                        i += comment.End - comment.Start
+                        continue</span>
+                }
+
                 // Check for .title directive at start of line
                 <span class="cov8" title="1">if i == 0 || (i &gt; 0 &amp;&amp; input[i-1] == '\n') </span>{
                         <span class="cov8" title="1">if i &lt; len(input) &amp;&amp; input[i] == '.' &amp;&amp; decl.IsSectionStart(input, i) </span>{
@@ -22267,6 +22308,9 @@ func parseText(input []byte, start int) T {
                                 <span class="cov8" title="1">break</span>
                         }
                 }
+                <span class="cov8" title="1">if isCommentStart(input, pos) </span>{
+                        <span class="cov8" title="1">break</span>
+                }
                 <span class="cov8" title="1">if input[pos] == '.' &amp;&amp; (pos == 0 || input[pos-1] == '\n') </span>{
                         // Check if this might be a title directive or a section
                         <span class="cov8" title="1">if tryParseTitle(input, pos) != nil || decl.IsSectionStart(input, pos) </span>{
@@ -22283,6 +22327,27 @@ func parseText(input []byte, start int) T {
                 Start: start,
                 End:   pos,
 </span>        }
+}
+
+func parseComment(input []byte, start int) T {
+        <span class="cov8" title="1">pos := start
+        for pos &lt; len(input) &amp;&amp; input[pos] != '\n' </span>{
+                <span class="cov8" title="1">pos++
+</span>        }
+        <span class="cov8" title="1">if pos &lt; len(input) &amp;&amp; input[pos] == '\n' </span>{
+                <span class="cov8" title="1">pos++
+</span>        }
+        <span class="cov8" title="1">return T{Kind: kind.Comment, Start: start, End: pos}</span>
+}
+
+func isCommentStart(input []byte, pos int) bool {
+        <span class="cov8" title="1">if pos &gt;= len(input) || input[pos] != '#' || (pos &gt; 0 &amp;&amp; input[pos-1] != '\n') </span>{
+                <span class="cov8" title="1">return false
+</span>        }
+        <span class="cov8" title="1">if pos+1 &lt; len(input) &amp;&amp; input[pos+1] == '#' </span>{
+                <span class="cov8" title="1">return false
+</span>        }
+        <span class="cov8" title="1">return pos+2 &gt;= len(input) || input[pos+1] != ' ' || input[pos+2] &lt; 0x80</span>
 }
 
 // Helper functions
