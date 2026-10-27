@@ -147,7 +147,7 @@
 				
 				<option value="file45">github.com/omniaura/agentflow/pkg/gen/gogen/sqltools.go (91.1%)</option>
 				
-				<option value="file46">github.com/omniaura/agentflow/pkg/gen/gogen/swag.go (87.9%)</option>
+				<option value="file46">github.com/omniaura/agentflow/pkg/gen/gogen/swag.go (90.3%)</option>
 				
 				<option value="file47">github.com/omniaura/agentflow/pkg/gen/gogen/tools.go (94.3%)</option>
 				
@@ -15404,6 +15404,7 @@ func writeSQLTool(buf *bytes.Buffer, name string, st *sqlTool, imports map[strin
 
 import (
         "bytes"
+        "encoding/json"
         "fmt"
         "regexp"
         "slices"
@@ -15636,7 +15637,31 @@ func writeSwag(buf *bytes.Buffer, b *boundRoute, bodyType string, sw *Swag, impo
 </span>                        }
                         <span class="cov8" title="1">kind, typ = "object", "map[string]"+elem</span>
                 }
-                <span class="cov8" title="1">line("Success %d {%s} %s", status, kind, typ)</span>
+                <span class="cov8" title="1">if e := r.Empty; e != nil &amp;&amp; e.OK() &amp;&amp; e.Status == status &amp;&amp; e.HasBody() </span>{
+                        // Swagger 2.0 has no union schema. A row-only schema would
+                        // reject valid empty responses; duplicate @Success tags overwrite
+                        // one another. Keep the schema open and describe both variants.
+                        <span class="cov8" title="1">empty := map[string]any{"condition": "empty query result"}
+                        emptyType := b.emptyFn.Result
+                        if e.Func != "" </span>{
+                                <span class="cov8" title="1">empty["function"] = e.Func
+                                if emptyType == "" </span>{
+                                        <span class="cov8" title="1">emptyType = "result of " + e.Func
+</span>                                } else {
+                                        <span class="cov8" title="1">empty["goType"] = emptyType
+</span>                                }
+                        } else {
+                                <span class="cov8" title="1">empty["json"] = json.RawMessage(e.Body)
+                                emptyType = "literal JSON " + e.Body
+</span>                        }
+                        <span class="cov8" title="1">line("Success %d {object} any %q", status, "Query result: "+kind+" "+typ+"; empty result: "+emptyType)
+                        variants, _ := json.Marshal(map[string]any{fmt.Sprint(status): []any{
+                                map[string]any{"condition": "nonempty query result", "schemaType": kind, "goType": typ}, empty,
+                        }})
+                        line("x-agentflow-response-variants %s", variants)</span>
+                } else {
+                        <span class="cov8" title="1">line("Success %d {%s} %s", status, kind, typ)
+</span>                }
         } else {
                 <span class="cov8" title="1">line("Success 204")
 </span>        }
@@ -15648,9 +15673,9 @@ func writeSwag(buf *bytes.Buffer, b *boundRoute, bodyType string, sw *Swag, impo
                 // What a query that finds no row responds with instead.
                 <span class="cov8" title="1">switch </span>{
                 case e.Status == 204:
-                        <span class="cov0" title="0">line("Success 204")</span>
+                        <span class="cov8" title="1">line("Success 204")</span>
                 case e.Status == 205:
-                        <span class="cov0" title="0">line("Success 205")</span>
+                        <span class="cov8" title="1">line("Success 205")</span>
                 default:
                         <span class="cov8" title="1">line("Success %d {object} %s", e.Status, swagObject(b.emptyFn.Result))</span>
                 }
