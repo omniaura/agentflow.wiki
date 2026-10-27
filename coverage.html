@@ -127,7 +127,7 @@
 				
 				<option value="file35">github.com/omniaura/agentflow/pkg/decl/decl.go (98.1%)</option>
 				
-				<option value="file36">github.com/omniaura/agentflow/pkg/decl/route.go (98.6%)</option>
+				<option value="file36">github.com/omniaura/agentflow/pkg/decl/route.go (98.7%)</option>
 				
 				<option value="file37">github.com/omniaura/agentflow/pkg/eject/eject.go (83.6%)</option>
 				
@@ -141,13 +141,13 @@
 				
 				<option value="file42">github.com/omniaura/agentflow/pkg/gen/gogen/loops.go (88.9%)</option>
 				
-				<option value="file43">github.com/omniaura/agentflow/pkg/gen/gogen/routefuncs.go (97.0%)</option>
+				<option value="file43">github.com/omniaura/agentflow/pkg/gen/gogen/routefuncs.go (96.4%)</option>
 				
-				<option value="file44">github.com/omniaura/agentflow/pkg/gen/gogen/routes.go (97.0%)</option>
+				<option value="file44">github.com/omniaura/agentflow/pkg/gen/gogen/routes.go (97.3%)</option>
 				
 				<option value="file45">github.com/omniaura/agentflow/pkg/gen/gogen/sqltools.go (91.1%)</option>
 				
-				<option value="file46">github.com/omniaura/agentflow/pkg/gen/gogen/swag.go (88.7%)</option>
+				<option value="file46">github.com/omniaura/agentflow/pkg/gen/gogen/swag.go (87.9%)</option>
 				
 				<option value="file47">github.com/omniaura/agentflow/pkg/gen/gogen/tools.go (94.3%)</option>
 				
@@ -159,7 +159,7 @@
 				
 				<option value="file51">github.com/omniaura/agentflow/pkg/lsp/document.go (78.5%)</option>
 				
-				<option value="file52">github.com/omniaura/agentflow/pkg/lsp/features.go (90.2%)</option>
+				<option value="file52">github.com/omniaura/agentflow/pkg/lsp/features.go (89.9%)</option>
 				
 				<option value="file53">github.com/omniaura/agentflow/pkg/lsp/granular_tokens.go (88.0%)</option>
 				
@@ -1490,7 +1490,7 @@ func Render(name string, src []byte) (outPath string, code []byte, err error) {
                 if err != nil </span>{
                         <span class="cov8" title="1">return "", nil, err
 </span>                }
-                <span class="cov8" title="1">opts.MapFuncs, opts.PrepareFuncs = funcs.Map, funcs.Prepare
+                <span class="cov8" title="1">opts.MapFuncs, opts.PrepareFuncs, opts.EmptyFuncs = funcs.Map, funcs.Prepare, funcs.Empty
                 if len(ff.Routes) &gt; 0 </span>{
                         <span class="cov8" title="1">opts.Swag = swagOptions(name, ff)
 </span>                }
@@ -11081,6 +11081,7 @@ func isIdentByte(c byte) bool {
 		<pre class="file" id="file36" style="display: none">package decl
 
 import (
+        "encoding/json"
         "fmt"
         "regexp"
         "slices"
@@ -11411,32 +11412,75 @@ func (r *Route) BodyFromQueryString() bool {
         <span class="cov8" title="1">return r.Method == "GET" || r.Method == "HEAD" || r.Method == "DELETE"
 </span>}
 
-// Empty is the failure a query that finds no row or changes none reports,
-// from a .empty line:
+// Empty is what a query that finds no row or changes none means, from a
+// .empty line: a failure, or for a route a successful response.
 //
 //        .empty 409 you already have 20 thought trains
+//        .empty 200 {"transfer": null}
+//        .empty 200 draftDefault
+//        .empty 204
 //
 // A query can check what a handler would check in Go (who owns a row, a
 // limit, a state) in its WHERE clause; .empty then names the failure.
 type Empty struct {
-        // Status is the HTTP status of a route's error, 400-499; a tool's
-        // Empty has none.
+        // Status is the HTTP status of a route's response: 400-499 for a
+        // failure, 200-299 for a success. A tool's Empty has none.
         Status int
-        // Msg is the message the client or model sees.
-        Msg    string
-        Offset int
+        // Msg is the message of a failure, which the client or model sees.
+        Msg string
+        // Body is the JSON a success responds with, as written; Func names a
+        // func of the route's package that makes it instead. A 204 or 205
+        // has neither.
+        Body, Func string
+        Offset     int
+}
+
+// OK reports whether e is a successful response, not a failure.
+func (e *Empty) OK() bool {
+        <span class="cov8" title="1">return e.Status &gt;= 200 &amp;&amp; e.Status &lt; 300
+</span>}
+
+// HasBody reports whether e is a successful response with a body.
+func (e *Empty) HasBody() bool {
+        <span class="cov8" title="1">return e.OK() &amp;&amp; (e.Body != "" || e.Func != "")
+</span>}
+
+// parseEmptyOK parses a successful .empty: status, then the JSON it
+// responds with or a func of the package that makes it, or nothing for a
+// 204.
+func parseEmptyOK(status int, rest string, off int) (*Empty, error) {
+        <span class="cov8" title="1">e := &amp;Empty{Status: status, Offset: off}
+        switch </span>{
+        case status == 204 || status == 205:
+                <span class="cov8" title="1">if rest != "" </span>{
+                        <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".empty %d responds with no body, so it takes nothing after the status", status)}
+</span>                }
+        case identRE.MatchString(rest) &amp;&amp; rest != "true" &amp;&amp; rest != "false" &amp;&amp; rest != "null":
+                <span class="cov8" title="1">e.Func = rest</span>
+        case json.Valid([]byte(rest)):
+                <span class="cov8" title="1">e.Body = rest</span>
+        case rest == "":
+                <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".empty %d needs the response: JSON, as in .empty %d {\"items\": []}, or a func of this package that makes it", status, status)}</span>
+        default:
+                <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".empty %d: %q is neither JSON nor a func name", status, rest)}</span>
+        }
+        <span class="cov8" title="1">return e, nil</span>
 }
 
 // parseEmpty parses the arguments of a route's .empty line: an optional
-// 4xx status, then the message.
+// 4xx status, then the message; or a 2xx status and the response.
 func parseEmpty(args string, off int) (*Empty, error) {
         <span class="cov8" title="1">e := &amp;Empty{Status: 404, Msg: args, Offset: off}
         if fields := strings.Fields(args); len(fields) &gt; 0 &amp;&amp; len(fields[0]) == 3 &amp;&amp; fields[0][0] &gt;= '0' &amp;&amp; fields[0][0] &lt;= '9' </span>{
                 <span class="cov8" title="1">n, err := strconv.Atoi(fields[0])
-                if err != nil || n &lt; 400 || n &gt; 499 </span>{
-                        <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".empty needs a 4xx status, got %q", fields[0])}
+                rest := strings.TrimSpace(strings.TrimPrefix(args, fields[0]))
+                if err == nil &amp;&amp; n &gt;= 200 &amp;&amp; n &lt;= 299 </span>{
+                        <span class="cov8" title="1">return parseEmptyOK(n, rest, off)
 </span>                }
-                <span class="cov8" title="1">e.Status, e.Msg = n, strings.TrimSpace(strings.TrimPrefix(args, fields[0]))</span>
+                <span class="cov8" title="1">if err != nil || n &lt; 400 || n &gt; 499 </span>{
+                        <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: fmt.Sprintf(".empty needs a 4xx status for a failure, or a 2xx one for a success; got %q", fields[0])}
+</span>                }
+                <span class="cov8" title="1">e.Status, e.Msg = n, rest</span>
         }
         <span class="cov8" title="1">if e.Msg == "" </span>{
                 <span class="cov8" title="1">return nil, &amp;Error{Offset: off, Msg: "usage: .empty [4xx status] message, as in .empty 409 you already have 20 thought trains"}
@@ -13814,6 +13858,9 @@ import (
 type RouteFuncs struct {
         Map     map[string]MapFunc
         Prepare map[string]PrepareFunc
+        // Empty are the funcs that make a successful .empty response. Their
+        // Params may hold the query's "args" in place of a row.
+        Empty map[string]MapFunc
         // Unread reports that a Go file of the package doesn't parse, so no
         // signature was read.
         Unread bool
@@ -13834,7 +13881,10 @@ func ReadRouteFuncs(name, out string, f afast.File) (RouteFuncs, error) {
         want := map[string]bool{}
         for _, r := range f.Routes </span>{
                 <span class="cov8" title="1">want[r.Map], want[r.Prepare] = true, true
-</span>        }
+                if r.Empty != nil </span>{
+                        <span class="cov8" title="1">want[r.Empty.Func] = true
+</span>                }
+        }
         <span class="cov8" title="1">delete(want, "")
         if len(want) == 0 </span>{
                 <span class="cov8" title="1">return funcs, nil
@@ -13857,34 +13907,48 @@ func ReadRouteFuncs(name, out string, f afast.File) (RouteFuncs, error) {
                         if !found </span>{
                                 <span class="cov8" title="1">return funcs, missing(".map", r.Map, "taking the query's row and returning the response", r.MapOffset)
 </span>                        }
-                        <span class="cov8" title="1">shape := d.mapShape(fset)
-                        if shape == nil </span>{
-                                <span class="cov8" title="1">continue</span>
+                        // A signature that isn't known is left to the compiler; the
+                        // route's other funcs are still read.
+                        <span class="cov8" title="1">switch shape := d.mapShape(fset); </span>{
+                        case shape == nil:<span class="cov8" title="1"></span>
+                        case shape.err != "":
+                                <span class="cov8" title="1">return funcs, &amp;RouteError{Offset: r.MapOffset, Err: fmt.Errorf(".map %s: %s must be a func taking the query's row, or all its rows as a slice, optionally with the Caller, a context.Context or the *http.Request, and returning the response, optionally with an error; %s", r.Map, r.Map, shape.err)}</span>
+                        default:
+                                <span class="cov8" title="1">if funcs.Map == nil </span>{
+                                        <span class="cov8" title="1">funcs.Map = map[string]MapFunc{}
+</span>                                }
+                                <span class="cov8" title="1">funcs.Map[r.Map] = shape.fn</span>
                         }
-                        <span class="cov8" title="1">if shape.err != "" </span>{
-                                <span class="cov8" title="1">return funcs, &amp;RouteError{Offset: r.MapOffset, Err: fmt.Errorf(".map %s: %s must be a func taking the query's row, or all its rows as a slice, optionally with the Caller, a context.Context or the *http.Request, and returning the response, optionally with an error; %s", r.Map, r.Map, shape.err)}
-</span>                        }
-                        <span class="cov8" title="1">if funcs.Map == nil </span>{
-                                <span class="cov8" title="1">funcs.Map = map[string]MapFunc{}
-</span>                        }
-                        <span class="cov8" title="1">funcs.Map[r.Map] = shape.fn</span>
                 }
                 <span class="cov8" title="1">if r.Prepare != "" </span>{
                         <span class="cov8" title="1">d, found := declared[r.Prepare]
                         if !found </span>{
                                 <span class="cov8" title="1">return funcs, missing(".prepare", r.Prepare, "taking a pointer to the query's arguments", r.PrepareOffset)
 </span>                        }
-                        <span class="cov8" title="1">fn, why := d.prepareShape()
-                        if why == "" &amp;&amp; fn == nil </span>{
-                                <span class="cov8" title="1">continue</span>
+                        <span class="cov8" title="1">switch fn, why := d.prepareShape(); </span>{
+                        case why != "":
+                                <span class="cov8" title="1">return funcs, &amp;RouteError{Offset: r.PrepareOffset, Err: fmt.Errorf(".prepare %s: %s must be a func taking a pointer to the query's arguments, optionally with the Caller, a context.Context or the *http.Request, and returning nothing or an error; %s", r.Prepare, r.Prepare, why)}</span>
+                        case fn != nil:
+                                <span class="cov8" title="1">if funcs.Prepare == nil </span>{
+                                        <span class="cov8" title="1">funcs.Prepare = map[string]PrepareFunc{}
+</span>                                }
+                                <span class="cov8" title="1">funcs.Prepare[r.Prepare] = *fn</span>
                         }
-                        <span class="cov8" title="1">if why != "" </span>{
-                                <span class="cov8" title="1">return funcs, &amp;RouteError{Offset: r.PrepareOffset, Err: fmt.Errorf(".prepare %s: %s must be a func taking a pointer to the query's arguments, optionally with the Caller, a context.Context or the *http.Request, and returning nothing or an error; %s", r.Prepare, r.Prepare, why)}
+                }
+                <span class="cov8" title="1">if e := r.Empty; e != nil &amp;&amp; e.Func != "" </span>{
+                        <span class="cov8" title="1">d, found := declared[e.Func]
+                        if !found </span>{
+                                <span class="cov8" title="1">return funcs, missing(".empty", e.Func, "returning the response", e.Offset)
 </span>                        }
-                        <span class="cov8" title="1">if funcs.Prepare == nil </span>{
-                                <span class="cov8" title="1">funcs.Prepare = map[string]PrepareFunc{}
-</span>                        }
-                        <span class="cov8" title="1">funcs.Prepare[r.Prepare] = *fn</span>
+                        <span class="cov8" title="1">switch fn, why := d.emptyShape(fset); </span>{
+                        case why != "":
+                                <span class="cov8" title="1">return funcs, &amp;RouteError{Offset: e.Offset, Err: fmt.Errorf(".empty %d %s: %s must be a func returning the response, optionally with an error, and taking any of the query's arguments, the Caller, a context.Context or the *http.Request; %s", e.Status, e.Func, e.Func, why)}</span>
+                        case fn != nil:
+                                <span class="cov8" title="1">if funcs.Empty == nil </span>{
+                                        <span class="cov8" title="1">funcs.Empty = map[string]MapFunc{}
+</span>                                }
+                                <span class="cov8" title="1">funcs.Empty[e.Func] = *fn</span>
+                        }
                 }
         }
         <span class="cov8" title="1">return funcs, nil</span>
@@ -14003,18 +14067,11 @@ func (d funcDecl) mapShape(fset *gotoken.FileSet) *mapShape {
         case rows &gt; 1:
                 <span class="cov8" title="1">return &amp;mapShape{err: "it takes more than one row"}</span>
         }
-        <span class="cov8" title="1">switch n := count(ft.Results); </span>{
-        case n == 2 &amp;&amp; isIdent(ft.Results.List[len(ft.Results.List)-1].Type, "error"):
-                <span class="cov8" title="1">fn.Err = true</span>
-        case n == 1 &amp;&amp; isIdent(ft.Results.List[0].Type, "error"):
-                <span class="cov8" title="1">return &amp;mapShape{err: "it returns only an error, not the response"}</span>
-        case n != 1:
-                <span class="cov8" title="1">return &amp;mapShape{err: fmt.Sprintf("it returns %d values", n)}</span>
-        }
-        <span class="cov8" title="1">var b bytes.Buffer
-        printer.Fprint(&amp;b, fset, ft.Results.List[0].Type)
-        fn.Result = b.String()
-        return &amp;mapShape{fn: fn}</span>
+        <span class="cov8" title="1">var why string
+        if fn.Result, fn.Err, why = responseOf(fset, ft); why != "" </span>{
+                <span class="cov8" title="1">return &amp;mapShape{err: why}
+</span>        }
+        <span class="cov8" title="1">return &amp;mapShape{fn: fn}</span>
 }
 
 // prepareShape reads d as a .prepare func: its signature, or why it can't
@@ -14060,6 +14117,54 @@ func (d funcDecl) prepareShape() (*PrepareFunc, string) {
         case n != 0:
                 <span class="cov8" title="1">return nil, "it returns something other than an error"</span>
         }
+        <span class="cov8" title="1">return &amp;fn, ""</span>
+}
+
+// responseOf reads the results of a func that makes a response: the
+// response, optionally with an error. It returns the response's type as
+// written, whether there is an error, or why the results don't fit.
+func responseOf(fset *gotoken.FileSet, ft *ast.FuncType) (result string, hasErr bool, why string) {
+        <span class="cov8" title="1">switch n := count(ft.Results); </span>{
+        case n == 2 &amp;&amp; isIdent(ft.Results.List[len(ft.Results.List)-1].Type, "error"):
+                <span class="cov8" title="1">hasErr = true</span>
+        case n == 1 &amp;&amp; isIdent(ft.Results.List[0].Type, "error"):
+                <span class="cov8" title="1">return "", false, "it returns only an error, not the response"</span>
+        case n != 1:
+                <span class="cov8" title="1">return "", false, fmt.Sprintf("it returns %d values", n)</span>
+        }
+        <span class="cov8" title="1">var b bytes.Buffer
+        printer.Fprint(&amp;b, fset, ft.Results.List[0].Type)
+        return b.String(), hasErr, ""</span>
+}
+
+// emptyShape reads d as a successful .empty's func: its signature, or why
+// it can't be one; neither when its signature isn't known.
+func (d funcDecl) emptyShape(fset *gotoken.FileSet) (*MapFunc, string) {
+        <span class="cov8" title="1">switch </span>{
+        case d.notFunc:
+                <span class="cov0" title="0">return nil, "it isn't a func"</span>
+        case d.ft == nil:
+                <span class="cov0" title="0">return nil, ""</span>
+        }
+        <span class="cov8" title="1">var fn MapFunc
+        if d.ft.Params != nil </span>{
+                <span class="cov8" title="1">for _, field := range d.ft.Params.List </span>{
+                        <span class="cov8" title="1">kind := paramKind(field.Type)
+                        if kind == "row" || kind == "rows" </span>{
+                                <span class="cov8" title="1">kind = "args"
+</span>                        }
+                        <span class="cov8" title="1">for range max(1, len(field.Names)) </span>{
+                                <span class="cov8" title="1">if slices.Contains(fn.Params, kind) </span>{
+                                        <span class="cov8" title="1">return nil, "it takes the " + map[string]string{"args": "arguments", "caller": "Caller", "ctx": "context", "request": "request"}[kind] + " twice"
+</span>                                }
+                                <span class="cov8" title="1">fn.Params = append(fn.Params, kind)</span>
+                        }
+                }
+        }
+        <span class="cov8" title="1">var why string
+        if fn.Result, fn.Err, why = responseOf(fset, d.ft); why != "" </span>{
+                <span class="cov8" title="1">return nil, why
+</span>        }
         <span class="cov8" title="1">return &amp;fn, ""</span>
 }
 
@@ -14184,6 +14289,10 @@ type Options struct {
         // name. A func missing from it takes a pointer to the arguments and
         // returns an error.
         PrepareFuncs map[string]PrepareFunc
+        // EmptyFuncs are the signatures of the package's funcs that make a
+        // successful .empty response, by name. A func missing from it takes
+        // nothing and returns the response.
+        EmptyFuncs map[string]MapFunc
         // SiblingTools are the tools of the other .af files of the package,
         // which an agent's .tools may name.
         SiblingTools []ast.SiblingTool
@@ -14275,6 +14384,8 @@ type boundRoute struct {
         mapFn MapFunc
         // prepareFn is the signature of the route's .prepare func.
         prepareFn PrepareFunc
+        // emptyFn is the signature of the func of a successful .empty.
+        emptyFn MapFunc
 }
 
 // genRoutes writes the routes type of file name: an interface of the sqlc
@@ -14346,8 +14457,20 @@ func genRoutes(buf *bytes.Buffer, file string, routes []*decl.Route, opts Option
                         <span class="cov8" title="1">if b.q.Kind != sqlcgo.One &amp;&amp; b.q.Kind != sqlcgo.ExecRows </span>{
                                 <span class="cov8" title="1">return &amp;RouteError{Offset: e.Offset, Err: fmt.Errorf(".empty applies to a :one query that finds no row or an :execrows query that changes none; query %s is %s", b.q.Name, b.q.Kind)}
 </span>                        }
-                        <span class="cov8" title="1">b.empty = "err" + name + b.handler
-                        empties = append(empties, b)</span>
+                        <span class="cov8" title="1">if e.OK() </span>{
+                                <span class="cov8" title="1">if e.Func != "" </span>{
+                                        <span class="cov8" title="1">b.emptyFn = opts.EmptyFuncs[e.Func]
+</span>                                }
+                                <span class="cov8" title="1">switch </span>{
+                                case slices.Contains(b.emptyFn.Params, "caller") &amp;&amp; b.r.Public:
+                                        <span class="cov8" title="1">return &amp;RouteError{Offset: e.Offset, Err: fmt.Errorf(".empty %d %s takes the Caller, which a .public route has none of", e.Status, e.Func)}</span>
+                                case slices.Contains(b.emptyFn.Params, "args") &amp;&amp; len(b.q.Args) == 0:
+                                        <span class="cov8" title="1">return &amp;RouteError{Offset: e.Offset, Err: fmt.Errorf(".empty %d %s takes the query's arguments; query %s takes none", e.Status, e.Func, b.q.Name)}</span>
+                                }
+                        } else {
+                                <span class="cov8" title="1">b.empty = "err" + name + b.handler
+                                empties = append(empties, b)
+</span>                        }
                 }
         }
         <span class="cov8" title="1">if opts.Swag != nil &amp;&amp; len(empties) == 0 </span>{
@@ -14673,7 +14796,7 @@ func writeHandler(buf *bytes.Buffer, routes string, b *boundRoute, opts Options,
                 // On every response, errors too: none of them may be kept.
                 <span class="cov8" title="1">fmt.Fprintf(buf, "w.Header().Set(\"Cache-Control\", %q)\n", cc)
 </span>        }
-        <span class="cov8" title="1">usesCaller := slices.Contains(b.sources, "auth") || slices.Contains(b.mapFn.Params, "caller") || slices.Contains(b.prepareFn.Params, "caller")
+        <span class="cov8" title="1">usesCaller := slices.Contains(b.sources, "auth") || slices.Contains(b.mapFn.Params, "caller") || slices.Contains(b.prepareFn.Params, "caller") || slices.Contains(b.emptyFn.Params, "caller")
         if !r.Public </span>{
                 // An unset Auth fails closed rather than panicking.
                 <span class="cov8" title="1">buf.WriteString("if rt.Auth == nil {\nrt.fail(w, r, errors.New(\"afhttp: Auth is not set\"))\nreturn\n}\n")
@@ -14765,8 +14888,14 @@ func writeHandler(buf *bytes.Buffer, routes string, b *boundRoute, opts Options,
                 imports[path] = true
                 imports["errors"] = true
                 fmt.Fprintf(buf, "row, err := %s\n", call)
-                fmt.Fprintf(buf, "if errors.Is(err, %s) {\nrt.fail(w, r, %s.New(r.Context()).AddError(err))\nreturn\n}\n", expr, b.emptyErr())
-                buf.WriteString("if err != nil {\nrt.fail(w, r, afhttp.QueryFailed(r.Context(), err))\nreturn\n}\n")
+                if e := r.Empty; e != nil &amp;&amp; e.OK() </span>{
+                        <span class="cov8" title="1">fmt.Fprintf(buf, "if errors.Is(err, %s) {\n", expr)
+                        b.writeEmptyOK(buf, cache, imports)
+                        buf.WriteString("return\n}\n")
+</span>                } else {
+                        <span class="cov8" title="1">fmt.Fprintf(buf, "if errors.Is(err, %s) {\nrt.fail(w, r, %s.New(r.Context()).AddError(err))\nreturn\n}\n", expr, b.emptyErr())
+</span>                }
+                <span class="cov8" title="1">buf.WriteString("if err != nil {\nrt.fail(w, r, afhttp.QueryFailed(r.Context(), err))\nreturn\n}\n")
                 resp := b.respond(buf, "row")
                 buf.WriteString(cache)
                 fmt.Fprintf(buf, "afhttp.WriteJSON(w, r, %s, %s)\n", status("http.StatusOK"), resp)</span>
@@ -14780,8 +14909,20 @@ func writeHandler(buf *bytes.Buffer, routes string, b *boundRoute, opts Options,
         case sqlcgo.ExecRows:
                 <span class="cov8" title="1">fmt.Fprintf(buf, "n, err := %s\n", call)
                 buf.WriteString("if err != nil {\nrt.fail(w, r, afhttp.QueryFailed(r.Context(), err))\nreturn\n}\n")
-                fmt.Fprintf(buf, "if n == 0 {\nrt.fail(w, r, %s.New(r.Context()))\nreturn\n}\n", b.emptyErr())
-                fmt.Fprintf(buf, "w.WriteHeader(%s)\n", status("http.StatusNoContent"))</span>
+                if e := r.Empty; e != nil &amp;&amp; e.OK() </span>{
+                        <span class="cov8" title="1">buf.WriteString("if n == 0 {\n")
+</span>                        // .cache doesn't apply to :execrows, but a body is still kept
+                        // from caches when authenticated.
+                        <span class="cov8" title="1">bodyCache := ""
+                        if cc != "" </span>{
+                                <span class="cov8" title="1">bodyCache = fmt.Sprintf("w.Header().Set(\"Cache-Control\", %q)\n", cc)
+</span>                        }
+                        <span class="cov8" title="1">b.writeEmptyOK(buf, bodyCache, imports)
+                        buf.WriteString("return\n}\n")</span>
+                } else {
+                        <span class="cov8" title="1">fmt.Fprintf(buf, "if n == 0 {\nrt.fail(w, r, %s.New(r.Context()))\nreturn\n}\n", b.emptyErr())
+</span>                }
+                <span class="cov8" title="1">fmt.Fprintf(buf, "w.WriteHeader(%s)\n", status("http.StatusNoContent"))</span>
         default:
                 <span class="cov0" title="0">fmt.Fprintf(buf, "if err := %s; err != nil {\nrt.fail(w, r, afhttp.QueryFailed(r.Context(), err))\nreturn\n}\n", call)
                 fmt.Fprintf(buf, "w.WriteHeader(%s)\n", status("http.StatusNoContent"))</span>
@@ -14799,6 +14940,48 @@ func hasNoStore(cc string) bool {
 </span>                }
         }
         <span class="cov8" title="1">return false</span>
+}
+
+// writeEmptyOK writes the successful response of the route's .empty, for a
+// query that found no row or changed none: no body, the JSON .empty gives,
+// or what its func makes, which may fail the request. cache is the
+// Cache-Control header a response with a body gets.
+func (b *boundRoute) writeEmptyOK(buf *bytes.Buffer, cache string, imports map[string]bool) {
+        <span class="cov8" title="1">e := b.r.Empty
+        status := strconv.Itoa(e.Status)
+        if name, ok := statusNames[e.Status]; ok </span>{
+                <span class="cov8" title="1">status = "http." + name
+</span>        }
+        <span class="cov8" title="1">switch </span>{
+        case e.Func != "":
+                <span class="cov8" title="1">var args []string
+                for _, p := range b.emptyFn.Params </span>{
+                        <span class="cov8" title="1">args = append(args, map[string]string{"args": "arg", "caller": "caller", "ctx": "r.Context()", "request": "r"}[p])
+</span>                }
+                <span class="cov8" title="1">call := e.Func + "(" + strings.Join(args, ", ") + ")"
+                if b.emptyFn.Err </span>{
+                        <span class="cov8" title="1">fmt.Fprintf(buf, "resp, err := %s\nif err != nil {\nrt.fail(w, r, err)\nreturn\n}\n", call)
+                        call = "resp"
+</span>                }
+                <span class="cov8" title="1">buf.WriteString(cache)
+                fmt.Fprintf(buf, "afhttp.WriteJSON(w, r, %s, %s)\n", status, call)</span>
+        case e.Body != "":
+                <span class="cov8" title="1">imports["encoding/json"] = true
+                buf.WriteString(cache)
+                fmt.Fprintf(buf, "afhttp.WriteJSON(w, r, %s, json.RawMessage(%s))\n", status, strconv.Quote(e.Body))</span>
+        default:
+                <span class="cov8" title="1">fmt.Fprintf(buf, "w.WriteHeader(%s)\n", status)</span>
+        }
+}
+
+// swagObject is t, a Go type a func returns, as a swag @Success type: the
+// type when the generated file can name it, a plain object when it is
+// another package's, whose import the generated file may lack.
+func swagObject(t string) string {
+        <span class="cov8" title="1">if t == "" || strings.Contains(t, ".") </span>{
+                <span class="cov8" title="1">return "object"
+</span>        }
+        <span class="cov8" title="1">return t</span>
 }
 
 var statusNames = map[int]string{
@@ -15406,7 +15589,7 @@ func writeSwag(buf *bytes.Buffer, b *boundRoute, bodyType string, sw *Swag, impo
                 <span class="cov8" title="1">line("Accept json")
 </span>        }
         <span class="cov8" title="1">withBody := q.Kind == sqlcgo.One || q.Kind == sqlcgo.Many
-        if withBody </span>{
+        if withBody || r.Empty != nil &amp;&amp; r.Empty.HasBody() </span>{
                 <span class="cov8" title="1">line("Produce json")
 </span>        }
         <span class="cov8" title="1">inputs := bodyType != ""
@@ -15457,11 +15640,26 @@ func writeSwag(buf *bytes.Buffer, b *boundRoute, bodyType string, sw *Swag, impo
         } else {
                 <span class="cov8" title="1">line("Success 204")
 </span>        }
+        <span class="cov8" title="1">success := status
+        if !withBody &amp;&amp; r.Status == 0 </span>{
+                <span class="cov8" title="1">success = 204
+</span>        }
+        <span class="cov8" title="1">if e := r.Empty; e != nil &amp;&amp; e.OK() &amp;&amp; e.Status != success </span>{
+                // What a query that finds no row responds with instead.
+                <span class="cov8" title="1">switch </span>{
+                case e.Status == 204:
+                        <span class="cov0" title="0">line("Success 204")</span>
+                case e.Status == 205:
+                        <span class="cov0" title="0">line("Success 205")</span>
+                default:
+                        <span class="cov8" title="1">line("Success %d {object} %s", e.Status, swagObject(b.emptyFn.Result))</span>
+                }
+        }
         <span class="cov8" title="1">failures := map[int]bool{500: true}
         failures[400] = inputs
         failures[401] = !r.Public
 </span>        // An :execrows query may always change no row.
-        <span class="cov8" title="1">if q.Kind == sqlcgo.ExecRows || q.Kind == sqlcgo.One &amp;&amp; (r.Empty != nil || mayFindNone(q.SQL)) </span>{
+        <span class="cov8" title="1">if (q.Kind == sqlcgo.ExecRows || q.Kind == sqlcgo.One &amp;&amp; (r.Empty != nil || mayFindNone(q.SQL))) &amp;&amp; (r.Empty == nil || !r.Empty.OK()) </span>{
                 <span class="cov8" title="1">code := 404
                 if r.Empty != nil </span>{
                         <span class="cov8" title="1">code = r.Empty.Status
@@ -18031,7 +18229,7 @@ func (d *Document) directiveCompletions(pos Position, beforeCursor []byte) []Com
                 add(".prepare", "normalize, default or check the arguments before the query, with a func of this package: .prepare tidyNote")
 </span>                // Offer what applies to the query's kind, when it's known.
                 <span class="cov8" title="1">if qk == "" || qk == sqlcgo.One || qk == sqlcgo.ExecRows </span>{
-                        <span class="cov8" title="1">add(".empty", "the error when the query finds no row: .empty [4xx] message (default 404)")
+                        <span class="cov8" title="1">add(".empty", "when the query finds no row: an error, .empty [4xx] message (default 404), or a success, .empty 200 {...} | .empty 200 fn | .empty 204")
 </span>                }
                 <span class="cov8" title="1">if qk == "" || qk == sqlcgo.One || qk == sqlcgo.Many </span>{
                         <span class="cov8" title="1">add(".wrap", "respond with the result in an object: .wrap todos for {\"todos\": [...]}")
@@ -18201,8 +18399,17 @@ func (d *Document) SectionHover(pos Position) string {
 </span>                        }
                 }
                 <span class="cov8" title="1">if e := s.Empty; e != nil &amp;&amp; (q.Kind == sqlcgo.One || q.Kind == sqlcgo.ExecRows) </span>{
-                        <span class="cov8" title="1">fmt.Fprintf(&amp;b, "\nNo row: %d %q.\n", e.Status, e.Msg)
-</span>                }
+                        <span class="cov8" title="1">switch </span>{
+                        case e.Func != "":
+                                <span class="cov0" title="0">fmt.Fprintf(&amp;b, "\nNo row: %d `%s`.\n", e.Status, e.Func+"(...)")</span>
+                        case e.Body != "":
+                                <span class="cov8" title="1">fmt.Fprintf(&amp;b, "\nNo row: %d `%s`.\n", e.Status, e.Body)</span>
+                        case e.OK():
+                                <span class="cov0" title="0">fmt.Fprintf(&amp;b, "\nNo row: %d.\n", e.Status)</span>
+                        default:
+                                <span class="cov8" title="1">fmt.Fprintf(&amp;b, "\nNo row: %d %q.\n", e.Status, e.Msg)</span>
+                        }
+                }
         }
         <span class="cov8" title="1">return b.String()</span>
 }
