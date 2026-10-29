@@ -135,7 +135,7 @@
 				
 				<option value="file39">github.com/omniaura/agentflow/pkg/format/format.go (93.0%)</option>
 				
-				<option value="file40">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (93.8%)</option>
+				<option value="file40">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (93.9%)</option>
 				
 				<option value="file41">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (85.6%)</option>
 				
@@ -3294,6 +3294,10 @@ type SupportAgent struct {
         // BeforeTurn, when set, may replace the conversation before each model
         // call: to compact a long one, or add messages that arrived meanwhile.
         BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
+        // Output and CheckOutput supply a run-specific output contract. The host
+        // validates the answer in CheckOutput; a schema alone is only a request.
+        Output      *afagent.OutputSpec
+        CheckOutput func(answer string) error
 }
 
 // SupportAgentTools describes the tools of the support agent to the model.
@@ -3331,6 +3335,8 @@ func (a *SupportAgent) Run(ctx context.Context, system *Support, messages ...afa
                         <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
 </span>                },
                 AnswerOnLastTurn: len(catalog.Tools) &gt; 0,
+                Output:           a.Output,
+                Check:            a.CheckOutput,
         }
         <span class="cov8" title="1">return loop.Run(ctx, messages)</span>
 }
@@ -3706,6 +3712,10 @@ type TrackerAgent struct {
         // BeforeTurn, when set, may replace the conversation before each model
         // call: to compact a long one, or add messages that arrived meanwhile.
         BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
+        // Output and CheckOutput supply a run-specific output contract. The host
+        // validates the answer in CheckOutput; a schema alone is only a request.
+        Output      *afagent.OutputSpec
+        CheckOutput func(answer string) error
 }
 
 // TrackerAgentTools describes the tools of the tracker agent to the model.
@@ -3746,6 +3756,8 @@ func (a *TrackerAgent) Run(ctx context.Context, system *Support, messages ...afa
                         <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
 </span>                },
                 AnswerOnLastTurn: len(catalog.Tools) &gt; 0,
+                Output:           a.Output,
+                Check:            a.CheckOutput,
         }
         <span class="cov8" title="1">return loop.Run(ctx, messages)</span>
 }
@@ -3857,6 +3869,10 @@ type ConciergeAgent struct {
         // BeforeTurn, when set, may replace the conversation before each model
         // call: to compact a long one, or add messages that arrived meanwhile.
         BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
+        // Output and CheckOutput supply a run-specific output contract. The host
+        // validates the answer in CheckOutput; a schema alone is only a request.
+        Output      *afagent.OutputSpec
+        CheckOutput func(answer string) error
 }
 
 // ConciergeAgentTools describes the tools of the concierge agent to the model.
@@ -3894,6 +3910,8 @@ func (a *ConciergeAgent) Run(ctx context.Context, system *Support, messages ...a
                         <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
 </span>                },
                 AnswerOnLastTurn: len(catalog.Tools) &gt; 0,
+                Output:           a.Output,
+                Check:            a.CheckOutput,
         }
         <span class="cov8" title="1">return loop.Run(ctx, messages)</span>
 }
@@ -4000,6 +4018,10 @@ type CoordinatorAgent struct {
         // BeforeTurn, when set, may replace the conversation before each model
         // call: to compact a long one, or add messages that arrived meanwhile.
         BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
+        // Output and CheckOutput supply a run-specific output contract. The host
+        // validates the answer in CheckOutput; a schema alone is only a request.
+        Output      *afagent.OutputSpec
+        CheckOutput func(answer string) error
 }
 
 // CoordinatorAgentTools describes the tools of the coordinator agent to the model.
@@ -4037,6 +4059,8 @@ func (a *CoordinatorAgent) Run(ctx context.Context, system *Support, messages ..
                         <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
 </span>                },
                 AnswerOnLastTurn: len(catalog.Tools) &gt; 0,
+                Output:           a.Output,
+                Check:            a.CheckOutput,
         }
         <span class="cov8" title="1">return loop.Run(ctx, messages)</span>
 }
@@ -12339,6 +12363,8 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                 buf.WriteString("// BeforeTurn, when set, may replace the conversation before each model\n// call: to compact a long one, or add messages that arrived meanwhile.\nBeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)\n")
                 if returns != nil </span>{
                         <span class="cov8" title="1">fmt.Fprintf(buf, "// Check, when set, vets a decoded answer beyond its schema, such as\n// that it covers every input. Its error goes back to the model as\n// written, and the model answers again within MaxTurns.\nCheck func(ctx context.Context, out %sOutput) error\n", camel(returns.Name))
+</span>                } else {
+                        <span class="cov8" title="1">buf.WriteString("// Output and CheckOutput supply a run-specific output contract. The host\n// validates the answer in CheckOutput; a schema alone is only a request.\nOutput *afagent.OutputSpec\nCheckOutput func(answer string) error\n")
 </span>                }
                 <span class="cov8" title="1">buf.WriteString("}\n\n")
 </span>
@@ -12389,7 +12415,7 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
 </span>                }
                 <span class="cov8" title="1">fmt.Fprintf(buf, "loop := afagent.Loop{\nModel: a.Model,\nSystem: %s,\nTools: catalog.Tools,\nMaxTurns: maxTurns,\nMaxToolCalls: maxToolCalls,\nConcurrency: a.Concurrency,\nInterruptTool: a.InterruptTool,\nOnEvent: a.OnEvent,\nBeforeTurn: a.BeforeTurn,\nDispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) { return catalog.Dispatch(ctx, call, %s, a.DispatchAdditional) },\nAnswerOnLastTurn: len(catalog.Tools) &gt; 0,\n", systemExpr, declaredDispatch)
                 if returns == nil </span>{
-                        <span class="cov8" title="1">buf.WriteString("}\nreturn loop.Run(ctx, messages)\n}\n\n")
+                        <span class="cov8" title="1">buf.WriteString("Output: a.Output,\nCheck: a.CheckOutput,\n}\nreturn loop.Run(ctx, messages)\n}\n\n")
 </span>                } else {
                         <span class="cov8" title="1">schema := camel(returns.Name) + "Schema"
                         fmt.Fprintf(buf, "Output: &amp;afagent.OutputSpec{Name: %s.Name, Description: %s.Description, Schema: %s.Schema},\n", schema, schema, schema)
