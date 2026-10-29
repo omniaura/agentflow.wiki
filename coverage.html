@@ -91,7 +91,7 @@
 				
 				<option value="file17">github.com/omniaura/agentflow/cmd/af/upgrade/upgrade.go (74.2%)</option>
 				
-				<option value="file18">github.com/omniaura/agentflow/examples/agent/support_af.go (64.9%)</option>
+				<option value="file18">github.com/omniaura/agentflow/examples/agent/support_af.go (66.5%)</option>
 				
 				<option value="file19">github.com/omniaura/agentflow/examples/api-docs/api-generator_af.go (0.0%)</option>
 				
@@ -135,7 +135,7 @@
 				
 				<option value="file39">github.com/omniaura/agentflow/pkg/format/format.go (93.0%)</option>
 				
-				<option value="file40">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (93.9%)</option>
+				<option value="file40">github.com/omniaura/agentflow/pkg/gen/gogen/agents.go (93.8%)</option>
 				
 				<option value="file41">github.com/omniaura/agentflow/pkg/gen/gogen/gogen.go (85.6%)</option>
 				
@@ -187,35 +187,37 @@
 				
 				<option value="file65">github.com/omniaura/agentflow/runtime/afagent/afagent.go (99.4%)</option>
 				
-				<option value="file66">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.9%)</option>
+				<option value="file66">github.com/omniaura/agentflow/runtime/afagent/catalog.go (97.1%)</option>
 				
-				<option value="file67">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (91.8%)</option>
+				<option value="file67">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.9%)</option>
 				
-				<option value="file68">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.9%)</option>
+				<option value="file68">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (90.6%)</option>
 				
-				<option value="file69">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (100.0%)</option>
+				<option value="file69">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.9%)</option>
 				
-				<option value="file70">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (89.5%)</option>
+				<option value="file70">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (100.0%)</option>
 				
-				<option value="file71">github.com/omniaura/agentflow/runtime/afopenai/responses.go (91.7%)</option>
+				<option value="file71">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (89.5%)</option>
 				
-				<option value="file72">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.2%)</option>
+				<option value="file72">github.com/omniaura/agentflow/runtime/afopenai/responses.go (91.7%)</option>
 				
-				<option value="file73">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
+				<option value="file73">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.2%)</option>
 				
-				<option value="file74">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
+				<option value="file74">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
 				
-				<option value="file75">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
+				<option value="file75">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
 				
-				<option value="file76">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
+				<option value="file76">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
 				
-				<option value="file77">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
+				<option value="file77">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
 				
-				<option value="file78">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
+				<option value="file78">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
 				
-				<option value="file79">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				<option value="file79">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
 				
-				<option value="file80">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file80">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				
+				<option value="file81">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -3169,7 +3171,6 @@ import (
         "errors"
         "fmt"
         "net/http"
-        "slices"
         "strings"
 
         "github.com/omniaura/agentflow/runtime/afagent"
@@ -3281,10 +3282,12 @@ type SupportAgent struct {
         // InterruptTool ends a run on selected tool errors. Calls are sequential
         // in this mode; the host must resolve outstanding calls before resuming.
         InterruptTool func(error) bool
-        // Allow, when set, picks the tools of a run, such as the ones a
-        // workspace enabled: only tools it allows are offered to the model,
-        // and a call to another is refused. Nil allows every tool.
+        // Allow selects the tools offered in a run. Nil allows every tool.
         Allow func(ctx context.Context, tool string) bool
+        // AdditionalTools and DispatchAdditional supply per-run host tools.
+        // Names must be unique; DispatchAdditional must enforce the host's gate.
+        AdditionalTools    []afagent.ToolSpec
+        DispatchAdditional func(context.Context, afagent.ToolCall) (string, error)
         // OnEvent, when set, sees each model response and tool call. With
         // Concurrency above 1 it is called concurrently.
         OnEvent func(afagent.Event)
@@ -3307,41 +3310,29 @@ func (a *SupportAgent) Run(ctx context.Context, system *Support, messages ...afa
                 <span class="cov8" title="1">maxTurns = 6
 </span>        }
         <span class="cov8" title="1">maxToolCalls := a.MaxToolCalls
-        tools := a.tools(ctx)
-        loop := afagent.Loop{
+        catalog, err := afagent.PrepareTools(ctx, SupportAgentTools, a.AdditionalTools, a.Allow)
+        if err != nil </span>{
+                <span class="cov0" title="0">return afagent.Result{}, err
+</span>        }
+        <span class="cov8" title="1">if catalog.HasAdditional() &amp;&amp; a.DispatchAdditional == nil </span>{
+                <span class="cov8" title="1">return afagent.Result{}, errors.New("additional tools need a dispatcher")
+</span>        }
+        <span class="cov8" title="1">loop := afagent.Loop{
                 Model:         a.Model,
                 System:        system.String(),
-                Tools:         tools,
+                Tools:         catalog.Tools,
                 MaxTurns:      maxTurns,
+                MaxToolCalls:  maxToolCalls,
                 Concurrency:   a.Concurrency,
                 InterruptTool: a.InterruptTool,
                 OnEvent:       a.OnEvent,
                 BeforeTurn:    a.BeforeTurn,
-                MaxToolCalls:  maxToolCalls,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
-                        <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
-                                // The model may name a tool it wasn't offered.
-                                <span class="cov8" title="1">return "", fmt.Errorf("tool %s is not available in this conversation", call.Name)
-</span>                        }
-                        <span class="cov8" title="1">return a.dispatch(ctx, call)</span>
-                },
-                AnswerOnLastTurn: true,
+                        <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
+</span>                },
+                AnswerOnLastTurn: len(catalog.Tools) &gt; 0,
         }
         <span class="cov8" title="1">return loop.Run(ctx, messages)</span>
-}
-
-// tools are the tools offered in a run: those Allow allows.
-func (a *SupportAgent) tools(ctx context.Context) []afagent.ToolSpec {
-        <span class="cov8" title="1">if a.Allow == nil </span>{
-                <span class="cov8" title="1">return SupportAgentTools
-</span>        }
-        <span class="cov8" title="1">var out []afagent.ToolSpec
-        for _, t := range SupportAgentTools </span>{
-                <span class="cov8" title="1">if a.Allow(ctx, t.Name) </span>{
-                        <span class="cov8" title="1">out = append(out, t)
-</span>                }
-        }
-        <span class="cov8" title="1">return out</span>
 }
 
 func (a *SupportAgent) dispatch(ctx context.Context, call afagent.ToolCall) (string, error) {
@@ -3434,10 +3425,12 @@ type TriagerAgent struct {
         // InterruptTool ends a run on selected tool errors. Calls are sequential
         // in this mode; the host must resolve outstanding calls before resuming.
         InterruptTool func(error) bool
-        // Allow, when set, picks the tools of a run, such as the ones a
-        // workspace enabled: only tools it allows are offered to the model,
-        // and a call to another is refused. Nil allows every tool.
+        // Allow selects the tools offered in a run. Nil allows every tool.
         Allow func(ctx context.Context, tool string) bool
+        // AdditionalTools and DispatchAdditional supply per-run host tools.
+        // Names must be unique; DispatchAdditional must enforce the host's gate.
+        AdditionalTools    []afagent.ToolSpec
+        DispatchAdditional func(context.Context, afagent.ToolCall) (string, error)
         // OnEvent, when set, sees each model response and tool call. With
         // Concurrency above 1 it is called concurrently.
         OnEvent func(afagent.Event)
@@ -3470,25 +3463,27 @@ func (a *TriagerAgent) Run(ctx context.Context, system *Support, messages ...afa
                 <span class="cov8" title="1">maxTurns = 3
 </span>        }
         <span class="cov8" title="1">maxToolCalls := a.MaxToolCalls
-        tools := a.tools(ctx)
-        loop := afagent.Loop{
+        catalog, err := afagent.PrepareTools(ctx, TriagerAgentTools, a.AdditionalTools, a.Allow)
+        if err != nil </span>{
+                <span class="cov0" title="0">return TriagerAgentResult{}, err
+</span>        }
+        <span class="cov8" title="1">if catalog.HasAdditional() &amp;&amp; a.DispatchAdditional == nil </span>{
+                <span class="cov0" title="0">return TriagerAgentResult{}, errors.New("additional tools need a dispatcher")
+</span>        }
+        <span class="cov8" title="1">loop := afagent.Loop{
                 Model:         a.Model,
                 System:        system.String(),
-                Tools:         tools,
+                Tools:         catalog.Tools,
                 MaxTurns:      maxTurns,
+                MaxToolCalls:  maxToolCalls,
                 Concurrency:   a.Concurrency,
                 InterruptTool: a.InterruptTool,
                 OnEvent:       a.OnEvent,
                 BeforeTurn:    a.BeforeTurn,
-                MaxToolCalls:  maxToolCalls,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
-                        <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
-                                // The model may name a tool it wasn't offered.
-                                <span class="cov0" title="0">return "", fmt.Errorf("tool %s is not available in this conversation", call.Name)
-</span>                        }
-                        <span class="cov8" title="1">return a.dispatch(ctx, call)</span>
-                },
-                AnswerOnLastTurn: true,
+                        <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
+</span>                },
+                AnswerOnLastTurn: len(catalog.Tools) &gt; 0,
                 Output:           &amp;afagent.OutputSpec{Name: TriageSchema.Name, Description: TriageSchema.Description, Schema: TriageSchema.Schema},
                 Check: func(answer string) error {
                         <span class="cov8" title="1">out, err := TriageSchema.Decode(answer)
@@ -3505,20 +3500,6 @@ func (a *TriagerAgent) Run(ctx context.Context, system *Support, messages ...afa
 </span>        }
         <span class="cov8" title="1">out.Output, err = TriageSchema.Decode(res.Final)
         return out, err</span>
-}
-
-// tools are the tools offered in a run: those Allow allows.
-func (a *TriagerAgent) tools(ctx context.Context) []afagent.ToolSpec {
-        <span class="cov8" title="1">if a.Allow == nil </span>{
-                <span class="cov8" title="1">return TriagerAgentTools
-</span>        }
-        <span class="cov0" title="0">var out []afagent.ToolSpec
-        for _, t := range TriagerAgentTools </span>{
-                <span class="cov0" title="0">if a.Allow(ctx, t.Name) </span>{
-                        <span class="cov0" title="0">out = append(out, t)
-</span>                }
-        }
-        <span class="cov0" title="0">return out</span>
 }
 
 func (a *TriagerAgent) dispatch(ctx context.Context, call afagent.ToolCall) (string, error) {
@@ -3713,10 +3694,12 @@ type TrackerAgent struct {
         // InterruptTool ends a run on selected tool errors. Calls are sequential
         // in this mode; the host must resolve outstanding calls before resuming.
         InterruptTool func(error) bool
-        // Allow, when set, picks the tools of a run, such as the ones a
-        // workspace enabled: only tools it allows are offered to the model,
-        // and a call to another is refused. Nil allows every tool.
+        // Allow selects the tools offered in a run. Nil allows every tool.
         Allow func(ctx context.Context, tool string) bool
+        // AdditionalTools and DispatchAdditional supply per-run host tools.
+        // Names must be unique; DispatchAdditional must enforce the host's gate.
+        AdditionalTools    []afagent.ToolSpec
+        DispatchAdditional func(context.Context, afagent.ToolCall) (string, error)
         // OnEvent, when set, sees each model response and tool call. With
         // Concurrency above 1 it is called concurrently.
         OnEvent func(afagent.Event)
@@ -3742,41 +3725,29 @@ func (a *TrackerAgent) Run(ctx context.Context, system *Support, messages ...afa
         if maxToolCalls &lt;= 0 </span>{
                 <span class="cov8" title="1">maxToolCalls = 3
 </span>        }
-        <span class="cov8" title="1">tools := a.tools(ctx)
-        loop := afagent.Loop{
+        <span class="cov8" title="1">catalog, err := afagent.PrepareTools(ctx, TrackerAgentTools, a.AdditionalTools, a.Allow)
+        if err != nil </span>{
+                <span class="cov0" title="0">return afagent.Result{}, err
+</span>        }
+        <span class="cov8" title="1">if catalog.HasAdditional() &amp;&amp; a.DispatchAdditional == nil </span>{
+                <span class="cov0" title="0">return afagent.Result{}, errors.New("additional tools need a dispatcher")
+</span>        }
+        <span class="cov8" title="1">loop := afagent.Loop{
                 Model:         a.Model,
                 System:        system.String(),
-                Tools:         tools,
+                Tools:         catalog.Tools,
                 MaxTurns:      maxTurns,
+                MaxToolCalls:  maxToolCalls,
                 Concurrency:   a.Concurrency,
                 InterruptTool: a.InterruptTool,
                 OnEvent:       a.OnEvent,
                 BeforeTurn:    a.BeforeTurn,
-                MaxToolCalls:  maxToolCalls,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
-                        <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
-                                // The model may name a tool it wasn't offered.
-                                <span class="cov0" title="0">return "", fmt.Errorf("tool %s is not available in this conversation", call.Name)
-</span>                        }
-                        <span class="cov8" title="1">return a.dispatch(ctx, call)</span>
-                },
-                AnswerOnLastTurn: true,
+                        <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
+</span>                },
+                AnswerOnLastTurn: len(catalog.Tools) &gt; 0,
         }
         <span class="cov8" title="1">return loop.Run(ctx, messages)</span>
-}
-
-// tools are the tools offered in a run: those Allow allows.
-func (a *TrackerAgent) tools(ctx context.Context) []afagent.ToolSpec {
-        <span class="cov8" title="1">if a.Allow == nil </span>{
-                <span class="cov8" title="1">return TrackerAgentTools
-</span>        }
-        <span class="cov0" title="0">var out []afagent.ToolSpec
-        for _, t := range TrackerAgentTools </span>{
-                <span class="cov0" title="0">if a.Allow(ctx, t.Name) </span>{
-                        <span class="cov0" title="0">out = append(out, t)
-</span>                }
-        }
-        <span class="cov0" title="0">return out</span>
 }
 
 func (a *TrackerAgent) dispatch(ctx context.Context, call afagent.ToolCall) (string, error) {
@@ -3874,10 +3845,12 @@ type ConciergeAgent struct {
         // InterruptTool ends a run on selected tool errors. Calls are sequential
         // in this mode; the host must resolve outstanding calls before resuming.
         InterruptTool func(error) bool
-        // Allow, when set, picks the tools of a run, such as the ones a
-        // workspace enabled: only tools it allows are offered to the model,
-        // and a call to another is refused. Nil allows every tool.
+        // Allow selects the tools offered in a run. Nil allows every tool.
         Allow func(ctx context.Context, tool string) bool
+        // AdditionalTools and DispatchAdditional supply per-run host tools.
+        // Names must be unique; DispatchAdditional must enforce the host's gate.
+        AdditionalTools    []afagent.ToolSpec
+        DispatchAdditional func(context.Context, afagent.ToolCall) (string, error)
         // OnEvent, when set, sees each model response and tool call. With
         // Concurrency above 1 it is called concurrently.
         OnEvent func(afagent.Event)
@@ -3900,41 +3873,29 @@ func (a *ConciergeAgent) Run(ctx context.Context, system *Support, messages ...a
                 <span class="cov8" title="1">maxTurns = 4
 </span>        }
         <span class="cov8" title="1">maxToolCalls := a.MaxToolCalls
-        tools := a.tools(ctx)
-        loop := afagent.Loop{
+        catalog, err := afagent.PrepareTools(ctx, ConciergeAgentTools, a.AdditionalTools, a.Allow)
+        if err != nil </span>{
+                <span class="cov0" title="0">return afagent.Result{}, err
+</span>        }
+        <span class="cov8" title="1">if catalog.HasAdditional() &amp;&amp; a.DispatchAdditional == nil </span>{
+                <span class="cov0" title="0">return afagent.Result{}, errors.New("additional tools need a dispatcher")
+</span>        }
+        <span class="cov8" title="1">loop := afagent.Loop{
                 Model:         a.Model,
                 System:        system.String(),
-                Tools:         tools,
+                Tools:         catalog.Tools,
                 MaxTurns:      maxTurns,
+                MaxToolCalls:  maxToolCalls,
                 Concurrency:   a.Concurrency,
                 InterruptTool: a.InterruptTool,
                 OnEvent:       a.OnEvent,
                 BeforeTurn:    a.BeforeTurn,
-                MaxToolCalls:  maxToolCalls,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
-                        <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
-                                // The model may name a tool it wasn't offered.
-                                <span class="cov0" title="0">return "", fmt.Errorf("tool %s is not available in this conversation", call.Name)
-</span>                        }
-                        <span class="cov8" title="1">return a.dispatch(ctx, call)</span>
-                },
-                AnswerOnLastTurn: true,
+                        <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
+</span>                },
+                AnswerOnLastTurn: len(catalog.Tools) &gt; 0,
         }
         <span class="cov8" title="1">return loop.Run(ctx, messages)</span>
-}
-
-// tools are the tools offered in a run: those Allow allows.
-func (a *ConciergeAgent) tools(ctx context.Context) []afagent.ToolSpec {
-        <span class="cov8" title="1">if a.Allow == nil </span>{
-                <span class="cov8" title="1">return ConciergeAgentTools
-</span>        }
-        <span class="cov0" title="0">var out []afagent.ToolSpec
-        for _, t := range ConciergeAgentTools </span>{
-                <span class="cov0" title="0">if a.Allow(ctx, t.Name) </span>{
-                        <span class="cov0" title="0">out = append(out, t)
-</span>                }
-        }
-        <span class="cov0" title="0">return out</span>
 }
 
 func (a *ConciergeAgent) dispatch(ctx context.Context, call afagent.ToolCall) (string, error) {
@@ -4027,10 +3988,12 @@ type CoordinatorAgent struct {
         // InterruptTool ends a run on selected tool errors. Calls are sequential
         // in this mode; the host must resolve outstanding calls before resuming.
         InterruptTool func(error) bool
-        // Allow, when set, picks the tools of a run, such as the ones a
-        // workspace enabled: only tools it allows are offered to the model,
-        // and a call to another is refused. Nil allows every tool.
+        // Allow selects the tools offered in a run. Nil allows every tool.
         Allow func(ctx context.Context, tool string) bool
+        // AdditionalTools and DispatchAdditional supply per-run host tools.
+        // Names must be unique; DispatchAdditional must enforce the host's gate.
+        AdditionalTools    []afagent.ToolSpec
+        DispatchAdditional func(context.Context, afagent.ToolCall) (string, error)
         // OnEvent, when set, sees each model response and tool call. With
         // Concurrency above 1 it is called concurrently.
         OnEvent func(afagent.Event)
@@ -4053,41 +4016,29 @@ func (a *CoordinatorAgent) Run(ctx context.Context, system *Support, messages ..
                 <span class="cov8" title="1">maxTurns = 4
 </span>        }
         <span class="cov8" title="1">maxToolCalls := a.MaxToolCalls
-        tools := a.tools(ctx)
-        loop := afagent.Loop{
+        catalog, err := afagent.PrepareTools(ctx, CoordinatorAgentTools, a.AdditionalTools, a.Allow)
+        if err != nil </span>{
+                <span class="cov0" title="0">return afagent.Result{}, err
+</span>        }
+        <span class="cov8" title="1">if catalog.HasAdditional() &amp;&amp; a.DispatchAdditional == nil </span>{
+                <span class="cov0" title="0">return afagent.Result{}, errors.New("additional tools need a dispatcher")
+</span>        }
+        <span class="cov8" title="1">loop := afagent.Loop{
                 Model:         a.Model,
                 System:        system.String(),
-                Tools:         tools,
+                Tools:         catalog.Tools,
                 MaxTurns:      maxTurns,
+                MaxToolCalls:  maxToolCalls,
                 Concurrency:   a.Concurrency,
                 InterruptTool: a.InterruptTool,
                 OnEvent:       a.OnEvent,
                 BeforeTurn:    a.BeforeTurn,
-                MaxToolCalls:  maxToolCalls,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
-                        <span class="cov8" title="1">if !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool </span>{ <span class="cov8" title="1">return t.Name == call.Name }</span>) {
-                                // The model may name a tool it wasn't offered.
-                                <span class="cov0" title="0">return "", fmt.Errorf("tool %s is not available in this conversation", call.Name)
-</span>                        }
-                        <span class="cov8" title="1">return a.dispatch(ctx, call)</span>
-                },
-                AnswerOnLastTurn: true,
+                        <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
+</span>                },
+                AnswerOnLastTurn: len(catalog.Tools) &gt; 0,
         }
         <span class="cov8" title="1">return loop.Run(ctx, messages)</span>
-}
-
-// tools are the tools offered in a run: those Allow allows.
-func (a *CoordinatorAgent) tools(ctx context.Context) []afagent.ToolSpec {
-        <span class="cov8" title="1">if a.Allow == nil </span>{
-                <span class="cov8" title="1">return CoordinatorAgentTools
-</span>        }
-        <span class="cov0" title="0">var out []afagent.ToolSpec
-        for _, t := range CoordinatorAgentTools </span>{
-                <span class="cov0" title="0">if a.Allow(ctx, t.Name) </span>{
-                        <span class="cov0" title="0">out = append(out, t)
-</span>                }
-        }
-        <span class="cov0" title="0">return out</span>
 }
 
 func (a *CoordinatorAgent) dispatch(ctx context.Context, call afagent.ToolCall) (string, error) {
@@ -12373,21 +12324,18 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                         <span class="cov8" title="1">buf.WriteString("; 0 or less means afagent.DefaultMaxTurns.\n")
 </span>                }
                 <span class="cov8" title="1">buf.WriteString("MaxTurns int\n")
-                if len(tools) &gt; 0 </span>{
-                        <span class="cov8" title="1">buf.WriteString("// MaxToolCalls bounds the tool calls of a run; once they have run, the\n// model answers without tools")
-                        if a.MaxToolCalls &gt; 0 </span>{
-                                <span class="cov0" title="0">fmt.Fprintf(buf, ". 0 or less means %d.\n", a.MaxToolCalls)
-</span>                        } else {
-                                <span class="cov8" title="1">buf.WriteString(". 0 or less means no bound.\n")
-</span>                        }
-                        <span class="cov8" title="1">buf.WriteString("MaxToolCalls int\n")</span>
-                }
-                <span class="cov8" title="1">buf.WriteString("// Concurrency is how many tool calls of a turn run at once.\nConcurrency int\n")
-                buf.WriteString("// InterruptTool ends a run on selected tool errors. Calls are sequential\n// in this mode; the host must resolve outstanding calls before resuming.\nInterruptTool func(error) bool\n")
-                if len(tools) &gt; 0 </span>{
-                        <span class="cov8" title="1">buf.WriteString("// Allow, when set, picks the tools of a run, such as the ones a\n// workspace enabled: only tools it allows are offered to the model,\n// and a call to another is refused. Nil allows every tool.\nAllow func(ctx context.Context, tool string) bool\n")
+                buf.WriteString("// MaxToolCalls bounds the tool calls of a run; once they have run, the\n// model answers without tools")
+                if a.MaxToolCalls &gt; 0 </span>{
+                        <span class="cov0" title="0">fmt.Fprintf(buf, ". 0 or less means %d.\n", a.MaxToolCalls)
+</span>                } else {
+                        <span class="cov8" title="1">buf.WriteString(". 0 or less means no bound.\n")
 </span>                }
-                <span class="cov8" title="1">buf.WriteString("// OnEvent, when set, sees each model response and tool call. With\n// Concurrency above 1 it is called concurrently.\nOnEvent func(afagent.Event)\n")
+                <span class="cov8" title="1">buf.WriteString("MaxToolCalls int\n")
+                buf.WriteString("// Concurrency is how many tool calls of a turn run at once.\nConcurrency int\n")
+                buf.WriteString("// InterruptTool ends a run on selected tool errors. Calls are sequential\n// in this mode; the host must resolve outstanding calls before resuming.\nInterruptTool func(error) bool\n")
+                buf.WriteString("// Allow selects the tools offered in a run. Nil allows every tool.\nAllow func(ctx context.Context, tool string) bool\n")
+                buf.WriteString("// AdditionalTools and DispatchAdditional supply per-run host tools.\n// Names must be unique; DispatchAdditional must enforce the host's gate.\nAdditionalTools []afagent.ToolSpec\nDispatchAdditional func(context.Context, afagent.ToolCall) (string, error)\n")
+                buf.WriteString("// OnEvent, when set, sees each model response and tool call. With\n// Concurrency above 1 it is called concurrently.\nOnEvent func(afagent.Event)\n")
                 buf.WriteString("// BeforeTurn, when set, may replace the conversation before each model\n// call: to compact a long one, or add messages that arrived meanwhile.\nBeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)\n")
                 if returns != nil </span>{
                         <span class="cov8" title="1">fmt.Fprintf(buf, "// Check, when set, vets a decoded answer beyond its schema, such as\n// that it covers every input. Its error goes back to the model as\n// written, and the model answers again within MaxTurns.\nCheck func(ctx context.Context, out %sOutput) error\n", camel(returns.Name))
@@ -12423,28 +12371,24 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                 if a.MaxTurns &gt; 0 </span>{
                         <span class="cov8" title="1">fmt.Fprintf(buf, "if maxTurns &lt;= 0 {\nmaxTurns = %d\n}\n", a.MaxTurns)
 </span>                }
-                <span class="cov8" title="1">if len(tools) &gt; 0 </span>{
-                        <span class="cov8" title="1">buf.WriteString("maxToolCalls := a.MaxToolCalls\n")
-                        if a.MaxToolCalls &gt; 0 </span>{
-                                <span class="cov0" title="0">fmt.Fprintf(buf, "if maxToolCalls &lt;= 0 {\nmaxToolCalls = %d\n}\n", a.MaxToolCalls)
-</span>                        }
-                }
-                <span class="cov8" title="1">toolsExpr := name + "AgentTools"
-                if len(tools) &gt; 0 </span>{
-                        // Allow is asked once per run: dispatch then enforces the very
-                        // tools offered, even if Allow would answer differently later.
-                        <span class="cov8" title="1">buf.WriteString("tools := a.tools(ctx)\n")
-                        toolsExpr = "tools"
+                <span class="cov8" title="1">buf.WriteString("maxToolCalls := a.MaxToolCalls\n")
+                if a.MaxToolCalls &gt; 0 </span>{
+                        <span class="cov0" title="0">fmt.Fprintf(buf, "if maxToolCalls &lt;= 0 {\nmaxToolCalls = %d\n}\n", a.MaxToolCalls)
 </span>                }
-                <span class="cov8" title="1">fmt.Fprintf(buf, "loop := afagent.Loop{\nModel: a.Model,\nSystem: %s,\nTools: %s,\nMaxTurns: maxTurns,\nConcurrency: a.Concurrency,\nInterruptTool: a.InterruptTool,\nOnEvent: a.OnEvent,\nBeforeTurn: a.BeforeTurn,\n", systemExpr, toolsExpr)
-                if len(tools) &gt; 0 </span>{
-                        // The last turn answers with what the tools found, rather than
-                        // failing with ErrMaxTurns.
-                        <span class="cov8" title="1">imports["slices"] = true
-                        buf.WriteString("MaxToolCalls: maxToolCalls,\n")
-                        buf.WriteString("Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) {\nif !slices.ContainsFunc(tools, func(t afagent.ToolSpec) bool { return t.Name == call.Name }) {\n// The model may name a tool it wasn't offered.\nreturn \"\", fmt.Errorf(\"tool %s is not available in this conversation\", call.Name)\n}\nreturn a.dispatch(ctx, call)\n},\nAnswerOnLastTurn: true,\n")
+                <span class="cov8" title="1">fmt.Fprintf(buf, "catalog, err := afagent.PrepareTools(ctx, %sAgentTools, a.AdditionalTools, a.Allow)\n", name)
+                if returns == nil </span>{
+                        <span class="cov8" title="1">buf.WriteString("if err != nil { return afagent.Result{}, err }\n")
+</span>                } else {
+                        <span class="cov8" title="1">fmt.Fprintf(buf, "if err != nil { return %s{}, err }\n", result)
 </span>                }
-                <span class="cov8" title="1">if returns == nil </span>{
+                <span class="cov8" title="1">imports["errors"] = true
+                fmt.Fprintf(buf, "if catalog.HasAdditional() &amp;&amp; a.DispatchAdditional == nil { return %s{}, errors.New(\"additional tools need a dispatcher\") }\n", result)
+                declaredDispatch := "nil"
+                if len(tools) &gt; 0 </span>{
+                        <span class="cov8" title="1">declaredDispatch = "a.dispatch"
+</span>                }
+                <span class="cov8" title="1">fmt.Fprintf(buf, "loop := afagent.Loop{\nModel: a.Model,\nSystem: %s,\nTools: catalog.Tools,\nMaxTurns: maxTurns,\nMaxToolCalls: maxToolCalls,\nConcurrency: a.Concurrency,\nInterruptTool: a.InterruptTool,\nOnEvent: a.OnEvent,\nBeforeTurn: a.BeforeTurn,\nDispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) { return catalog.Dispatch(ctx, call, %s, a.DispatchAdditional) },\nAnswerOnLastTurn: len(catalog.Tools) &gt; 0,\n", systemExpr, declaredDispatch)
+                if returns == nil </span>{
                         <span class="cov8" title="1">buf.WriteString("}\nreturn loop.Run(ctx, messages)\n}\n\n")
 </span>                } else {
                         <span class="cov8" title="1">schema := camel(returns.Name) + "Schema"
@@ -12455,7 +12399,6 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
 
                 <span class="cov8" title="1">if len(tools) &gt; 0 </span>{
                         <span class="cov8" title="1">imports["fmt"] = true
-                        fmt.Fprintf(buf, "// tools are the tools offered in a run: those Allow allows.\nfunc (a *%sAgent) tools(ctx context.Context) []afagent.ToolSpec {\nif a.Allow == nil {\nreturn %sAgentTools\n}\nvar out []afagent.ToolSpec\nfor _, t := range %sAgentTools {\nif a.Allow(ctx, t.Name) {\nout = append(out, t)\n}\n}\nreturn out\n}\n\n", name, name, name)
                         fmt.Fprintf(buf, "func (a *%sAgent) dispatch(ctx context.Context, call afagent.ToolCall) (string, error) {\n", name)
                         buf.WriteString("switch call.Name {\n")
                         for _, r := range tools </span>{
@@ -23541,7 +23484,87 @@ func ClientEvent(e Event) (name string, data any, ok bool) {
 }
 </pre>
 		
-		<pre class="file" id="file66" style="display: none">// Package afanthropic runs agentflow agents on Claude through the official
+		<pre class="file" id="file66" style="display: none">package afagent
+
+import (
+        "bytes"
+        "context"
+        "encoding/json"
+        "fmt"
+        "sort"
+)
+
+// ToolCatalog is the per-run snapshot of declared and host-provided tools.
+// Dispatch uses the names selected when the catalog was prepared.
+type ToolCatalog struct {
+        Tools      []ToolSpec
+        declared   map[string]bool
+        additional map[string]bool
+}
+
+// PrepareTools snapshots a catalog and applies allow once per name. Additional
+// tools are sorted by name for stable provider prompts. Name collisions are
+// refused even when allow would hide one of them; an untrusted dynamic source
+// cannot shadow a generated tool or a different connection's tool.
+func PrepareTools(ctx context.Context, declared, additional []ToolSpec, allow func(context.Context, string) bool) (*ToolCatalog, error) {
+        <span class="cov8" title="1">c := &amp;ToolCatalog{declared: map[string]bool{}, additional: map[string]bool{}}
+        seen := map[string]bool{}
+        add := func(t ToolSpec, dynamic bool) error </span>{
+                <span class="cov8" title="1">if t.Name == "" || seen[t.Name] </span>{
+                        <span class="cov8" title="1">return fmt.Errorf("duplicate or empty tool name %q", t.Name)
+</span>                }
+                <span class="cov8" title="1">seen[t.Name] = true
+                if allow != nil &amp;&amp; !allow(ctx, t.Name) </span>{
+                        <span class="cov8" title="1">return nil
+</span>                }
+                <span class="cov8" title="1">if dynamic </span>{
+                        <span class="cov8" title="1">trimmed := bytes.TrimSpace(t.Schema)
+                        if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) </span>{
+                                <span class="cov8" title="1">return fmt.Errorf("tool %q has an invalid JSON object schema", t.Name)
+</span>                        }
+                }
+                <span class="cov8" title="1">t.Schema = bytes.Clone(t.Schema)
+                c.Tools = append(c.Tools, t)
+                if dynamic </span>{
+                        <span class="cov8" title="1">c.additional[t.Name] = true
+</span>                } else {
+                        <span class="cov8" title="1">c.declared[t.Name] = true
+</span>                }
+                <span class="cov8" title="1">return nil</span>
+        }
+        <span class="cov8" title="1">for _, t := range declared </span>{
+                <span class="cov8" title="1">if err := add(t, false); err != nil </span>{
+                        <span class="cov0" title="0">return nil, err
+</span>                }
+        }
+        <span class="cov8" title="1">extra := append([]ToolSpec(nil), additional...)
+        sort.SliceStable(extra, func(i, j int) bool </span>{ <span class="cov8" title="1">return extra[i].Name &lt; extra[j].Name }</span>)
+        <span class="cov8" title="1">for _, t := range extra </span>{
+                <span class="cov8" title="1">if err := add(t, true); err != nil </span>{
+                        <span class="cov8" title="1">return nil, err
+</span>                }
+        }
+        <span class="cov8" title="1">return c, nil</span>
+}
+
+// HasAdditional reports whether an allowed host-provided tool is offered.
+func (c *ToolCatalog) HasAdditional() bool { <span class="cov8" title="1">return len(c.additional) &gt; 0 }</span>
+
+// Dispatch rejects any name that was not offered before reaching either host
+// callback. The host callbacks remain responsible for their authorization and
+// argument validation.
+func (c *ToolCatalog) Dispatch(ctx context.Context, call ToolCall, declared, additional func(context.Context, ToolCall) (string, error)) (string, error) {
+        <span class="cov8" title="1">if c.declared[call.Name] &amp;&amp; declared != nil </span>{
+                <span class="cov8" title="1">return declared(ctx, call)
+</span>        }
+        <span class="cov8" title="1">if c.additional[call.Name] &amp;&amp; additional != nil </span>{
+                <span class="cov8" title="1">return additional(ctx, call)
+</span>        }
+        <span class="cov8" title="1">return "", fmt.Errorf("tool %s is not available in this conversation", call.Name)</span>
+}
+</pre>
+		
+		<pre class="file" id="file67" style="display: none">// Package afanthropic runs agentflow agents on Claude through the official
 // Anthropic Go SDK. Model implements afagent.Model:
 //
 //        agent := &amp;SupportAgent{Model: &amp;afanthropic.Model{}, Tools: impl}
@@ -23802,7 +23825,7 @@ func apiError(err error) error {
 }
 </pre>
 		
-		<pre class="file" id="file67" style="display: none">// Package afcompact keeps an agent's conversation within its model's
+		<pre class="file" id="file68" style="display: none">// Package afcompact keeps an agent's conversation within its model's
 // context window. It works in stages, cheapest first:
 //
 //   - Microcompact clears the bodies of older tool results down to a short
@@ -24039,7 +24062,7 @@ func Digest(ctx context.Context, msgs []afagent.Message, over, chunk, concurrenc
                 <span class="cov8" title="1">select </span>{
                 case queue &lt;- j:<span class="cov8" title="1"></span>
                 case &lt;-ctx.Done():
-                        <span class="cov8" title="1">fail(ctx.Err())
+                        <span class="cov0" title="0">fail(ctx.Err())
                         break feed</span>
                 }
         }
@@ -24186,7 +24209,7 @@ func or(n, def int) int {
 }
 </pre>
 		
-		<pre class="file" id="file68" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
+		<pre class="file" id="file69" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
 // files: strict request decoding, argument parsing, and JSON responses and
 // errors. Errors are go-kit errs errors (github.com/omniaura/go-kit/errs):
 // the client sees a factory's fixed message, code and fields, and the cause
@@ -24680,7 +24703,7 @@ func (s *EventStream) SendError(ctx context.Context, err error) error {
 </span>}
 </pre>
 		
-		<pre class="file" id="file69" style="display: none">// Package afmodel wraps afagent models with what an LLM gateway adds:
+		<pre class="file" id="file70" style="display: none">// Package afmodel wraps afagent models with what an LLM gateway adds:
 // retrying a provider that is rate limited or overloaded, falling back to
 // another provider, and metering each call for billing. The wrappers are
 // afagent.Models, so they compose with each other and with adapters:
@@ -24824,7 +24847,7 @@ func Meter(m afagent.Model, record func(ctx context.Context, c Call)) afagent.Mo
 }
 </pre>
 		
-		<pre class="file" id="file70" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
+		<pre class="file" id="file71" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
 // or any gateway that speaks it, through the official OpenAI Go SDK. Model
 // implements afagent.Model:
 //
@@ -25035,7 +25058,7 @@ func apiError(err error) error {
 }
 </pre>
 		
-		<pre class="file" id="file71" style="display: none">package afopenai
+		<pre class="file" id="file72" style="display: none">package afopenai
 
 import (
         "context"
@@ -25307,7 +25330,7 @@ func responsesResult(r *responses.Response) (afagent.Response, error) {
 }
 </pre>
 		
-		<pre class="file" id="file72" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
+		<pre class="file" id="file73" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
 // transcripts, and an inbox of messages waiting for a thread's agent, sent by
 // users or by other agents. Everything an agent run needs survives a restart,
 // so any server can pick a thread up.
@@ -25564,7 +25587,7 @@ func sameStart(msgs, prefix []afagent.Message) bool {
 }
 </pre>
 		
-		<pre class="file" id="file73" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
+		<pre class="file" id="file74" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
 // expects. Run it against an adapter's test database:
 //
 //        func TestStore(t *testing.T) {
@@ -26012,7 +26035,7 @@ func sameJSON(data []byte, want string) bool {
 </span>}
 </pre>
 		
-		<pre class="file" id="file74" style="display: none">package afthread
+		<pre class="file" id="file75" style="display: none">package afthread
 
 import (
         "context"
@@ -26398,7 +26421,7 @@ func (m *Memory) Inbox(owner, id string) []Incoming {
 }
 </pre>
 		
-		<pre class="file" id="file75" style="display: none">package afthread
+		<pre class="file" id="file76" style="display: none">package afthread
 
 import (
         "context"
@@ -26521,7 +26544,7 @@ func (m *Messenger) List(ctx context.Context) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file76" style="display: none">package afthread
+		<pre class="file" id="file77" style="display: none">package afthread
 
 import (
         "context"
@@ -26664,7 +26687,7 @@ func errString(err error) string {
 }
 </pre>
 		
-		<pre class="file" id="file77" style="display: none">package afthread
+		<pre class="file" id="file78" style="display: none">package afthread
 
 import (
         "context"
@@ -27297,7 +27320,7 @@ func clientRunEvent(e RunEvent) (RunEventView, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file78" style="display: none">package afthread
+		<pre class="file" id="file79" style="display: none">package afthread
 
 import (
         "context"
@@ -27536,7 +27559,7 @@ func renew(ctx context.Context, cancel context.CancelCauseFunc, locker Locker, o
 }
 </pre>
 		
-		<pre class="file" id="file79" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file80" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -27965,7 +27988,7 @@ func (e *Error) Error() string { <span class="cov0" title="0">return e.Msg }</sp
 func (e *Error) Unwrap() error { <span class="cov0" title="0">return e.Err }</span>
 </pre>
 		
-		<pre class="file" id="file80" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file81" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
