@@ -191,7 +191,7 @@
 				
 				<option value="file67">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.9%)</option>
 				
-				<option value="file68">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (90.6%)</option>
+				<option value="file68">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (93.1%)</option>
 				
 				<option value="file69">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.9%)</option>
 				
@@ -3294,6 +3294,9 @@ type SupportAgent struct {
         // BeforeTurn, when set, may replace the conversation before each model
         // call: to compact a long one, or add messages that arrived meanwhile.
         BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
+        // BeforeTools can stop a batch after a model response and before any
+        // tool starts, using the response and accumulated usage.
+        BeforeTools func(ctx context.Context, turn int, response afagent.Response, usage afagent.Usage) error
         // Output and CheckOutput supply a run-specific output contract. The host
         // validates the answer in CheckOutput; a schema alone is only a request.
         Output      *afagent.OutputSpec
@@ -3331,6 +3334,7 @@ func (a *SupportAgent) Run(ctx context.Context, system *Support, messages ...afa
                 InterruptTool: a.InterruptTool,
                 OnEvent:       a.OnEvent,
                 BeforeTurn:    a.BeforeTurn,
+                BeforeTools:   a.BeforeTools,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
                         <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
 </span>                },
@@ -3443,6 +3447,9 @@ type TriagerAgent struct {
         // BeforeTurn, when set, may replace the conversation before each model
         // call: to compact a long one, or add messages that arrived meanwhile.
         BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
+        // BeforeTools can stop a batch after a model response and before any
+        // tool starts, using the response and accumulated usage.
+        BeforeTools func(ctx context.Context, turn int, response afagent.Response, usage afagent.Usage) error
         // Check, when set, vets a decoded answer beyond its schema, such as
         // that it covers every input. Its error goes back to the model as
         // written, and the model answers again within MaxTurns.
@@ -3486,6 +3493,7 @@ func (a *TriagerAgent) Run(ctx context.Context, system *Support, messages ...afa
                 InterruptTool: a.InterruptTool,
                 OnEvent:       a.OnEvent,
                 BeforeTurn:    a.BeforeTurn,
+                BeforeTools:   a.BeforeTools,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
                         <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
 </span>                },
@@ -3712,6 +3720,9 @@ type TrackerAgent struct {
         // BeforeTurn, when set, may replace the conversation before each model
         // call: to compact a long one, or add messages that arrived meanwhile.
         BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
+        // BeforeTools can stop a batch after a model response and before any
+        // tool starts, using the response and accumulated usage.
+        BeforeTools func(ctx context.Context, turn int, response afagent.Response, usage afagent.Usage) error
         // Output and CheckOutput supply a run-specific output contract. The host
         // validates the answer in CheckOutput; a schema alone is only a request.
         Output      *afagent.OutputSpec
@@ -3752,6 +3763,7 @@ func (a *TrackerAgent) Run(ctx context.Context, system *Support, messages ...afa
                 InterruptTool: a.InterruptTool,
                 OnEvent:       a.OnEvent,
                 BeforeTurn:    a.BeforeTurn,
+                BeforeTools:   a.BeforeTools,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
                         <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
 </span>                },
@@ -3869,6 +3881,9 @@ type ConciergeAgent struct {
         // BeforeTurn, when set, may replace the conversation before each model
         // call: to compact a long one, or add messages that arrived meanwhile.
         BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
+        // BeforeTools can stop a batch after a model response and before any
+        // tool starts, using the response and accumulated usage.
+        BeforeTools func(ctx context.Context, turn int, response afagent.Response, usage afagent.Usage) error
         // Output and CheckOutput supply a run-specific output contract. The host
         // validates the answer in CheckOutput; a schema alone is only a request.
         Output      *afagent.OutputSpec
@@ -3906,6 +3921,7 @@ func (a *ConciergeAgent) Run(ctx context.Context, system *Support, messages ...a
                 InterruptTool: a.InterruptTool,
                 OnEvent:       a.OnEvent,
                 BeforeTurn:    a.BeforeTurn,
+                BeforeTools:   a.BeforeTools,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
                         <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
 </span>                },
@@ -4018,6 +4034,9 @@ type CoordinatorAgent struct {
         // BeforeTurn, when set, may replace the conversation before each model
         // call: to compact a long one, or add messages that arrived meanwhile.
         BeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)
+        // BeforeTools can stop a batch after a model response and before any
+        // tool starts, using the response and accumulated usage.
+        BeforeTools func(ctx context.Context, turn int, response afagent.Response, usage afagent.Usage) error
         // Output and CheckOutput supply a run-specific output contract. The host
         // validates the answer in CheckOutput; a schema alone is only a request.
         Output      *afagent.OutputSpec
@@ -4055,6 +4074,7 @@ func (a *CoordinatorAgent) Run(ctx context.Context, system *Support, messages ..
                 InterruptTool: a.InterruptTool,
                 OnEvent:       a.OnEvent,
                 BeforeTurn:    a.BeforeTurn,
+                BeforeTools:   a.BeforeTools,
                 Dispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) </span>{
                         <span class="cov8" title="1">return catalog.Dispatch(ctx, call, a.dispatch, a.DispatchAdditional)
 </span>                },
@@ -12361,6 +12381,7 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                 buf.WriteString("// AdditionalTools and DispatchAdditional supply per-run host tools.\n// Names must be unique; DispatchAdditional must enforce the host's gate.\nAdditionalTools []afagent.ToolSpec\nDispatchAdditional func(context.Context, afagent.ToolCall) (string, error)\n")
                 buf.WriteString("// OnEvent, when set, sees each model response and tool call. With\n// Concurrency above 1 it is called concurrently.\nOnEvent func(afagent.Event)\n")
                 buf.WriteString("// BeforeTurn, when set, may replace the conversation before each model\n// call: to compact a long one, or add messages that arrived meanwhile.\nBeforeTurn func(ctx context.Context, turn int, messages []afagent.Message) ([]afagent.Message, error)\n")
+                buf.WriteString("// BeforeTools can stop a batch after a model response and before any\n// tool starts, using the response and accumulated usage.\nBeforeTools func(ctx context.Context, turn int, response afagent.Response, usage afagent.Usage) error\n")
                 if returns != nil </span>{
                         <span class="cov8" title="1">fmt.Fprintf(buf, "// Check, when set, vets a decoded answer beyond its schema, such as\n// that it covers every input. Its error goes back to the model as\n// written, and the model answers again within MaxTurns.\nCheck func(ctx context.Context, out %sOutput) error\n", camel(returns.Name))
 </span>                } else {
@@ -12413,7 +12434,7 @@ func genAgents(buf *bytes.Buffer, f ast.File, siblings []ast.SiblingTool, import
                 if len(tools) &gt; 0 </span>{
                         <span class="cov8" title="1">declaredDispatch = "a.dispatch"
 </span>                }
-                <span class="cov8" title="1">fmt.Fprintf(buf, "loop := afagent.Loop{\nModel: a.Model,\nSystem: %s,\nTools: catalog.Tools,\nMaxTurns: maxTurns,\nMaxToolCalls: maxToolCalls,\nConcurrency: a.Concurrency,\nInterruptTool: a.InterruptTool,\nOnEvent: a.OnEvent,\nBeforeTurn: a.BeforeTurn,\nDispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) { return catalog.Dispatch(ctx, call, %s, a.DispatchAdditional) },\nAnswerOnLastTurn: len(catalog.Tools) &gt; 0,\n", systemExpr, declaredDispatch)
+                <span class="cov8" title="1">fmt.Fprintf(buf, "loop := afagent.Loop{\nModel: a.Model,\nSystem: %s,\nTools: catalog.Tools,\nMaxTurns: maxTurns,\nMaxToolCalls: maxToolCalls,\nConcurrency: a.Concurrency,\nInterruptTool: a.InterruptTool,\nOnEvent: a.OnEvent,\nBeforeTurn: a.BeforeTurn,\nBeforeTools: a.BeforeTools,\nDispatch: func(ctx context.Context, call afagent.ToolCall) (string, error) { return catalog.Dispatch(ctx, call, %s, a.DispatchAdditional) },\nAnswerOnLastTurn: len(catalog.Tools) &gt; 0,\n", systemExpr, declaredDispatch)
                 if returns == nil </span>{
                         <span class="cov8" title="1">buf.WriteString("Output: a.Output,\nCheck: a.CheckOutput,\n}\nreturn loop.Run(ctx, messages)\n}\n\n")
 </span>                } else {
@@ -23254,6 +23275,12 @@ type Loop struct {
         // can compact a long one, or add messages that arrived during the run.
         // Its error ends the run.
         BeforeTurn func(ctx context.Context, turn int, messages []Message) ([]Message, error)
+        // BeforeTools can stop a tool batch after the model's response and usage
+        // have been recorded, before any call starts. It is not called for a final
+        // answer or for calls the loop has already refused. On error, Result keeps
+        // the response and usage; the host must resolve its unanswered calls before
+        // resuming the conversation.
+        BeforeTools func(ctx context.Context, turn int, response Response, usage Usage) error
         // MaxToolCalls, when above 0, bounds the tool calls of a run. Calls a
         // turn makes beyond it are refused, and later turns withhold the
         // tools, so the model answers with what it has; Result.OutOfToolCalls
@@ -23394,6 +23421,11 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
                         // would leave their results unanswered.
                         <span class="cov8" title="1">return res, fmt.Errorf("%w: the model called tools on its last turn, when it was to answer", ErrMaxTurns)
 </span>                }
+                <span class="cov8" title="1">if l.BeforeTools != nil </span>{
+                        <span class="cov8" title="1">if err := l.BeforeTools(ctx, res.Turns, resp, res.Usage); err != nil </span>{
+                                <span class="cov8" title="1">return res, err
+</span>                        }
+                }
                 <span class="cov8" title="1">calls := resp.Message.ToolCalls
                 allowed := len(calls)
                 if l.MaxToolCalls &gt; 0 </span>{
@@ -24065,7 +24097,7 @@ func Digest(ctx context.Context, msgs []afagent.Message, over, chunk, concurrenc
                                 <span class="cov8" title="1">if err := ctx.Err(); err != nil </span>{
                                         // Failed or canceled: drain without calling, and make
                                         // sure a cancellation is the result.
-                                        <span class="cov0" title="0">fail(err)
+                                        <span class="cov8" title="1">fail(err)
                                         continue</span>
                                 }
                                 <span class="cov8" title="1">out, err := summarize(ctx, calls[msgs[j.msg].ToolCallID], j.part+1, len(parts[j.msg]), j.text)
@@ -24088,7 +24120,7 @@ func Digest(ctx context.Context, msgs []afagent.Message, over, chunk, concurrenc
                 <span class="cov8" title="1">select </span>{
                 case queue &lt;- j:<span class="cov8" title="1"></span>
                 case &lt;-ctx.Done():
-                        <span class="cov0" title="0">fail(ctx.Err())
+                        <span class="cov8" title="1">fail(ctx.Err())
                         break feed</span>
                 }
         }
