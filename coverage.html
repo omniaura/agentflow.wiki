@@ -191,7 +191,7 @@
 				
 				<option value="file67">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.9%)</option>
 				
-				<option value="file68">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (93.1%)</option>
+				<option value="file68">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (90.6%)</option>
 				
 				<option value="file69">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.9%)</option>
 				
@@ -311,7 +311,7 @@ import (
 
 // releaseVersion is the latest release, stamped by release-please. It is the
 // fallback for builds from a local checkout.
-const releaseVersion = "0.13.0" // x-release-please-version
+const releaseVersion = "0.14.0" // x-release-please-version
 
 const modulePath = "github.com/omniaura/agentflow"
 
@@ -24097,7 +24097,7 @@ func Digest(ctx context.Context, msgs []afagent.Message, over, chunk, concurrenc
                                 <span class="cov8" title="1">if err := ctx.Err(); err != nil </span>{
                                         // Failed or canceled: drain without calling, and make
                                         // sure a cancellation is the result.
-                                        <span class="cov8" title="1">fail(err)
+                                        <span class="cov0" title="0">fail(err)
                                         continue</span>
                                 }
                                 <span class="cov8" title="1">out, err := summarize(ctx, calls[msgs[j.msg].ToolCallID], j.part+1, len(parts[j.msg]), j.text)
@@ -24120,7 +24120,7 @@ func Digest(ctx context.Context, msgs []afagent.Message, over, chunk, concurrenc
                 <span class="cov8" title="1">select </span>{
                 case queue &lt;- j:<span class="cov8" title="1"></span>
                 case &lt;-ctx.Done():
-                        <span class="cov8" title="1">fail(ctx.Err())
+                        <span class="cov0" title="0">fail(ctx.Err())
                         break feed</span>
                 }
         }
