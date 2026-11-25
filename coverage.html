@@ -185,39 +185,41 @@
 				
 				<option value="file64">github.com/omniaura/agentflow/pkg/vendored/vendored.go (78.6%)</option>
 				
-				<option value="file65">github.com/omniaura/agentflow/runtime/afagent/afagent.go (99.4%)</option>
+				<option value="file65">github.com/omniaura/agentflow/runtime/afagent/afagent.go (97.2%)</option>
 				
 				<option value="file66">github.com/omniaura/agentflow/runtime/afagent/catalog.go (97.1%)</option>
 				
-				<option value="file67">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.9%)</option>
+				<option value="file67">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (91.3%)</option>
 				
-				<option value="file68">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (90.6%)</option>
+				<option value="file68">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (85.4%)</option>
 				
-				<option value="file69">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.9%)</option>
+				<option value="file69">github.com/omniaura/agentflow/runtime/afcompact/workspace.go (79.6%)</option>
 				
-				<option value="file70">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (100.0%)</option>
+				<option value="file70">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.9%)</option>
 				
-				<option value="file71">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (89.5%)</option>
+				<option value="file71">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (100.0%)</option>
 				
-				<option value="file72">github.com/omniaura/agentflow/runtime/afopenai/responses.go (91.7%)</option>
+				<option value="file72">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (89.0%)</option>
 				
-				<option value="file73">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.2%)</option>
+				<option value="file73">github.com/omniaura/agentflow/runtime/afopenai/responses.go (87.9%)</option>
 				
-				<option value="file74">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
+				<option value="file74">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.2%)</option>
 				
-				<option value="file75">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
+				<option value="file75">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
 				
-				<option value="file76">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
+				<option value="file76">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
 				
-				<option value="file77">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
+				<option value="file77">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
 				
-				<option value="file78">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
+				<option value="file78">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
 				
-				<option value="file79">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
+				<option value="file79">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
 				
-				<option value="file80">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				<option value="file80">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
 				
-				<option value="file81">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file81">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				
+				<option value="file82">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -22941,10 +22943,38 @@ const (
         Tool Role = "tool"
 )
 
+// PartKind is the kind of content in a multimodal Part.
+type PartKind string
+
+const (
+        PartText  PartKind = "text"
+        PartImage PartKind = "image"
+        PartFile  PartKind = "file"
+)
+
+// Part is one piece of multimodal content in a Message: text, an image, or a
+// file such as a PDF. Messages that carry only text leave Parts nil and use
+// Content. EstimatedTokens, when positive, lets callers that know a file or
+// image's model-input size (such as a parsed PDF page count) override default
+// compaction heuristics.
+type Part struct {
+        Kind            PartKind `json:"kind"`
+        Text            string   `json:"text,omitempty"`
+        URL             string   `json:"url,omitempty"`
+        Data            []byte   `json:"data,omitempty"`
+        MIMEType        string   `json:"mime_type,omitempty"`
+        Filename        string   `json:"filename,omitempty"`
+        EstimatedTokens int      `json:"estimated_tokens,omitempty"`
+}
+
 // Message is one message of a conversation.
 type Message struct {
         Role    Role   `json:"role"`
         Content string `json:"content,omitempty"`
+        // Parts carries multimodal content (text, images, files) alongside or in
+        // place of Content. Providers that support multimodal messages send Parts;
+        // text-only messages leave Parts nil.
+        Parts []Part `json:"parts,omitempty"`
         // ToolCalls are the calls an assistant message asks for.
         ToolCalls []ToolCall `json:"tool_calls,omitempty"`
         // ToolCallID is the call a tool message answers, and IsError marks a
@@ -22999,6 +23029,10 @@ type Request struct {
         // tool. Adapters still send Tools, with tool choice none: providers
         // reject a conversation holding tool calls when no tools are defined.
         NoToolCalls bool
+        // PromptCacheKey, when set, names a stable prompt-cache bucket for
+        // providers that route cache affinity by key. Providers that do not use
+        // cache keys ignore it.
+        PromptCacheKey string
         // OnText, when set, receives the answer's text as the model writes
         // it. Adapters that stream call it; others may never call it. Call it
         // from one goroutine at a time, in the order of the text, and only
@@ -23014,23 +23048,28 @@ type Request struct {
 type OutputSpec struct {
         Name        string
         Description string
-        // Schema is a strict JSON Schema: every property required, optional
-        // ones nullable, no other properties allowed.
-        Schema json.RawMessage
+        // Schema is a JSON Schema for the final answer. By default adapters request
+        // strict adherence (every property required, additionalProperties false);
+        // set NonStrict for open schemas or schemas with optional fields.
+        Schema    json.RawMessage
+        NonStrict bool
 }
 
 // Usage counts the tokens of model calls.
 type Usage struct {
         // InputTokens counts all input tokens, CachedInputTokens the ones
-        // read from the provider's prompt cache.
-        InputTokens       int `json:"input_tokens"`
-        CachedInputTokens int `json:"cached_input_tokens,omitempty"`
-        OutputTokens      int `json:"output_tokens"`
+        // read from the provider's prompt cache, and CacheCreationInputTokens the
+        // ones written to the prompt cache where reported by the provider.
+        InputTokens              int `json:"input_tokens"`
+        CachedInputTokens        int `json:"cached_input_tokens,omitempty"`
+        CacheCreationInputTokens int `json:"cache_creation_input_tokens,omitempty"`
+        OutputTokens             int `json:"output_tokens"`
 }
 
 func (u *Usage) add(o Usage) {
         <span class="cov8" title="1">u.InputTokens += o.InputTokens
         u.CachedInputTokens += o.CachedInputTokens
+        u.CacheCreationInputTokens += o.CacheCreationInputTokens
         u.OutputTokens += o.OutputTokens
 </span>}
 
@@ -23038,6 +23077,9 @@ func (u *Usage) add(o Usage) {
 type Response struct {
         Message Message
         Usage   Usage
+        // FinishReason is the provider's stop/finish reason (such as "stop",
+        // "tool_calls", or "end_turn") when reported.
+        FinishReason string
 }
 
 // Model is a chat model that can call tools.
@@ -23121,8 +23163,11 @@ type Event struct {
         Turn     int
         Response *Response
         Call     *ToolCall
-        // Result and Err are a tool's outcome.
-        Result string
+        // Result, Deferred, and Err are a tool's outcome. Deferred is true when
+        // DeferTool matched the call's error so the host can suspend and resume
+        // without presenting the call as failed.
+        Result   string
+        Deferred bool
         // Text is a TextDelta's text.
         Text string
         Err  error
@@ -23144,7 +23189,30 @@ type Result struct {
         // answer came with tools withheld because MaxToolCalls were run.
         ToolCalls      int
         OutOfToolCalls bool
+        // Deferred holds tool calls left unanswered because DeferTool matched
+        // their dispatch error. Result.Messages retains the assistant's call batch
+        // and all completed results; the host must supply tool messages for every
+        // deferred call before resuming the conversation.
+        Deferred []ToolCall
 }
+
+// ErrDeferred means one or more tool calls in the batch were deferred by
+// DeferTool. Result.Deferred lists the unanswered calls and Result.Messages
+// holds the conversation to resume once the host resolves them.
+var ErrDeferred = errors.New("afagent: one or more tool calls were deferred")
+
+// AnswerFeedback is an error Check may return to send a custom follow-up
+// message to the model instead of the default rejection wrapper. When
+// NoToolCalls is true, the retry turn withholds tools; when ExtraTurn is true
+// and the run is on its last turn, one extra turn is granted for that retry
+// (at most once per run).
+type AnswerFeedback struct {
+        Message     string
+        NoToolCalls bool
+        ExtraTurn   bool
+}
+
+func (f *AnswerFeedback) Error() string { <span class="cov8" title="1">return f.Message }</span>
 
 // Model adapters wrap these errors for answers the loop can't use.
 var (
@@ -23254,18 +23322,35 @@ type Loop struct {
         // failed result, so it can recover; it does not stop the loop.
         Dispatch func(ctx context.Context, call ToolCall) (string, error)
         // InterruptTool, when set, classifies a dispatch error that must end the
-        // run instead of becoming a tool result. Calls run sequentially in this
-        // mode, even when Concurrency is higher: no later call may start after an
-        // interruption. The returned conversation retains the assistant's full
-        // call batch and completed results, but has no result for the interrupted
-        // or unstarted calls. The host must resolve all outstanding calls before
-        // passing that conversation to a provider again.
+        // run immediately instead of becoming a tool result. Calls run sequentially
+        // in this mode, even when Concurrency is higher: no later call may start
+        // after an interruption. The returned conversation retains the assistant's
+        // full call batch and completed results, but has no result for the
+        // interrupted or unstarted calls. The host must resolve all outstanding
+        // calls before passing that conversation to a provider again.
         InterruptTool func(error) bool
+        // DeferTool, when set, classifies a dispatch error that leaves the call
+        // unanswered for later resolution (such as human approval) while still
+        // processing the rest of the turn's batch so sibling calls can run or
+        // defer together. Calls run sequentially in this mode. After the batch
+        // finishes, if any call was deferred, Run stops without calling the model
+        // again and returns Result (with Deferred populated) and ErrDeferred.
+        DeferTool func(error) bool
+        // CountToolCall, when set, reports whether a call counts against
+        // MaxToolCalls. Calls returning false (such as internal workspace readers)
+        // are not refused when MaxToolCalls is reached and do not increment
+        // Result.ToolCalls. Nil counts every call.
+        CountToolCall func(ToolCall) bool
+        // FormatToolError, when set, formats recoverable tool dispatch errors into
+        // the Tool message content sent back to the model (default err.Error()).
+        // ToolReturned.Err and Message.IsError remain set.
+        FormatToolError func(error) string
         // Output, when set, asks the model for a structured final answer.
         Output *OutputSpec
         // Check, when set, vets a final answer. If it fails, the error goes
         // back to the model as a user message and the loop goes on, within
-        // MaxTurns.
+        // MaxTurns. Returning *AnswerFeedback sends its message verbatim and can
+        // optionally withhold tools or grant one extra turn for the retry.
         Check func(answer string) error
         // MaxTurns bounds the model calls; 0 means DefaultMaxTurns.
         MaxTurns int
@@ -23281,6 +23366,11 @@ type Loop struct {
         // the response and usage; the host must resolve its unanswered calls before
         // resuming the conversation.
         BeforeTools func(ctx context.Context, turn int, response Response, usage Usage) error
+        // AfterTools, when set, runs after a tool batch completes without
+        // interruption or deferral, before the next turn. It may append follow-up
+        // messages (such as attached files or screenshots produced by tools) or
+        // adjust the conversation. Its error ends the run.
+        AfterTools func(ctx context.Context, turn int, messages []Message) ([]Message, error)
         // MaxToolCalls, when above 0, bounds the tool calls of a run. Calls a
         // turn makes beyond it are refused, and later turns withhold the
         // tools, so the model answers with what it has; Result.OutOfToolCalls
@@ -23290,6 +23380,14 @@ type Loop struct {
         // answers with what it has instead of the loop ending in ErrMaxTurns.
         // Result.OutOfTurns reports such an answer.
         AnswerOnLastTurn bool
+        // LastTurnMessage, ToolLimitMessage, and ToolLimitResult optionally
+        // customize the SourceLoop messages appended when AnswerOnLastTurn or
+        // MaxToolCalls withholds tools and the error text for over-limit calls.
+        LastTurnMessage  string
+        ToolLimitMessage string
+        ToolLimitResult  string
+        // PromptCacheKey, when set, is passed on every Request.PromptCacheKey.
+        PromptCacheKey string
         // Concurrency is how many tool calls of one turn run at once; 0 or 1
         // runs them in order.
         Concurrency int
@@ -23299,8 +23397,8 @@ type Loop struct {
 }
 
 // Run continues the conversation in messages until the model answers
-// without calling a tool. On ErrMaxTurns, a model error or a canceled
-// context, the Result holds the conversation so far.
+// without calling a tool. On ErrMaxTurns, ErrDeferred, a model error or a
+// canceled context, the Result holds the conversation so far.
 func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
         <span class="cov8" title="1">res := Result{Messages: append([]Message(nil), messages...)}
 </span>        // Streamed text goes to OnEvent and WithStream funcs, not WithEvents
@@ -23328,22 +23426,43 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
         if maxTurns &lt;= 0 </span>{
                 <span class="cov8" title="1">maxTurns = DefaultMaxTurns
 </span>        }
-        <span class="cov8" title="1">for res.Turns &lt; maxTurns </span>{
+        <span class="cov8" title="1">var (
+                forceNoTools    bool
+                extraTurnUsed   bool
+                lastTurnNudged  bool
+                toolLimitNudged bool
+        )
+        for res.Turns &lt; maxTurns </span>{
                 <span class="cov8" title="1">if err := ctx.Err(); err != nil </span>{
                         <span class="cov8" title="1">return res, err
 </span>                }
                 <span class="cov8" title="1">res.Turns++
-                if l.BeforeTurn != nil </span>{
+                spent := l.MaxToolCalls &gt; 0 &amp;&amp; res.ToolCalls &gt;= l.MaxToolCalls
+                last := l.AnswerOnLastTurn &amp;&amp; res.Turns == maxTurns
+                if spent &amp;&amp; !toolLimitNudged &amp;&amp; l.ToolLimitMessage != "" &amp;&amp; len(l.Tools) &gt; 0 </span>{
+                        <span class="cov0" title="0">toolLimitNudged = true
+                        res.Messages = append(res.Messages, Message{Role: User, Content: l.ToolLimitMessage, Source: SourceLoop})
+</span>                } else <span class="cov8" title="1">if last &amp;&amp; !spent &amp;&amp; !forceNoTools &amp;&amp; !lastTurnNudged &amp;&amp; l.LastTurnMessage != "" &amp;&amp; len(l.Tools) &gt; 0 &amp;&amp; res.Turns &gt; 1 &amp;&amp; res.ToolCalls &gt; 0 </span>{
+                        <span class="cov8" title="1">lastTurnNudged = true
+                        res.Messages = append(res.Messages, Message{Role: User, Content: l.LastTurnMessage, Source: SourceLoop})
+</span>                }
+                <span class="cov8" title="1">if l.BeforeTurn != nil </span>{
                         <span class="cov8" title="1">msgs, err := l.BeforeTurn(ctx, res.Turns, res.Messages)
                         if err != nil </span>{
                                 <span class="cov8" title="1">return res, err
 </span>                        }
                         <span class="cov8" title="1">res.Messages = msgs</span>
                 }
-                <span class="cov8" title="1">req := Request{System: l.System, Messages: res.Messages, Tools: l.Tools, Output: l.Output}
-                spent := l.MaxToolCalls &gt; 0 &amp;&amp; res.ToolCalls &gt;= l.MaxToolCalls
-                last := l.AnswerOnLastTurn &amp;&amp; res.Turns == maxTurns
-                req.NoToolCalls = len(l.Tools) &gt; 0 &amp;&amp; (spent || last)
+                <span class="cov8" title="1">req := Request{
+                        System:         l.System,
+                        Messages:       res.Messages,
+                        Tools:          l.Tools,
+                        Output:         l.Output,
+                        PromptCacheKey: l.PromptCacheKey,
+</span>                }
+                <span class="cov8" title="1">turnForcedNoTools := forceNoTools
+                forceNoTools = false
+                req.NoToolCalls = len(l.Tools) &gt; 0 &amp;&amp; (spent || last || turnForcedNoTools)
 </span>                // held is the turn's text while Check may still reject it. The
                 // mutex keeps a Model that breaks OnText's contract from racing.
                 <span class="cov8" title="1">var (
@@ -23390,7 +23509,11 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
                 var rejected error
                 if final &amp;&amp; l.Check != nil </span>{
                         <span class="cov8" title="1">rejected = l.Check(resp.Message.Content)
-</span>                }
+                        var nilFB *AnswerFeedback
+                        if errors.As(rejected, &amp;nilFB) &amp;&amp; nilFB == nil </span>{
+                                <span class="cov8" title="1">rejected = errors.New("afagent: answer rejected")
+</span>                        }
+                }
                 <span class="cov8" title="1">if rejected == nil </span>{
                         <span class="cov8" title="1">for _, e := range held </span>{
                                 <span class="cov8" title="1">l.emit(e)
@@ -23400,12 +23523,29 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
                 if final </span>{
                         <span class="cov8" title="1">if rejected != nil </span>{
                                 <span class="cov8" title="1">l.emit(Event{Kind: AnswerRejected, Turn: res.Turns, Err: rejected})
-                                if res.Turns == maxTurns </span>{
+                                var fb *AnswerFeedback
+                                isFB := errors.As(rejected, &amp;fb)
+                                if isFB &amp;&amp; fb.ExtraTurn &amp;&amp; res.Turns == maxTurns &amp;&amp; !extraTurnUsed </span>{
+                                        <span class="cov8" title="1">maxTurns++
+                                        extraTurnUsed = true
+</span>                                }
+                                <span class="cov8" title="1">if res.Turns == maxTurns </span>{
                                         // No turn is left to ask again: end on the rejected answer.
                                         <span class="cov8" title="1">return res, fmt.Errorf("%w: the last answer was rejected: %w", ErrMaxTurns, rejected)
 </span>                                }
-                                <span class="cov8" title="1">res.Messages = append(res.Messages, Message{Role: User, Content: fmt.Sprintf("Your answer was rejected: %v. Answer again.", rejected), Source: SourceLoop})
-                                continue</span>
+                                <span class="cov8" title="1">if isFB </span>{
+                                        <span class="cov8" title="1">message := fb.Message
+                                        if message == "" </span>{
+                                                <span class="cov8" title="1">message = fmt.Sprintf("Your answer was rejected: %v. Answer again.", rejected)
+</span>                                        }
+                                        <span class="cov8" title="1">res.Messages = append(res.Messages, Message{Role: User, Content: message, Source: SourceLoop})
+                                        if fb.NoToolCalls </span>{
+                                                <span class="cov8" title="1">forceNoTools = true
+</span>                                        }
+                                } else {
+                                        <span class="cov8" title="1">res.Messages = append(res.Messages, Message{Role: User, Content: fmt.Sprintf("Your answer was rejected: %v. Answer again.", rejected), Source: SourceLoop})
+</span>                                }
+                                <span class="cov8" title="1">continue</span>
                         }
                         <span class="cov8" title="1">res.Final = resp.Message.Content
 </span>                        // Both limits may hold on the last turn; each reports itself.
@@ -23416,10 +23556,13 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
                 <span class="cov8" title="1">if req.NoToolCalls &amp;&amp; spent </span>{
                         <span class="cov8" title="1">return res, fmt.Errorf("%w: the model called tools after running %d", ErrMaxToolCalls, res.ToolCalls)
 </span>                }
-                <span class="cov8" title="1">if req.NoToolCalls </span>{
+                <span class="cov8" title="1">if req.NoToolCalls &amp;&amp; last </span>{
                         // The model called tools it was told it couldn't; running them
                         // would leave their results unanswered.
                         <span class="cov8" title="1">return res, fmt.Errorf("%w: the model called tools on its last turn, when it was to answer", ErrMaxTurns)
+</span>                }
+                <span class="cov8" title="1">if req.NoToolCalls </span>{
+                        <span class="cov8" title="1">return res, errors.New("afagent: the model called tools when it was told not to")
 </span>                }
                 <span class="cov8" title="1">if l.BeforeTools != nil </span>{
                         <span class="cov8" title="1">if err := l.BeforeTools(ctx, res.Turns, resp, res.Usage); err != nil </span>{
@@ -23427,19 +23570,44 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
 </span>                        }
                 }
                 <span class="cov8" title="1">calls := resp.Message.ToolCalls
-                allowed := len(calls)
+                limitRefused := make([]bool, len(calls))
+                limitHit := false
                 if l.MaxToolCalls &gt; 0 </span>{
-                        <span class="cov8" title="1">allowed = min(allowed, l.MaxToolCalls-res.ToolCalls)
-</span>                }
-                <span class="cov8" title="1">results, attempted, interrupt := l.runTools(ctx, res.Turns, calls[:allowed])
+                        <span class="cov8" title="1">remaining := max(0, l.MaxToolCalls-res.ToolCalls)
+                        for i, call := range calls </span>{
+                                <span class="cov8" title="1">if l.CountToolCall != nil &amp;&amp; !l.CountToolCall(call) </span>{
+                                        <span class="cov8" title="1">continue</span>
+                                }
+                                <span class="cov8" title="1">if remaining &gt; 0 </span>{
+                                        <span class="cov8" title="1">remaining--
+</span>                                } else {
+                                        <span class="cov8" title="1">limitRefused[i] = true
+                                        limitHit = true
+</span>                                }
+                        }
+                }
+                <span class="cov8" title="1">results, attempted, deferred, interrupt := l.runTools(ctx, res.Turns, calls, limitRefused)
                 res.Messages = append(res.Messages, results...)
                 res.ToolCalls += attempted
-                if interrupt != nil </span>{
+                if len(deferred) &gt; 0 </span>{
+                        <span class="cov8" title="1">res.Deferred = deferred
+</span>                }
+                <span class="cov8" title="1">if interrupt != nil </span>{
                         <span class="cov8" title="1">return res, interrupt
 </span>                }
-                <span class="cov8" title="1">for _, call := range calls[allowed:] </span>{
-                        // Every call gets a result, as providers expect.
-                        <span class="cov8" title="1">res.Messages = append(res.Messages, Message{Role: Tool, ToolCallID: call.ID, Content: fmt.Sprintf("not run: the limit of %d tool calls is reached; answer with what you have", l.MaxToolCalls), IsError: true})
+                <span class="cov8" title="1">if len(deferred) &gt; 0 </span>{
+                        <span class="cov8" title="1">return res, ErrDeferred
+</span>                }
+                <span class="cov8" title="1">if l.AfterTools != nil </span>{
+                        <span class="cov8" title="1">msgs, err := l.AfterTools(ctx, res.Turns, res.Messages)
+                        if err != nil </span>{
+                                <span class="cov0" title="0">return res, err
+</span>                        }
+                        <span class="cov8" title="1">res.Messages = msgs</span>
+                }
+                <span class="cov8" title="1">if limitHit &amp;&amp; res.Turns &lt; maxTurns &amp;&amp; len(l.Tools) &gt; 0 &amp;&amp; l.ToolLimitMessage != "" &amp;&amp; !toolLimitNudged </span>{
+                        <span class="cov8" title="1">toolLimitNudged = true
+                        res.Messages = append(res.Messages, Message{Role: User, Content: l.ToolLimitMessage, Source: SourceLoop})
 </span>                }
         }
         <span class="cov8" title="1">return res, ErrMaxTurns</span>
@@ -23451,50 +23619,93 @@ func (l *Loop) emit(e Event) {
 </span>        }
 }
 
+func (l *Loop) limitResultText() string {
+        <span class="cov8" title="1">if l.ToolLimitResult != "" </span>{
+                <span class="cov8" title="1">return l.ToolLimitResult
+</span>        }
+        <span class="cov8" title="1">return fmt.Sprintf("not run: the limit of %d tool calls is reached; answer with what you have", l.MaxToolCalls)</span>
+}
+
+func (l *Loop) formatToolErr(err error) string {
+        <span class="cov8" title="1">if l.FormatToolError != nil </span>{
+                <span class="cov8" title="1">return l.FormatToolError(err)
+</span>        }
+        <span class="cov8" title="1">return err.Error()</span>
+}
+
 // runTools runs the calls of one turn and returns their results in call
 // order, since providers expect them so.
-func (l *Loop) runTools(ctx context.Context, turn int, calls []ToolCall) ([]Message, int, error) {
-        <span class="cov8" title="1">results := make([]Message, len(calls))
-        run := func(i int) error </span>{
-                <span class="cov8" title="1">call := calls[i]
-                l.emit(Event{Kind: ToolCalled, Turn: turn, Call: &amp;call})
-                out, err := l.dispatch(ctx, call)
-                msg := Message{Role: Tool, ToolCallID: call.ID, Content: out}
-                if err != nil </span>{
-                        <span class="cov8" title="1">msg.Content, msg.IsError = err.Error(), true
-</span>                }
-                <span class="cov8" title="1">l.emit(Event{Kind: ToolReturned, Turn: turn, Call: &amp;call, Result: msg.Content, Err: err})
-                if err != nil &amp;&amp; l.InterruptTool != nil &amp;&amp; l.InterruptTool(err) </span>{
-                        <span class="cov8" title="1">return err
-</span>                }
-                <span class="cov8" title="1">results[i] = msg
-                return nil</span>
-        }
-        <span class="cov8" title="1">n := l.Concurrency
-        if l.InterruptTool != nil || n &lt;= 1 || len(calls) == 1 </span>{
-                <span class="cov8" title="1">for i := range calls </span>{
-                        <span class="cov8" title="1">if l.InterruptTool != nil &amp;&amp; ctx.Err() != nil </span>{
-                                <span class="cov0" title="0">return results[:i], i, ctx.Err()
+func (l *Loop) runTools(ctx context.Context, turn int, calls []ToolCall, limitRefused []bool) ([]Message, int, []ToolCall, error) {
+        <span class="cov8" title="1">sequential := l.InterruptTool != nil || l.DeferTool != nil || l.Concurrency &lt;= 1 || len(calls) == 1
+        if sequential </span>{
+                <span class="cov8" title="1">results := make([]Message, 0, len(calls))
+                var deferred []ToolCall
+                counted := 0
+                for i, call := range calls </span>{
+                        <span class="cov8" title="1">if limitRefused[i] </span>{
+                                <span class="cov8" title="1">results = append(results, Message{Role: Tool, ToolCallID: call.ID, Content: l.limitResultText(), IsError: true})
+                                continue</span>
+                        }
+                        <span class="cov8" title="1">if (l.InterruptTool != nil || l.DeferTool != nil) &amp;&amp; ctx.Err() != nil </span>{
+                                <span class="cov0" title="0">return results, counted, deferred, ctx.Err()
 </span>                        }
-                        <span class="cov8" title="1">if err := run(i); err != nil </span>{
-                                <span class="cov8" title="1">return results[:i], i + 1, err
+                        <span class="cov8" title="1">l.emit(Event{Kind: ToolCalled, Turn: turn, Call: &amp;call})
+                        out, err := l.dispatch(ctx, call)
+                        interrupted := err != nil &amp;&amp; l.InterruptTool != nil &amp;&amp; l.InterruptTool(err)
+                        isDeferred := !interrupted &amp;&amp; err != nil &amp;&amp; l.DeferTool != nil &amp;&amp; l.DeferTool(err)
+                        msg := Message{Role: Tool, ToolCallID: call.ID, Content: out}
+                        if err != nil &amp;&amp; !isDeferred </span>{
+                                <span class="cov8" title="1">msg.Content, msg.IsError = l.formatToolErr(err), true
 </span>                        }
+                        <span class="cov8" title="1">if isDeferred </span>{
+                                <span class="cov8" title="1">l.emit(Event{Kind: ToolReturned, Turn: turn, Call: &amp;call, Deferred: true, Err: err})
+</span>                        } else {
+                                <span class="cov8" title="1">l.emit(Event{Kind: ToolReturned, Turn: turn, Call: &amp;call, Result: msg.Content, Err: err})
+</span>                        }
+                        <span class="cov8" title="1">if l.CountToolCall == nil || l.CountToolCall(call) </span>{
+                                <span class="cov8" title="1">counted++
+</span>                        }
+                        <span class="cov8" title="1">if interrupted </span>{
+                                <span class="cov8" title="1">return results, counted, deferred, err
+</span>                        }
+                        <span class="cov8" title="1">if isDeferred </span>{
+                                <span class="cov8" title="1">deferred = append(deferred, call)
+                                continue</span>
+                        }
+                        <span class="cov8" title="1">results = append(results, msg)</span>
                 }
-                <span class="cov8" title="1">return results, len(calls), nil</span>
+                <span class="cov8" title="1">return results, counted, deferred, nil</span>
         }
-        <span class="cov8" title="1">sem := make(chan struct{}, n)
+
+        <span class="cov8" title="1">results := make([]Message, len(calls))
+        counted := 0
+        sem := make(chan struct{}, l.Concurrency)
         var wg sync.WaitGroup
-        for i := range calls </span>{
+        for i, call := range calls </span>{
+                <span class="cov8" title="1">if limitRefused[i] </span>{
+                        <span class="cov0" title="0">results[i] = Message{Role: Tool, ToolCallID: call.ID, Content: l.limitResultText(), IsError: true}
+                        continue</span>
+                }
+                <span class="cov8" title="1">if l.CountToolCall == nil || l.CountToolCall(call) </span>{
+                        <span class="cov8" title="1">counted++
+</span>                }
                 <span class="cov8" title="1">wg.Add(1)
                 sem &lt;- struct{}{}
-                go func() </span>{
+                go func(i int, call ToolCall) </span>{
                         <span class="cov8" title="1">defer wg.Done()
                         defer func() </span>{ <span class="cov8" title="1">&lt;-sem }</span>()
-                        <span class="cov8" title="1">_ = run(i)</span>
-                }()
+                        <span class="cov8" title="1">l.emit(Event{Kind: ToolCalled, Turn: turn, Call: &amp;call})
+                        out, err := l.dispatch(ctx, call)
+                        msg := Message{Role: Tool, ToolCallID: call.ID, Content: out}
+                        if err != nil </span>{
+                                <span class="cov0" title="0">msg.Content, msg.IsError = l.formatToolErr(err), true
+</span>                        }
+                        <span class="cov8" title="1">l.emit(Event{Kind: ToolReturned, Turn: turn, Call: &amp;call, Result: msg.Content, Err: err})
+                        results[i] = msg</span>
+                }(i, call)
         }
         <span class="cov8" title="1">wg.Wait()
-        return results, len(calls), nil</span>
+        return results, counted, nil, nil</span>
 }
 
 func (l *Loop) dispatch(ctx context.Context, call ToolCall) (out string, err error) {
@@ -23533,6 +23744,9 @@ func ClientEvent(e Event) (name string, data any, ok bool) {
         case ToolReturned:
                 <span class="cov8" title="1">if e.Call == nil </span>{
                         <span class="cov8" title="1">return "", nil, false
+</span>                }
+                <span class="cov8" title="1">if e.Deferred </span>{
+                        <span class="cov8" title="1">return "tool_returned", map[string]any{"name": e.Call.Name, "failed": false, "deferred": true}, true
 </span>                }
                 <span class="cov8" title="1">return "tool_returned", map[string]any{"name": e.Call.Name, "failed": e.Err != nil}, true</span>
         case AnswerRejected:
@@ -23636,10 +23850,12 @@ package afanthropic
 
 import (
         "context"
+        "encoding/base64"
         "encoding/json"
         "errors"
         "fmt"
         "strings"
+        "unicode/utf8"
 
         "github.com/anthropics/anthropic-sdk-go"
         "github.com/anthropics/anthropic-sdk-go/option"
@@ -23736,7 +23952,7 @@ func (m *Model) params(req afagent.Request) (anthropic.MessageNewParams, error) 
 </span>        }
         <span class="cov8" title="1">msgs, err := messages(req.Messages)
         if err != nil </span>{
-                <span class="cov0" title="0">return p, err
+                <span class="cov8" title="1">return p, err
 </span>        }
         <span class="cov8" title="1">p.Messages = msgs
         if req.Output != nil </span>{
@@ -23786,7 +24002,11 @@ func messages(in []afagent.Message) ([]anthropic.MessageParam, error) {
         for i, m := range in </span>{
                 <span class="cov8" title="1">switch m.Role </span>{
                 case afagent.User:
-                        <span class="cov8" title="1">out = append(out, anthropic.NewUserMessage(anthropic.NewTextBlock(m.Content)))</span>
+                        <span class="cov8" title="1">blocks, err := userBlocks(m)
+                        if err != nil </span>{
+                                <span class="cov8" title="1">return nil, fmt.Errorf("afanthropic: message %d: %w", i, err)
+</span>                        }
+                        <span class="cov8" title="1">out = append(out, anthropic.NewUserMessage(blocks...))</span>
                 case afagent.Assistant:
                         <span class="cov8" title="1">msg, err := assistant(m)
                         if err != nil </span>{
@@ -23794,8 +24014,11 @@ func messages(in []afagent.Message) ([]anthropic.MessageParam, error) {
 </span>                        }
                         <span class="cov8" title="1">out = append(out, msg)</span>
                 case afagent.Tool:
-                        <span class="cov8" title="1">block := anthropic.NewToolResultBlock(m.ToolCallID, m.Content, m.IsError)
-                        if n := len(out); n &gt; 0 &amp;&amp; i &gt; 0 &amp;&amp; in[i-1].Role == afagent.Tool </span>{
+                        <span class="cov8" title="1">block, err := toolResultBlock(m)
+                        if err != nil </span>{
+                                <span class="cov8" title="1">return nil, fmt.Errorf("afanthropic: message %d: %w", i, err)
+</span>                        }
+                        <span class="cov8" title="1">if n := len(out); n &gt; 0 &amp;&amp; i &gt; 0 &amp;&amp; in[i-1].Role == afagent.Tool </span>{
                                 <span class="cov8" title="1">out[n-1].Content = append(out[n-1].Content, block)
                                 continue</span>
                         }
@@ -23805,6 +24028,215 @@ func messages(in []afagent.Message) ([]anthropic.MessageParam, error) {
                 }
         }
         <span class="cov8" title="1">return out, nil</span>
+}
+
+func userBlocks(m afagent.Message) ([]anthropic.ContentBlockParamUnion, error) {
+        <span class="cov8" title="1">if len(m.Parts) == 0 </span>{
+                <span class="cov8" title="1">return []anthropic.ContentBlockParamUnion{anthropic.NewTextBlock(m.Content)}, nil
+</span>        }
+        <span class="cov8" title="1">blocks := make([]anthropic.ContentBlockParamUnion, 0, len(m.Parts)+1)
+        if m.Content != "" </span>{
+                <span class="cov8" title="1">blocks = append(blocks, anthropic.NewTextBlock(m.Content))
+</span>        }
+        <span class="cov8" title="1">for _, part := range m.Parts </span>{
+                <span class="cov8" title="1">block, err := partBlock(part)
+                if err != nil </span>{
+                        <span class="cov8" title="1">return nil, err
+</span>                }
+                <span class="cov8" title="1">if block != nil </span>{
+                        <span class="cov8" title="1">blocks = append(blocks, *block)
+</span>                }
+        }
+        <span class="cov8" title="1">if len(blocks) == 0 </span>{
+                <span class="cov8" title="1">return nil, errors.New("user message has no content")
+</span>        }
+        <span class="cov8" title="1">return blocks, nil</span>
+}
+
+func toolResultBlock(m afagent.Message) (anthropic.ContentBlockParamUnion, error) {
+        <span class="cov8" title="1">if len(m.Parts) == 0 </span>{
+                <span class="cov8" title="1">return anthropic.NewToolResultBlock(m.ToolCallID, m.Content, m.IsError), nil
+</span>        }
+        <span class="cov8" title="1">var content []anthropic.ToolResultBlockParamContentUnion
+        if m.Content != "" </span>{
+                <span class="cov8" title="1">content = append(content, anthropic.ToolResultBlockParamContentUnion{OfText: &amp;anthropic.TextBlockParam{Text: m.Content}})
+</span>        }
+        <span class="cov8" title="1">for _, part := range m.Parts </span>{
+                <span class="cov8" title="1">block, err := partBlock(part)
+                if err != nil </span>{
+                        <span class="cov0" title="0">return anthropic.ContentBlockParamUnion{}, err
+</span>                }
+                <span class="cov8" title="1">if block == nil </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">switch </span>{
+                case block.OfText != nil:
+                        <span class="cov0" title="0">content = append(content, anthropic.ToolResultBlockParamContentUnion{OfText: block.OfText})</span>
+                case block.OfImage != nil &amp;&amp; block.OfImage.Source.OfURL != nil:
+                        <span class="cov8" title="1">content = append(content, anthropic.ToolResultBlockParamContentUnion{OfText: &amp;anthropic.TextBlockParam{
+                                Text: "[tool returned a URL image; tool-result images must be base64-encoded]",
+                        }})</span>
+                case block.OfImage != nil:
+                        <span class="cov8" title="1">content = append(content, anthropic.ToolResultBlockParamContentUnion{OfImage: block.OfImage})</span>
+                case block.OfDocument != nil:
+                        <span class="cov8" title="1">var meta []string
+                        if part.MIMEType != "" </span>{
+                                <span class="cov8" title="1">meta = append(meta, part.MIMEType)
+</span>                        }
+                        <span class="cov8" title="1">if len(part.Data) &gt; 0 </span>{
+                                <span class="cov8" title="1">meta = append(meta, fmt.Sprintf("%d bytes", len(part.Data)))
+</span>                        }
+                        <span class="cov8" title="1">desc := fmt.Sprintf("%q", part.Filename)
+                        if len(meta) &gt; 0 </span>{
+                                <span class="cov8" title="1">desc += " (" + strings.Join(meta, ", ") + ")"
+</span>                        }
+                        <span class="cov8" title="1">content = append(content, anthropic.ToolResultBlockParamContentUnion{OfText: &amp;anthropic.TextBlockParam{
+                                Text: fmt.Sprintf("[tool returned document %s; documents cannot be included in tool results]", desc),
+                        }})</span>
+                }
+        }
+        <span class="cov8" title="1">if len(content) == 0 </span>{
+                <span class="cov8" title="1">return anthropic.ContentBlockParamUnion{}, errors.New("tool result has no content")
+</span>        }
+        <span class="cov8" title="1">return anthropic.ContentBlockParamUnion{OfToolResult: &amp;anthropic.ToolResultBlockParam{
+                ToolUseID: m.ToolCallID,
+                IsError:   anthropic.Bool(m.IsError),
+                Content:   content,
+        }}, nil</span>
+}
+
+func partBlock(part afagent.Part) (*anthropic.ContentBlockParamUnion, error) {
+        <span class="cov8" title="1">switch part.Kind </span>{
+        case afagent.PartText:
+                <span class="cov8" title="1">if part.Text == "" </span>{
+                        <span class="cov8" title="1">return nil, nil
+</span>                }
+                <span class="cov0" title="0">b := anthropic.NewTextBlock(part.Text)
+                return &amp;b, nil</span>
+        case afagent.PartImage:
+                <span class="cov8" title="1">if len(part.Data) &gt; 0 </span>{
+                        <span class="cov8" title="1">mime := part.MIMEType
+                        if mime == "" </span>{
+                                <span class="cov0" title="0">mime = "image/png"
+</span>                        }
+                        <span class="cov8" title="1">normalized, err := normalizeImageMIME(mime)
+                        if err != nil </span>{
+                                <span class="cov8" title="1">return nil, fmt.Errorf("image part: %w", err)
+</span>                        }
+                        <span class="cov8" title="1">b := anthropic.NewImageBlockBase64(normalized, base64.StdEncoding.EncodeToString(part.Data))
+                        return &amp;b, nil</span>
+                }
+                <span class="cov8" title="1">if part.URL != "" </span>{
+                        <span class="cov8" title="1">if mime, data, ok := parseDataURI(part.URL); ok </span>{
+                                <span class="cov8" title="1">normalized, err := normalizeImageMIME(mime)
+                                if err != nil </span>{
+                                        <span class="cov0" title="0">return nil, fmt.Errorf("image part: data uri: %w", err)
+</span>                                }
+                                <span class="cov8" title="1">b := anthropic.NewImageBlockBase64(normalized, data)
+                                return &amp;b, nil</span>
+                        }
+                        <span class="cov8" title="1">if strings.HasPrefix(part.URL, "data:") </span>{
+                                <span class="cov8" title="1">return nil, errors.New("image part: unsupported data uri (must be base64-encoded)")
+</span>                        }
+                        <span class="cov8" title="1">b := anthropic.NewImageBlock(anthropic.URLImageSourceParam{URL: part.URL})
+                        return &amp;b, nil</span>
+                }
+                <span class="cov0" title="0">return nil, errors.New("image part has neither url nor data")</span>
+        case afagent.PartFile:
+                <span class="cov8" title="1">if len(part.Data) &gt; 0 </span>{
+                        <span class="cov8" title="1">mime := strings.ToLower(strings.TrimSpace(part.MIMEType))
+                        if mime == "" </span>{
+                                <span class="cov8" title="1">if strings.HasPrefix(string(part.Data), "%PDF-") </span>{
+                                        <span class="cov8" title="1">mime = "application/pdf"
+</span>                                } else {
+                                        <span class="cov8" title="1">return plainTextDocumentBlock(part.Data, part.Filename, "text/plain")
+</span>                                }
+                        }
+                        <span class="cov8" title="1">if mime == "application/pdf" </span>{
+                                <span class="cov8" title="1">b := anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{Data: base64.StdEncoding.EncodeToString(part.Data)})
+                                if part.Filename != "" </span>{
+                                        <span class="cov8" title="1">b.OfDocument.Title = anthropic.String(part.Filename)
+</span>                                }
+                                <span class="cov8" title="1">return &amp;b, nil</span>
+                        }
+                        <span class="cov8" title="1">return plainTextDocumentBlock(part.Data, part.Filename, mime)</span>
+                }
+                <span class="cov8" title="1">if part.URL != "" </span>{
+                        <span class="cov8" title="1">if mime, data, ok := parseDataURI(part.URL); ok </span>{
+                                <span class="cov8" title="1">mime = strings.ToLower(strings.TrimSpace(mime))
+                                if mime == "" || mime == "application/pdf" </span>{
+                                        <span class="cov8" title="1">b := anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{Data: data})
+                                        if part.Filename != "" </span>{
+                                                <span class="cov8" title="1">b.OfDocument.Title = anthropic.String(part.Filename)
+</span>                                        }
+                                        <span class="cov8" title="1">return &amp;b, nil</span>
+                                }
+                                <span class="cov8" title="1">raw, err := base64.StdEncoding.DecodeString(data)
+                                if err != nil </span>{
+                                        <span class="cov0" title="0">return nil, fmt.Errorf("file part: data uri %s: %w", mime, err)
+</span>                                }
+                                <span class="cov8" title="1">return plainTextDocumentBlock(raw, part.Filename, mime)</span>
+                        }
+                        <span class="cov8" title="1">if strings.HasPrefix(part.URL, "data:") </span>{
+                                <span class="cov8" title="1">return nil, errors.New("file part: unsupported data uri (must be base64-encoded)")
+</span>                        }
+                        <span class="cov8" title="1">b := anthropic.NewDocumentBlock(anthropic.URLPDFSourceParam{URL: part.URL})
+                        if part.Filename != "" </span>{
+                                <span class="cov8" title="1">b.OfDocument.Title = anthropic.String(part.Filename)
+</span>                        }
+                        <span class="cov8" title="1">return &amp;b, nil</span>
+                }
+                <span class="cov0" title="0">return nil, errors.New("file part has neither url nor data")</span>
+        default:
+                <span class="cov0" title="0">return nil, fmt.Errorf("unknown content part kind %q", part.Kind)</span>
+        }
+}
+
+func plainTextDocumentBlock(raw []byte, filename, mime string) (*anthropic.ContentBlockParamUnion, error) {
+        <span class="cov8" title="1">if !utf8.Valid(raw) </span>{
+                <span class="cov8" title="1">return nil, fmt.Errorf("file part: non-PDF content (%s) is not valid UTF-8", mime)
+</span>        }
+        <span class="cov8" title="1">b := anthropic.NewDocumentBlock(anthropic.PlainTextSourceParam{Data: string(raw)})
+        if filename != "" </span>{
+                <span class="cov8" title="1">b.OfDocument.Title = anthropic.String(filename)
+</span>        }
+        <span class="cov8" title="1">return &amp;b, nil</span>
+}
+
+func normalizeImageMIME(mime string) (string, error) {
+        <span class="cov8" title="1">mime = strings.ToLower(strings.TrimSpace(mime))
+        if mime == "image/jpg" </span>{
+                <span class="cov8" title="1">mime = "image/jpeg"
+</span>        }
+        <span class="cov8" title="1">switch mime </span>{
+        case "image/jpeg", "image/png", "image/gif", "image/webp":
+                <span class="cov8" title="1">return mime, nil</span>
+        default:
+                <span class="cov8" title="1">return "", fmt.Errorf("unsupported image MIME type %q", mime)</span>
+        }
+}
+
+func parseDataURI(raw string) (mime, b64 string, ok bool) {
+        <span class="cov8" title="1">rest, found := strings.CutPrefix(raw, "data:")
+        if !found </span>{
+                <span class="cov8" title="1">return "", "", false
+</span>        }
+        <span class="cov8" title="1">meta, data, found := strings.Cut(rest, ",")
+        if !found </span>{
+                <span class="cov0" title="0">return "", "", false
+</span>        }
+        <span class="cov8" title="1">media, found := strings.CutSuffix(meta, ";base64")
+        if !found </span>{
+                <span class="cov8" title="1">return "", "", false
+</span>        }
+        <span class="cov8" title="1">if semi := strings.IndexByte(media, ';'); semi &gt;= 0 </span>{
+                <span class="cov8" title="1">media = media[:semi]
+</span>        }
+        <span class="cov8" title="1">media = strings.TrimSpace(media)
+        if media == "" </span>{
+                <span class="cov0" title="0">return "", "", false
+</span>        }
+        <span class="cov8" title="1">return media, data, true</span>
 }
 
 func assistant(m afagent.Message) (anthropic.MessageParam, error) {
@@ -23831,11 +24263,15 @@ func assistant(m afagent.Message) (anthropic.MessageParam, error) {
 
 func response(msg anthropic.Message) (afagent.Response, error) {
         <span class="cov8" title="1">u := msg.Usage
-        resp := afagent.Response{Usage: afagent.Usage{
-                InputTokens:       int(u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens),
-                CachedInputTokens: int(u.CacheReadInputTokens),
-                OutputTokens:      int(u.OutputTokens),
-</span>        }}
+        resp := afagent.Response{
+                FinishReason: string(msg.StopReason),
+                Usage: afagent.Usage{
+                        InputTokens:              int(u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens),
+                        CachedInputTokens:        int(u.CacheReadInputTokens),
+                        CacheCreationInputTokens: int(u.CacheCreationInputTokens),
+                        OutputTokens:             int(u.OutputTokens),
+                },
+</span>        }
         <span class="cov8" title="1">switch msg.StopReason </span>{
         case anthropic.StopReasonMaxTokens, anthropic.StopReasonModelContextWindowExceeded:
                 <span class="cov8" title="1">return resp, fmt.Errorf("afanthropic: stop reason %s: %w", msg.StopReason, afagent.ErrTruncated)</span>
@@ -23902,9 +24338,15 @@ func apiError(err error) error {
 package afcompact
 
 import (
+        "bytes"
+        "compress/zlib"
         "context"
+        "encoding/base64"
         "errors"
         "fmt"
+        "io"
+        "regexp"
+        "strconv"
         "strings"
         "sync"
         "unicode/utf8"
@@ -23919,15 +24361,62 @@ var ErrOverBudget = errors.New("afcompact: the conversation is over its context 
 // CharsPerToken is how Estimate turns characters into tokens.
 const CharsPerToken = 4
 
-// Estimate returns the approximate tokens of msgs: their text, or their
-// provider-native payload when that is larger (it holds the text, and may
-// hold more, such as thinking blocks), and tool call names and arguments,
-// by CharsPerToken.
+// ImageTokens and FileTokens are the conservative token estimates Estimate
+// assigns to multimodal image and file parts when counting prompt size.
+const (
+        ImageTokens = 1000
+        FileTokens  = 2000
+)
+
+// DefaultStripEncodedMin is the shortest run of encoded data StripEncoded
+// replaces when minChars is &lt;= 0.
+const DefaultStripEncodedMin = 1024
+
+// encodedRun matches candidate base64/encoded runs (including MIME line-wrapped
+// base64 blocks of &gt;= 60 chars per line); the exact minChars floor is enforced
+// in StripEncoded.
+var encodedRun = regexp.MustCompile(`[A-Za-z0-9+/_=-]{60,}(?:\r?\n[A-Za-z0-9+/_=-]{60,})*|[A-Za-z0-9+/_=-]+`)
+
+// pdfPagePattern matches PDF page object dictionaries (`/Type /Page`
+// but not `/Type /Pages`) for multi-page PDF token estimation.
+var pdfPagePattern = regexp.MustCompile(`/Type\s*/Page\b`)
+
+// pdfPagesCountPattern matches `/Type /Pages` dictionaries carrying a `/Count N`
+// entry (in either field order) to recover total pages even when individual page
+// objects are compressed or split across object streams.
+var (
+        pdfPagesCountAfter  = regexp.MustCompile(`/Type\s*/Pages\b[^&lt;&gt;]{0,256}/Count\s+(\d+)`)
+        pdfPagesCountBefore = regexp.MustCompile(`/Count\s+(\d+)[^&lt;&gt;]{0,256}/Type\s*/Pages\b`)
+)
+
+const (
+        maxPDFInflateBytes  = 16 &lt;&lt; 20
+        maxPDFPagesEstimate = 10_000
+)
+
+// Estimate returns the approximate tokens of msgs: their text, multimodal
+// parts, or their provider-native payload when that is larger (it holds the
+// text, and may hold more, such as thinking blocks), and tool call names and
+// arguments, by CharsPerToken.
 func Estimate(msgs []afagent.Message) int {
         <span class="cov8" title="1">chars := 0
         for _, m := range msgs </span>{
                 <span class="cov8" title="1">text := utf8.RuneCountInString(m.Content)
-                if m.Native != nil </span>{
+                for _, p := range m.Parts </span>{
+                        <span class="cov8" title="1">switch p.Kind </span>{
+                        case afagent.PartText:
+                                <span class="cov8" title="1">text += utf8.RuneCountInString(p.Text)</span>
+                        case afagent.PartImage:
+                                <span class="cov8" title="1">if p.EstimatedTokens &gt; 0 </span>{
+                                        <span class="cov0" title="0">text += p.EstimatedTokens * CharsPerToken
+</span>                                } else {
+                                        <span class="cov8" title="1">text += ImageTokens * CharsPerToken
+</span>                                }
+                        case afagent.PartFile:
+                                <span class="cov8" title="1">text += filePartChars(p)</span>
+                        }
+                }
+                <span class="cov8" title="1">if m.Native != nil </span>{
                         <span class="cov8" title="1">text = max(text, utf8.RuneCount(m.Native.Data))
 </span>                }
                 <span class="cov8" title="1">chars += text + 4
@@ -23936,6 +24425,135 @@ func Estimate(msgs []afagent.Message) int {
 </span>                }
         }
         <span class="cov8" title="1">return (chars + CharsPerToken - 1) / CharsPerToken</span>
+}
+
+func filePartChars(p afagent.Part) int {
+        <span class="cov8" title="1">if p.EstimatedTokens &gt; 0 </span>{
+                <span class="cov8" title="1">return p.EstimatedTokens * CharsPerToken
+</span>        }
+        <span class="cov8" title="1">raw := p.Data
+        mime := strings.ToLower(strings.TrimSpace(p.MIMEType))
+        if len(raw) == 0 &amp;&amp; strings.HasPrefix(p.URL, "data:") </span>{
+                <span class="cov0" title="0">if rest, ok := strings.CutPrefix(p.URL, "data:"); ok </span>{
+                        <span class="cov0" title="0">if meta, b64, ok := strings.Cut(rest, ","); ok </span>{
+                                <span class="cov0" title="0">if media, ok := strings.CutSuffix(meta, ";base64"); ok </span>{
+                                        <span class="cov0" title="0">if semi := strings.IndexByte(media, ';'); semi &gt;= 0 </span>{
+                                                <span class="cov0" title="0">media = media[:semi]
+</span>                                        }
+                                        <span class="cov0" title="0">if mime == "" </span>{
+                                                <span class="cov0" title="0">mime = strings.ToLower(strings.TrimSpace(media))
+</span>                                        }
+                                        <span class="cov0" title="0">if decoded, err := base64.StdEncoding.DecodeString(b64); err == nil </span>{
+                                                <span class="cov0" title="0">raw = decoded
+</span>                                        }
+                                }
+                        }
+                }
+        }
+        <span class="cov8" title="1">if len(raw) == 0 </span>{
+                <span class="cov0" title="0">return FileTokens * CharsPerToken
+</span>        }
+        <span class="cov8" title="1">isPDF := mime == "application/pdf" || bytes.HasPrefix(raw, []byte("%PDF-"))
+        if isPDF </span>{
+                <span class="cov8" title="1">if pages := estimatePDFPages(raw); pages &gt; 0 </span>{
+                        <span class="cov8" title="1">return pages * FileTokens * CharsPerToken
+</span>                }
+                <span class="cov8" title="1">return FileTokens * CharsPerToken</span>
+        }
+        // Non-PDF text files are passed to the model as text, so count their runes.
+        <span class="cov8" title="1">if utf8.Valid(raw) </span>{
+                <span class="cov8" title="1">return max(utf8.RuneCount(raw), FileTokens*CharsPerToken)
+</span>        }
+        <span class="cov0" title="0">return FileTokens * CharsPerToken</span>
+}
+
+func estimatePDFPages(raw []byte) int {
+        <span class="cov8" title="1">pageCount := len(pdfPagePattern.FindAll(raw, -1))
+        maxTreeCount := scanPDFPagesCount(raw)
+</span>
+        // Inflate FlateDecode / ObjStm streams within a strict byte budget so PDFs
+        // with compressed page objects or page trees are counted accurately.
+        <span class="cov8" title="1">remaining := maxPDFInflateBytes
+        pos := 0
+        for remaining &gt; 0 &amp;&amp; pos &lt; len(raw) </span>{
+                <span class="cov8" title="1">idx := bytes.Index(raw[pos:], []byte("stream"))
+                if idx &lt; 0 </span>{
+                        <span class="cov8" title="1">break</span>
+                }
+                <span class="cov8" title="1">start := pos + idx + len("stream")
+                if start &lt; len(raw) &amp;&amp; raw[start] == '\r' </span>{
+                        <span class="cov0" title="0">start++
+</span>                }
+                <span class="cov8" title="1">if start &gt;= len(raw) || raw[start] != '\n' </span>{
+                        <span class="cov0" title="0">pos += idx + len("stream")
+                        continue</span>
+                }
+                <span class="cov8" title="1">start++
+                endIdx := bytes.Index(raw[start:], []byte("endstream"))
+                if endIdx &lt; 0 </span>{
+                        <span class="cov0" title="0">break</span>
+                }
+                <span class="cov8" title="1">streamData := bytes.TrimRight(raw[start:start+endIdx], "\r\n")
+                pos = start + endIdx + len("endstream")
+                if zr, err := zlib.NewReader(bytes.NewReader(streamData)); err == nil </span>{
+                        <span class="cov8" title="1">inflated, _ := io.ReadAll(io.LimitReader(zr, int64(remaining)))
+                        _ = zr.Close()
+                        remaining -= len(inflated)
+                        if len(inflated) &gt; 0 </span>{
+                                <span class="cov8" title="1">pageCount += len(pdfPagePattern.FindAll(inflated, -1))
+                                if c := scanPDFPagesCount(inflated); c &gt; maxTreeCount </span>{
+                                        <span class="cov0" title="0">maxTreeCount = c
+</span>                                }
+                        }
+                }
+        }
+
+        <span class="cov8" title="1">pages := max(pageCount, maxTreeCount)
+        return min(pages, maxPDFPagesEstimate)</span>
+}
+
+func scanPDFPagesCount(b []byte) int {
+        <span class="cov8" title="1">best := 0
+        for _, pat := range []*regexp.Regexp{pdfPagesCountAfter, pdfPagesCountBefore} </span>{
+                <span class="cov8" title="1">for _, m := range pat.FindAllSubmatch(b, -1) </span>{
+                        <span class="cov0" title="0">if len(m) &lt; 2 </span>{
+                                <span class="cov0" title="0">continue</span>
+                        }
+                        <span class="cov0" title="0">if n, err := strconv.Atoi(string(m[1])); err == nil &amp;&amp; n &gt; best </span>{
+                                <span class="cov0" title="0">best = n
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">return best</span>
+}
+
+func truncateToolMessage(m afagent.Message, head int) (afagent.Message, bool) {
+        <span class="cov8" title="1">changed := false
+        if r := []rune(m.Content); len(r) &gt; head </span>{
+                <span class="cov8" title="1">m.Content = string(r[:head]) + fmt.Sprintf(" … [%d characters cleared to save context]", len(r)-head)
+                changed = true
+</span>        }
+        <span class="cov8" title="1">if len(m.Parts) &gt; 0 </span>{
+                <span class="cov8" title="1">parts := m.Parts
+                partsCopied := false
+                for j, p := range m.Parts </span>{
+                        <span class="cov8" title="1">if p.Kind != afagent.PartText </span>{
+                                <span class="cov0" title="0">continue</span>
+                        }
+                        <span class="cov8" title="1">if r := []rune(p.Text); len(r) &gt; head </span>{
+                                <span class="cov8" title="1">if !partsCopied </span>{
+                                        <span class="cov8" title="1">parts = append([]afagent.Part(nil), m.Parts...)
+                                        partsCopied = true
+</span>                                }
+                                <span class="cov8" title="1">parts[j].Text = string(r[:head]) + fmt.Sprintf(" … [%d characters cleared to save context]", len(r)-head)
+                                changed = true</span>
+                        }
+                }
+                <span class="cov8" title="1">if partsCopied </span>{
+                        <span class="cov8" title="1">m.Parts = parts
+</span>                }
+        }
+        <span class="cov8" title="1">return m, changed</span>
 }
 
 // Microcompact returns msgs with the bodies of tool results cleared down to
@@ -23951,11 +24569,107 @@ func Microcompact(msgs []afagent.Message, keep, head int) []afagent.Message {
                 <span class="cov8" title="1">if seen++; seen &lt;= keep </span>{
                         <span class="cov8" title="1">continue</span>
                 }
-                <span class="cov8" title="1">if r := []rune(out[i].Content); len(r) &gt; head </span>{
-                        <span class="cov8" title="1">out[i].Content = string(r[:head]) + fmt.Sprintf(" … [%d characters cleared to save context]", len(r)-head)
+                <span class="cov8" title="1">if next, changed := truncateToolMessage(out[i], head); changed </span>{
+                        <span class="cov8" title="1">out[i] = next
 </span>                }
         }
         <span class="cov8" title="1">return out</span>
+}
+
+// MicrocompactRounds clears tool results older than the newest keepRounds
+// assistant tool-call rounds down to their first head characters, keeping
+// complete recent parallel rounds intact. It never mutates msgs.
+func MicrocompactRounds(msgs []afagent.Message, keepRounds, head int) []afagent.Message {
+        <span class="cov8" title="1">if keepRounds &lt;= 0 </span>{
+                <span class="cov0" title="0">return Microcompact(msgs, 0, head)
+</span>        }
+        <span class="cov8" title="1">rounds := 0
+        keepFrom := len(msgs)
+        for i := len(msgs) - 1; i &gt;= 0; i-- </span>{
+                <span class="cov8" title="1">if msgs[i].Role == afagent.Assistant &amp;&amp; len(msgs[i].ToolCalls) &gt; 0 </span>{
+                        <span class="cov8" title="1">rounds++
+                        if rounds == keepRounds </span>{
+                                <span class="cov8" title="1">keepFrom = i
+                                break</span>
+                        }
+                }
+        }
+        <span class="cov8" title="1">if rounds &lt; keepRounds </span>{
+                <span class="cov0" title="0">return msgs
+</span>        }
+        <span class="cov8" title="1">out := append([]afagent.Message(nil), msgs...)
+        changed := false
+        for i := range keepFrom </span>{
+                <span class="cov8" title="1">if out[i].Role != afagent.Tool </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">if next, did := truncateToolMessage(out[i], head); did </span>{
+                        <span class="cov8" title="1">out[i] = next
+                        changed = true
+</span>                }
+        }
+        <span class="cov8" title="1">if !changed </span>{
+                <span class="cov0" title="0">return msgs
+</span>        }
+        <span class="cov8" title="1">return out</span>
+}
+
+// StripEncoded replaces long runs of encoded data (such as base64 attachments,
+// MIME bodies, or inline blobs) of at least minChars characters in User and
+// Tool messages (both Content and PartText Parts) with a short placeholder. It
+// never mutates msgs and reports whether any message changed.
+func StripEncoded(msgs []afagent.Message, minChars int) ([]afagent.Message, bool) {
+        <span class="cov8" title="1">if minChars &lt;= 0 </span>{
+                <span class="cov0" title="0">minChars = DefaultStripEncodedMin
+</span>        }
+        <span class="cov8" title="1">replace := func(text string) string </span>{
+                <span class="cov8" title="1">if len(text) &lt; minChars </span>{
+                        <span class="cov8" title="1">return text
+</span>                }
+                <span class="cov8" title="1">return encodedRun.ReplaceAllStringFunc(text, func(run string) string </span>{
+                        <span class="cov8" title="1">if len(run) &lt; minChars </span>{
+                                <span class="cov8" title="1">return run
+</span>                        }
+                        <span class="cov8" title="1">return fmt.Sprintf("[%d characters of encoded data omitted]", len(run))</span>
+                })
+        }
+        <span class="cov8" title="1">out := msgs
+        copied := false
+        for i, m := range msgs </span>{
+                <span class="cov8" title="1">if m.Role != afagent.User &amp;&amp; m.Role != afagent.Tool </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">stripped := replace(m.Content)
+                parts := m.Parts
+                partsCopied := false
+                for j, p := range m.Parts </span>{
+                        <span class="cov8" title="1">if p.Kind != afagent.PartText </span>{
+                                <span class="cov0" title="0">continue</span>
+                        }
+                        <span class="cov8" title="1">strippedPart := replace(p.Text)
+                        if len(strippedPart) &gt;= len(p.Text) </span>{
+                                <span class="cov0" title="0">continue</span>
+                        }
+                        <span class="cov8" title="1">if !partsCopied </span>{
+                                <span class="cov8" title="1">parts = append([]afagent.Part(nil), m.Parts...)
+                                partsCopied = true
+</span>                        }
+                        <span class="cov8" title="1">parts[j].Text = strippedPart</span>
+                }
+                <span class="cov8" title="1">contentChanged := len(stripped) &lt; len(m.Content)
+                if contentChanged || partsCopied </span>{
+                        <span class="cov8" title="1">if !copied </span>{
+                                <span class="cov8" title="1">out, copied = append([]afagent.Message(nil), msgs...), true
+</span>                        }
+                        <span class="cov8" title="1">if contentChanged </span>{
+                                <span class="cov8" title="1">out[i].Content = stripped
+</span>                        }
+                        <span class="cov8" title="1">if partsCopied </span>{
+                                <span class="cov8" title="1">out[i].Parts = parts
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">return out, copied</span>
 }
 
 // Summarizer writes the summary Fold folds older messages into. Summarize
@@ -24171,12 +24885,23 @@ type Compactor struct {
         // At is the share of Budget past which it compacts; 0 means 0.8, and
         // it is at most 1.
         At float64
+        // Estimator, when set, replaces Estimate when measuring conversation size
+        // (for example, to include tool schemas or custom tokenization density).
+        Estimator func(msgs []afagent.Message) int
         // KeepResults is how many tool results Microcompact leaves whole, and
         // KeepMessages how many recent messages Fold keeps, at first; 0 means 4
         // and 6. When that is not enough, they drop to the latest one.
         KeepResults, KeepMessages int
+        // KeepRounds, when above 0, runs MicrocompactRounds keeping that many
+        // recent tool-call rounds intact as the first microcompact stage instead
+        // of Microcompact(KeepResults).
+        KeepRounds int
         // Head is how much of a cleared tool result stays; 0 means 200.
         Head int
+        // StripEncodedMin, when above 0, runs StripEncoded on runs of at least
+        // StripEncodedMin characters as a free deterministic stage ("strip")
+        // before any model-assisted compaction.
+        StripEncodedMin int
         // Summarize writes Fold's summaries; nil skips Fold.
         Summarize Summarizer
         // SummarizeChunk condenses large tool results with Digest; nil skips
@@ -24187,16 +24912,31 @@ type Compactor struct {
         SummarizeChunk    ChunkSummarizer
         DigestOver, Chunk int
         Concurrency       int
-        // OnCompact, when set, is told each stage that ran, as "microcompact"
-        // or "fold", with the estimate before and after.
+        // DigestUser, when true alongside SummarizeChunk, also digests oversized
+        // User messages (preserving their leading DigestHead characters verbatim,
+        // default 4000) so large inputs handed to a step fit the budget.
+        // MaxDigestRounds bounds re-digests of a single user message (default 1).
+        DigestUser      bool
+        DigestHead      int
+        MaxDigestRounds int
+        // OnCompact, when set, is told each stage that ran, as "microcompact",
+        // "strip", "digest", or "fold", with the estimate before and after.
         OnCompact func(stage string, before, after int)
 }
 
+func (c *Compactor) estimate(msgs []afagent.Message) int {
+        <span class="cov8" title="1">if c.Estimator != nil </span>{
+                <span class="cov8" title="1">return c.Estimator(msgs)
+</span>        }
+        <span class="cov8" title="1">return Estimate(msgs)</span>
+}
+
 // BeforeTurn compacts msgs if they are past the threshold, in stages that
-// each run only if the ones before were not enough: Microcompact keeping
-// KeepResults results whole; Digest of the results still large; Microcompact
-// keeping only the latest; Fold keeping KeepMessages messages, then only
-// the latest round. It returns
+// each run only if the ones before were not enough: Microcompact (or
+// MicrocompactRounds) keeping recent results whole; StripEncoded (when
+// StripEncodedMin &gt; 0); Digest of results (and oversized user messages when
+// DigestUser is set); Microcompact keeping only the latest; Fold keeping
+// KeepMessages messages, then only the latest round. It returns
 // ErrOverBudget when the result still exceeds Budget.
 func (c *Compactor) BeforeTurn(ctx context.Context, turn int, msgs []afagent.Message) ([]afagent.Message, error) {
         <span class="cov8" title="1">at := c.At
@@ -24208,29 +24948,46 @@ func (c *Compactor) BeforeTurn(ctx context.Context, turn int, msgs []afagent.Mes
                 <span class="cov8" title="1">at = 1</span>
         }
         <span class="cov8" title="1">limit := int(float64(c.Budget) * at)
-        size := Estimate(msgs)
+        size := c.estimate(msgs)
         if size &lt;= limit </span>{
                 <span class="cov8" title="1">return msgs, nil
 </span>        }
         <span class="cov8" title="1">keepResults, keepMessages, head := or(c.KeepResults, 4), or(c.KeepMessages, 6), or(c.Head, 200)
         compacted := msgs
         try := func(stage string, next []afagent.Message) </span>{
-                <span class="cov8" title="1">if after := Estimate(next); after &lt; size </span>{
+                <span class="cov8" title="1">if after := c.estimate(next); after &lt; size </span>{
                         <span class="cov8" title="1">c.report(stage, size, after)
                         compacted, size = next, after
 </span>                }
         }
         <span class="cov8" title="1">if size &gt; limit </span>{
-                <span class="cov8" title="1">try("microcompact", Microcompact(compacted, keepResults, head))
-</span>        }
+                <span class="cov8" title="1">if c.KeepRounds &gt; 0 </span>{
+                        <span class="cov0" title="0">try("microcompact", MicrocompactRounds(compacted, c.KeepRounds, head))
+</span>                } else {
+                        <span class="cov8" title="1">try("microcompact", Microcompact(compacted, keepResults, head))
+</span>                }
+        }
+        <span class="cov8" title="1">if size &gt; limit &amp;&amp; c.StripEncodedMin &gt; 0 </span>{
+                <span class="cov8" title="1">if stripped, ok := StripEncoded(compacted, c.StripEncodedMin); ok </span>{
+                        <span class="cov0" title="0">try("strip", stripped)
+</span>                }
+        }
         // Large results the agent still needs, the latest included: condense
         // them in parallel chunks rather than clearing them.
         <span class="cov8" title="1">if size &gt; limit &amp;&amp; c.SummarizeChunk != nil </span>{
-                <span class="cov8" title="1">digested, err := Digest(ctx, compacted, or(c.DigestOver, 8000), or(c.Chunk, 6000), or(c.Concurrency, 4), c.SummarizeChunk)
+                <span class="cov8" title="1">over, chunk, conc := or(c.DigestOver, 8000), or(c.Chunk, 6000), or(c.Concurrency, 4)
+                digested, err := Digest(ctx, compacted, over, chunk, conc, c.SummarizeChunk)
                 if err != nil </span>{
                         <span class="cov0" title="0">return nil, err
 </span>                }
-                <span class="cov8" title="1">try("digest", digested)</span>
+                <span class="cov8" title="1">try("digest", digested)
+                if size &gt; limit &amp;&amp; c.DigestUser </span>{
+                        <span class="cov8" title="1">digestedUser, err := c.digestUserMessages(ctx, compacted, over, chunk, conc, limit)
+                        if err != nil </span>{
+                                <span class="cov8" title="1">return nil, err
+</span>                        }
+                        <span class="cov8" title="1">try("digest", digestedUser)</span>
+                }
         }
         <span class="cov8" title="1">if size &gt; limit </span>{
                 <span class="cov8" title="1">try("microcompact", Microcompact(compacted, 1, head))
@@ -24253,6 +25010,119 @@ func (c *Compactor) BeforeTurn(ctx context.Context, turn int, msgs []afagent.Mes
         <span class="cov8" title="1">return compacted, nil</span>
 }
 
+// digestUserMessages condenses oversized User messages while preserving their
+// leading DigestHead runes (the task instructions) verbatim.
+func (c *Compactor) digestUserMessages(ctx context.Context, msgs []afagent.Message, over, chunk, concurrency, limit int) ([]afagent.Message, error) {
+        <span class="cov8" title="1">headChars := or(c.DigestHead, 4000)
+        rounds := or(c.MaxDigestRounds, 1)
+        out := append([]afagent.Message(nil), msgs...)
+        changed := false
+        for i := range out </span>{
+                <span class="cov8" title="1">if c.estimate(out) &lt;= limit </span>{
+                        <span class="cov0" title="0">break</span>
+                }
+                <span class="cov8" title="1">if out[i].Role != afagent.User || len(out[i].Parts) &gt; 0 </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">r := []rune(out[i].Content)
+                if len(r) &lt;= over || len(r) &lt;= headChars </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">head := string(r[:headChars])
+                rest := string(r[headChars:])
+                origRestLen := len(r) - headChars
+                notes := rest
+                for range rounds </span>{
+                        <span class="cov8" title="1">if c.estimate(out) &lt;= limit </span>{
+                                <span class="cov0" title="0">break</span>
+                        }
+                        <span class="cov8" title="1">chunks := split(notes, chunk)
+                        condensed, err := digestChunks(ctx, afagent.ToolCall{Name: "user_input"}, chunks, concurrency, c.SummarizeChunk)
+                        if err != nil </span>{
+                                <span class="cov8" title="1">return nil, err
+</span>                        }
+                        <span class="cov8" title="1">next := strings.Join(condensed, "\n")
+                        if utf8.RuneCountInString(next) &gt;= utf8.RuneCountInString(notes) </span>{
+                                <span class="cov0" title="0">break</span>
+                        }
+                        <span class="cov8" title="1">notes = next
+                        out[i].Content = head + "\n\n" + fmt.Sprintf(DigestPrefix, origRestLen, len(chunks)) + notes
+                        changed = true</span>
+                }
+        }
+        <span class="cov8" title="1">if !changed </span>{
+                <span class="cov0" title="0">return msgs, nil
+</span>        }
+        <span class="cov8" title="1">return out, nil</span>
+}
+
+// digestChunks condenses chunks for a single message using concurrency workers.
+func digestChunks(ctx context.Context, call afagent.ToolCall, chunks []string, concurrency int, summarize ChunkSummarizer) ([]string, error) {
+        <span class="cov8" title="1">if len(chunks) == 0 </span>{
+                <span class="cov0" title="0">return nil, nil
+</span>        }
+        <span class="cov8" title="1">ctx, cancel := context.WithCancel(ctx)
+        defer cancel()
+        var (
+                failed error
+                once   sync.Once
+                mu     sync.Mutex
+                wg     sync.WaitGroup
+        )
+        fail := func(err error) </span>{
+                <span class="cov8" title="1">once.Do(func() </span>{
+                        <span class="cov8" title="1">failed = err
+                        cancel()
+</span>                })
+        }
+        <span class="cov8" title="1">type job struct {
+                part int
+                text string
+</span>        }
+        <span class="cov8" title="1">results := make([]string, len(chunks))
+        queue := make(chan job)
+        for range min(max(1, concurrency), len(chunks)) </span>{
+                <span class="cov8" title="1">wg.Go(func() </span>{
+                        <span class="cov8" title="1">for j := range queue </span>{
+                                <span class="cov8" title="1">if err := ctx.Err(); err != nil </span>{
+                                        <span class="cov0" title="0">fail(err)
+                                        continue</span>
+                                }
+                                <span class="cov8" title="1">out, err := summarize(ctx, call, j.part+1, len(chunks), j.text)
+                                if err != nil </span>{
+                                        <span class="cov8" title="1">fail(err)
+                                        continue</span>
+                                }
+                                <span class="cov8" title="1">mu.Lock()
+                                results[j.part] = out
+                                mu.Unlock()</span>
+                        }
+                })
+        }
+<span class="cov8" title="1">feed:
+        for p, text := range chunks </span>{
+                <span class="cov8" title="1">if ctx.Err() != nil </span>{
+                        <span class="cov8" title="1">fail(ctx.Err())
+                        break</span>
+                }
+                <span class="cov8" title="1">select </span>{
+                case queue &lt;- job{part: p, text: text}:<span class="cov8" title="1"></span>
+                case &lt;-ctx.Done():
+                        <span class="cov0" title="0">fail(ctx.Err())
+                        break feed</span>
+                }
+        }
+        <span class="cov8" title="1">close(queue)
+        wg.Wait()
+        if failed != nil </span>{
+                <span class="cov8" title="1">return nil, failed
+</span>        }
+        <span class="cov8" title="1">if err := ctx.Err(); err != nil </span>{
+                <span class="cov0" title="0">return nil, err
+</span>        }
+        <span class="cov8" title="1">return results, nil</span>
+}
+
 func (c *Compactor) report(stage string, before, after int) {
         <span class="cov8" title="1">if c.OnCompact != nil </span>{
                 <span class="cov8" title="1">c.OnCompact(stage, before, after)
@@ -24267,7 +25137,361 @@ func or(n, def int) int {
 }
 </pre>
 		
-		<pre class="file" id="file69" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
+		<pre class="file" id="file69" style="display: none">package afcompact
+
+import (
+        "bytes"
+        "context"
+        "encoding/json"
+        "errors"
+        "fmt"
+        "path"
+        "sort"
+        "strconv"
+        "strings"
+        "sync"
+        "unicode/utf8"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+// DefaultResultToolName is the default tool name for reading files spilled into
+// a ResultWorkspace.
+const DefaultResultToolName = "read_result_file"
+
+// Default workspace bounds.
+const (
+        DefaultInlineMax        = 16 &lt;&lt; 10
+        DefaultInlineBudget     = 100_000
+        DefaultAlwaysInlineMax  = 4 &lt;&lt; 10
+        DefaultPreviewBytes     = 2 &lt;&lt; 10
+        DefaultPrettyJSONMax    = 4 &lt;&lt; 20
+        DefaultWorkspaceBytes   = 64 &lt;&lt; 20
+        DefaultWorkspaceFiles   = 256
+        DefaultReadMaxBytes     = 32 &lt;&lt; 10
+        DefaultReadLines        = 400
+        DefaultReadLineMaxBytes = 2000
+)
+
+// WorkspaceOptions configures a bounded per-run ResultWorkspace. Zero fields
+// use the Default* constants.
+type WorkspaceOptions struct {
+        // ToolName is the name of the read tool offered by ToolSpec (default
+        // DefaultResultToolName).
+        ToolName string
+        // InlineMax is the largest single result passed inline while budget lasts.
+        InlineMax int
+        // InlineBudget is the total inline bytes allowed across the run before
+        // results larger than AlwaysInlineMax are spilled.
+        InlineBudget int
+        // AlwaysInlineMax is the size below which a descriptor would cost about as
+        // much as the result itself.
+        AlwaysInlineMax int
+        // PreviewBytes is the head preview carried in a spilled result's descriptor.
+        PreviewBytes int
+        // MaxBytes and MaxFiles bound the total bytes and files stored in the
+        // workspace.
+        MaxBytes int
+        MaxFiles int
+        // ReadMaxBytes, ReadLines, and ReadLineMaxBytes bound one Read response.
+        ReadMaxBytes     int
+        ReadLines        int
+        ReadLineMaxBytes int
+}
+
+// WorkspaceFile describes one file stored in a ResultWorkspace.
+type WorkspaceFile struct {
+        Path        string `json:"path"`
+        Tool        string `json:"tool"`
+        ContentType string `json:"content_type"`
+        Bytes       int    `json:"bytes"`
+}
+
+type savedResultDescriptor struct {
+        Saved   savedResultMeta `json:"saved_file"`
+        Preview string          `json:"preview"`
+        Note    string          `json:"note"`
+}
+
+type savedResultMeta struct {
+        Path         string `json:"path"`
+        Tool         string `json:"tool"`
+        ContentType  string `json:"content_type"`
+        Bytes        int    `json:"bytes"`
+        ApproxTokens int    `json:"approx_tokens"`
+}
+
+// ResultWorkspace is an in-memory, per-run bounded store for oversized tool
+// results. Small results stay inline; oversized results are stored under
+// /results/... and replaced with a compact descriptor and preview so the model
+// can inspect only the lines it needs via the read tool without overflowing
+// context or leaking files across runs or users.
+type ResultWorkspace struct {
+        opts      WorkspaceOptions
+        mu        sync.Mutex
+        files     map[string][]byte
+        meta      map[string]WorkspaceFile
+        usedBytes int
+        remaining int
+        seq       int
+}
+
+// NewResultWorkspace builds a fresh, isolated ResultWorkspace for one agent run.
+func NewResultWorkspace(opts WorkspaceOptions) *ResultWorkspace {
+        <span class="cov8" title="1">if strings.TrimSpace(opts.ToolName) == "" </span>{
+                <span class="cov8" title="1">opts.ToolName = DefaultResultToolName
+</span>        }
+        <span class="cov8" title="1">opts.InlineMax = or(opts.InlineMax, DefaultInlineMax)
+        opts.InlineBudget = or(opts.InlineBudget, DefaultInlineBudget)
+        opts.AlwaysInlineMax = or(opts.AlwaysInlineMax, DefaultAlwaysInlineMax)
+        opts.PreviewBytes = or(opts.PreviewBytes, DefaultPreviewBytes)
+        opts.MaxBytes = or(opts.MaxBytes, DefaultWorkspaceBytes)
+        opts.MaxFiles = or(opts.MaxFiles, DefaultWorkspaceFiles)
+        opts.ReadMaxBytes = or(opts.ReadMaxBytes, DefaultReadMaxBytes)
+        opts.ReadLines = or(opts.ReadLines, DefaultReadLines)
+        opts.ReadLineMaxBytes = or(opts.ReadLineMaxBytes, DefaultReadLineMaxBytes)
+        return &amp;ResultWorkspace{
+                opts:      opts,
+                files:     map[string][]byte{},
+                meta:      map[string]WorkspaceFile{},
+                remaining: opts.InlineBudget,
+</span>        }
+}
+
+// ToolName returns the workspace's read tool name.
+func (w *ResultWorkspace) ToolName() string { <span class="cov8" title="1">return w.opts.ToolName }</span>
+
+// ToolSpec describes the workspace's read tool to a model.
+func (w *ResultWorkspace) ToolSpec() afagent.ToolSpec {
+        <span class="cov8" title="1">schema := fmt.Sprintf(`{"type":"object","properties":{"path":{"type":"string","description":"The file path, such as /results/001-search.json. Omit to list files."},"offset":{"type":"integer","description":"The first line to read, from 1 (default 1)."},"limit":{"type":"integer","description":"Maximum lines to read (default %d)."}},"additionalProperties":false}`, w.opts.ReadLines)
+        return afagent.ToolSpec{
+                Name: w.opts.ToolName,
+                Description: fmt.Sprintf(
+                        "Read a file saved in this run's result workspace. Large tool results are saved here and returned as {\"saved_file\": {\"path\": ...}} with a preview. "+
+                                "Returns numbered lines (%d by default); pass offset (1-based line) and limit to paginate. Omit path to list saved files.",
+                        w.opts.ReadLines,
+                ),
+                Schema: json.RawMessage(schema),
+</span>        }
+}
+
+// Admit returns content inline while it fits the per-call and per-run inline
+// budgets, or saves it to the workspace and returns a JSON descriptor with a
+// UTF-8-safe preview. If the workspace is full, it returns content truncated
+// with an explicit truncation notice rather than silently dropping data.
+func (w *ResultWorkspace) Admit(toolName, content string) string {
+        <span class="cov8" title="1">w.mu.Lock()
+        defer w.mu.Unlock()
+        inlineCap := max(min(w.opts.InlineMax, w.remaining), w.opts.AlwaysInlineMax)
+        if len(content) &lt;= inlineCap </span>{
+                <span class="cov8" title="1">w.remaining -= len(content)
+                return content
+</span>        }
+        <span class="cov8" title="1">stored := []byte(content)
+        contentType := "text/plain"
+        ext := ".txt"
+        if len(stored) &lt;= DefaultPrettyJSONMax &amp;&amp; json.Valid(stored) </span>{
+                <span class="cov8" title="1">var indented bytes.Buffer
+                if json.Indent(&amp;indented, stored, "", "  ") == nil </span>{
+                        <span class="cov8" title="1">stored = indented.Bytes()
+</span>                }
+                <span class="cov8" title="1">contentType = "application/json"
+                ext = ".json"</span>
+        }
+        <span class="cov8" title="1">if len(w.files) &gt;= w.opts.MaxFiles || w.usedBytes+len(stored) &gt; w.opts.MaxBytes </span>{
+                <span class="cov8" title="1">preview := utf8Prefix(content, w.opts.PreviewBytes)
+                b, err := json.Marshal(map[string]any{
+                        "truncated":    true,
+                        "tool":         toolName,
+                        "bytes":        len(content),
+                        "preview":      preview,
+                        "workspace":    "full",
+                        "trunc_notice": "Result exceeded inline budget and the run workspace is full; narrow the tool call to retrieve specific data.",
+                })
+                if err != nil </span>{
+                        <span class="cov0" title="0">return preview + "\n[truncated: workspace full]"
+</span>                }
+                <span class="cov8" title="1">w.remaining -= len(b)
+                return string(b)</span>
+        }
+        <span class="cov8" title="1">w.seq++
+        filePath := fmt.Sprintf("/results/%03d-%s%s", w.seq, sanitizeToolSlug(toolName), ext)
+        w.files[filePath] = stored
+        w.usedBytes += len(stored)
+        w.meta[filePath] = WorkspaceFile{
+                Path:        filePath,
+                Tool:        toolName,
+                ContentType: contentType,
+                Bytes:       len(stored),
+</span>        }
+        <span class="cov8" title="1">desc := savedResultDescriptor{
+                Saved: savedResultMeta{
+                        Path:         filePath,
+                        Tool:         toolName,
+                        ContentType:  contentType,
+                        Bytes:        len(stored),
+                        ApproxTokens: (len(stored) + CharsPerToken - 1) / CharsPerToken,
+                },
+                Preview: utf8Prefix(content, w.opts.PreviewBytes),
+                Note:    fmt.Sprintf("Result saved to %s. Read slices with %s(path, offset, limit) instead of re-running the tool.", filePath, w.opts.ToolName),
+</span>        }
+        <span class="cov8" title="1">b, err := json.Marshal(desc)
+        if err != nil </span>{
+                <span class="cov0" title="0">w.remaining -= len(content)
+                return content
+</span>        }
+        <span class="cov8" title="1">w.remaining -= len(b)
+        return string(b)</span>
+}
+
+// List returns metadata for all files stored in the workspace in path order.
+func (w *ResultWorkspace) List() []WorkspaceFile {
+        <span class="cov0" title="0">w.mu.Lock()
+        defer w.mu.Unlock()
+        out := make([]WorkspaceFile, 0, len(w.meta))
+        for _, f := range w.meta </span>{
+                <span class="cov0" title="0">out = append(out, f)
+</span>        }
+        <span class="cov0" title="0">sort.Slice(out, func(i, j int) bool </span>{ <span class="cov0" title="0">return out[i].Path &lt; out[j].Path }</span>)
+        <span class="cov0" title="0">return out</span>
+}
+
+// Read returns numbered lines from filePath (1-based offset), or a JSON listing
+// when filePath is empty.
+func (w *ResultWorkspace) Read(filePath string, offset, limit int) (string, error) {
+        <span class="cov8" title="1">trimmed := strings.TrimSpace(filePath)
+        if trimmed == "" </span>{
+                <span class="cov0" title="0">files := w.List()
+                if len(files) == 0 </span>{
+                        <span class="cov0" title="0">return "This run has no saved result files yet.", nil
+</span>                }
+                <span class="cov0" title="0">b, err := json.Marshal(map[string]any{"files": files})
+                return string(b), err</span>
+        }
+        <span class="cov8" title="1">clean := path.Clean("/" + trimmed)
+        w.mu.Lock()
+        data, ok := w.files[clean]
+        w.mu.Unlock()
+        if !ok </span>{
+                <span class="cov8" title="1">return "", fmt.Errorf("no file %q in this run's workspace; call %s with no path to list files", filePath, w.opts.ToolName)
+</span>        }
+        <span class="cov8" title="1">if len(data) == 0 </span>{
+                <span class="cov0" title="0">return "(" + clean + " is empty)", nil
+</span>        }
+        <span class="cov8" title="1">if bytes.IndexByte(data, 0) &gt;= 0 </span>{
+                <span class="cov8" title="1">return "", fmt.Errorf("%s is a binary file and cannot be read as text", clean)
+</span>        }
+        <span class="cov8" title="1">first := max(offset, 1)
+        if limit &lt;= 0 </span>{
+                <span class="cov0" title="0">limit = w.opts.ReadLines
+</span>        }
+        <span class="cov8" title="1">var b strings.Builder
+        line, next := 1, 0
+        for rest := string(data); rest != ""; line++ </span>{
+                <span class="cov8" title="1">text := rest
+                if idx := strings.IndexByte(rest, '\n'); idx &gt;= 0 </span>{
+                        <span class="cov8" title="1">text, rest = rest[:idx], rest[idx+1:]
+</span>                } else {
+                        <span class="cov8" title="1">rest = ""
+</span>                }
+                <span class="cov8" title="1">if line &lt; first </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">if line-first &gt;= limit </span>{
+                        <span class="cov8" title="1">next = line
+                        break</span>
+                }
+                <span class="cov8" title="1">if len(text) &gt; w.opts.ReadLineMaxBytes </span>{
+                        <span class="cov8" title="1">cut := utf8Cut(text, w.opts.ReadLineMaxBytes)
+                        text = text[:cut] + "… [" + strconv.Itoa(len(text)-cut) + " more bytes on this line]"
+</span>                }
+                <span class="cov8" title="1">entry := fmt.Sprintf("%6d\t%s\n", line, text)
+                if b.Len() &gt; 0 &amp;&amp; b.Len()+len(entry) &gt; w.opts.ReadMaxBytes </span>{
+                        <span class="cov0" title="0">next = line
+                        break</span>
+                }
+                <span class="cov8" title="1">if b.Len() == 0 &amp;&amp; len(entry) &gt; w.opts.ReadMaxBytes </span>{
+                        // Always make progress on the first requested line even when
+                        // ReadMaxBytes is tighter than a single formatted line, marking
+                        // the truncation explicitly.
+                        <span class="cov8" title="1">prefix := fmt.Sprintf("%6d\t", line)
+                        const suffix = "… [line truncated to fit response]\n"
+                        avail := max(w.opts.ReadMaxBytes-len(prefix)-len(suffix), 0)
+                        cut := utf8Cut(text, avail)
+                        entry = prefix + text[:cut] + suffix
+                        b.WriteString(entry)
+                        if rest != "" </span>{
+                                <span class="cov8" title="1">next = line + 1
+</span>                        }
+                        <span class="cov8" title="1">break</span>
+                }
+                <span class="cov8" title="1">b.WriteString(entry)</span>
+        }
+        <span class="cov8" title="1">switch </span>{
+        case b.Len() == 0 &amp;&amp; line &lt;= first:
+                <span class="cov0" title="0">return "", fmt.Errorf("%s has %d lines; offset %d is past the end", clean, line-1, first)</span>
+        case next &gt; 0:
+                <span class="cov8" title="1">fmt.Fprintf(&amp;b, "[more: continue with offset %d]\n", next)</span>
+        }
+        <span class="cov8" title="1">return b.String(), nil</span>
+}
+
+// Dispatch handles a tool call targeting the workspace's read tool.
+func (w *ResultWorkspace) Dispatch(_ context.Context, call afagent.ToolCall) (string, error) {
+        <span class="cov8" title="1">if call.Name != w.opts.ToolName </span>{
+                <span class="cov0" title="0">return "", fmt.Errorf("unknown workspace tool %q", call.Name)
+</span>        }
+        <span class="cov8" title="1">var args struct {
+                Path   string `json:"path"`
+                Offset int    `json:"offset"`
+                Limit  int    `json:"limit"`
+</span>        }
+        <span class="cov8" title="1">raw := strings.TrimSpace(call.Arguments)
+        if raw == "" </span>{
+                <span class="cov0" title="0">raw = "{}"
+</span>        }
+        <span class="cov8" title="1">if err := json.Unmarshal([]byte(raw), &amp;args); err != nil </span>{
+                <span class="cov0" title="0">return "", errors.New("arguments must be a JSON object")
+</span>        }
+        <span class="cov8" title="1">return w.Read(args.Path, args.Offset, args.Limit)</span>
+}
+
+func sanitizeToolSlug(name string) string {
+        <span class="cov8" title="1">var b strings.Builder
+        for _, r := range strings.ToLower(strings.TrimSpace(name)) </span>{
+                <span class="cov8" title="1">switch </span>{
+                case r &gt;= 'a' &amp;&amp; r &lt;= 'z', r &gt;= '0' &amp;&amp; r &lt;= '9':
+                        <span class="cov8" title="1">b.WriteRune(r)</span>
+                case r == '_' || r == '-' || r == '.' || r == '/':
+                        <span class="cov8" title="1">b.WriteByte('-')</span>
+                }
+        }
+        <span class="cov8" title="1">if b.Len() == 0 </span>{
+                <span class="cov0" title="0">return "result"
+</span>        }
+        <span class="cov8" title="1">return b.String()</span>
+}
+
+func utf8Cut(s string, maxBytes int) int {
+        <span class="cov8" title="1">if len(s) &lt;= maxBytes </span>{
+                <span class="cov0" title="0">return len(s)
+</span>        }
+        <span class="cov8" title="1">n := max(maxBytes, 0)
+        for n &gt; 0 &amp;&amp; !utf8.RuneStart(s[n]) </span>{
+                <span class="cov0" title="0">n--
+</span>        }
+        <span class="cov8" title="1">return n</span>
+}
+
+func utf8Prefix(s string, maxBytes int) string {
+        <span class="cov8" title="1">if len(s) &lt;= maxBytes </span>{
+                <span class="cov8" title="1">return s
+</span>        }
+        <span class="cov8" title="1">return s[:utf8Cut(s, maxBytes)] + "…"</span>
+}
+</pre>
+		
+		<pre class="file" id="file70" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
 // files: strict request decoding, argument parsing, and JSON responses and
 // errors. Errors are go-kit errs errors (github.com/omniaura/go-kit/errs):
 // the client sees a factory's fixed message, code and fields, and the cause
@@ -24761,7 +25985,7 @@ func (s *EventStream) SendError(ctx context.Context, err error) error {
 </span>}
 </pre>
 		
-		<pre class="file" id="file70" style="display: none">// Package afmodel wraps afagent models with what an LLM gateway adds:
+		<pre class="file" id="file71" style="display: none">// Package afmodel wraps afagent models with what an LLM gateway adds:
 // retrying a provider that is rate limited or overloaded, falling back to
 // another provider, and metering each call for billing. The wrappers are
 // afagent.Models, so they compose with each other and with adapters:
@@ -24905,7 +26129,7 @@ func Meter(m afagent.Model, record func(ctx context.Context, c Call)) afagent.Mo
 }
 </pre>
 		
-		<pre class="file" id="file71" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
+		<pre class="file" id="file72" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
 // or any gateway that speaks it, through the official OpenAI Go SDK. Model
 // implements afagent.Model:
 //
@@ -24921,9 +26145,11 @@ package afopenai
 
 import (
         "context"
+        "encoding/base64"
         "encoding/json"
         "errors"
         "fmt"
+        "strings"
 
         "github.com/openai/openai-go/v3"
         "github.com/openai/openai-go/v3/option"
@@ -24999,13 +26225,20 @@ func (m *Model) params(req afagent.Request) (openai.ChatCompletionNewParams, err
         if m.MaxCompletionTokens &gt; 0 </span>{
                 <span class="cov8" title="1">p.MaxCompletionTokens = openai.Int(m.MaxCompletionTokens)
 </span>        }
+        <span class="cov8" title="1">if req.PromptCacheKey != "" </span>{
+                <span class="cov8" title="1">p.PromptCacheKey = openai.String(req.PromptCacheKey)
+</span>        }
         <span class="cov8" title="1">if req.System != "" </span>{
                 <span class="cov8" title="1">p.Messages = append(p.Messages, openai.SystemMessage(req.System))
 </span>        }
         <span class="cov8" title="1">for i, msg := range req.Messages </span>{
                 <span class="cov8" title="1">switch msg.Role </span>{
                 case afagent.User:
-                        <span class="cov8" title="1">p.Messages = append(p.Messages, openai.UserMessage(msg.Content))</span>
+                        <span class="cov8" title="1">u, err := userMessage(msg)
+                        if err != nil </span>{
+                                <span class="cov8" title="1">return p, fmt.Errorf("afopenai: message %d: %w", i, err)
+</span>                        }
+                        <span class="cov8" title="1">p.Messages = append(p.Messages, u)</span>
                 case afagent.Assistant:
                         <span class="cov8" title="1">p.Messages = append(p.Messages, assistant(msg))</span>
                 case afagent.Tool:
@@ -25037,7 +26270,7 @@ func (m *Model) params(req afagent.Request) (openai.ChatCompletionNewParams, err
                 if err := json.Unmarshal(req.Output.Schema, &amp;schema); err != nil </span>{
                         <span class="cov0" title="0">return p, fmt.Errorf("afopenai: output %s: schema: %w", req.Output.Name, err)
 </span>                }
-                <span class="cov8" title="1">format := shared.ResponseFormatJSONSchemaJSONSchemaParam{Name: req.Output.Name, Schema: schema, Strict: openai.Bool(true)}
+                <span class="cov8" title="1">format := shared.ResponseFormatJSONSchemaJSONSchemaParam{Name: req.Output.Name, Schema: schema, Strict: openai.Bool(!req.Output.NonStrict)}
                 if req.Output.Description != "" </span>{
                         <span class="cov8" title="1">format.Description = openai.String(req.Output.Description)
 </span>                }
@@ -25047,6 +26280,67 @@ func (m *Model) params(req afagent.Request) (openai.ChatCompletionNewParams, err
                 <span class="cov8" title="1">m.Params(&amp;p)
 </span>        }
         <span class="cov8" title="1">return p, nil</span>
+}
+
+func userMessage(msg afagent.Message) (openai.ChatCompletionMessageParamUnion, error) {
+        <span class="cov8" title="1">if len(msg.Parts) == 0 </span>{
+                <span class="cov8" title="1">return openai.UserMessage(msg.Content), nil
+</span>        }
+        <span class="cov8" title="1">parts := make([]openai.ChatCompletionContentPartUnionParam, 0, len(msg.Parts)+1)
+        if msg.Content != "" </span>{
+                <span class="cov8" title="1">parts = append(parts, openai.TextContentPart(msg.Content))
+</span>        }
+        <span class="cov8" title="1">for _, part := range msg.Parts </span>{
+                <span class="cov8" title="1">switch part.Kind </span>{
+                case afagent.PartText:
+                        <span class="cov8" title="1">if part.Text != "" </span>{
+                                <span class="cov0" title="0">parts = append(parts, openai.TextContentPart(part.Text))
+</span>                        }
+                case afagent.PartImage:
+                        <span class="cov8" title="1">url := part.URL
+                        if url == "" &amp;&amp; len(part.Data) &gt; 0 </span>{
+                                <span class="cov8" title="1">mime := part.MIMEType
+                                if mime == "" </span>{
+                                        <span class="cov0" title="0">mime = "image/png"
+</span>                                }
+                                <span class="cov8" title="1">url = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(part.Data)</span>
+                        }
+                        <span class="cov8" title="1">if url == "" </span>{
+                                <span class="cov0" title="0">return openai.ChatCompletionMessageParamUnion{}, errors.New("image part has neither url nor data")
+</span>                        }
+                        <span class="cov8" title="1">parts = append(parts, openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{URL: url}))</span>
+                case afagent.PartFile:
+                        <span class="cov8" title="1">var fp openai.ChatCompletionContentPartFileFileParam
+                        switch </span>{
+                        case len(part.Data) &gt; 0:
+                                <span class="cov8" title="1">fp.FileData = openai.String(fileDataURI(part.Data, part.MIMEType))</span>
+                        case strings.HasPrefix(part.URL, "data:"):
+                                <span class="cov8" title="1">fp.FileData = openai.String(part.URL)</span>
+                        case part.URL != "":
+                                <span class="cov8" title="1">return openai.ChatCompletionMessageParamUnion{}, errors.New("file part url is not supported by chat completions; provide data or a data: URI instead")</span>
+                        default:
+                                <span class="cov0" title="0">return openai.ChatCompletionMessageParamUnion{}, errors.New("file part has neither url nor data")</span>
+                        }
+                        <span class="cov8" title="1">if part.Filename != "" </span>{
+                                <span class="cov8" title="1">fp.Filename = openai.String(part.Filename)
+</span>                        }
+                        <span class="cov8" title="1">parts = append(parts, openai.FileContentPart(fp))</span>
+                default:
+                        <span class="cov0" title="0">return openai.ChatCompletionMessageParamUnion{}, fmt.Errorf("unknown content part kind %q", part.Kind)</span>
+                }
+        }
+        <span class="cov8" title="1">if len(parts) == 0 </span>{
+                <span class="cov8" title="1">return openai.ChatCompletionMessageParamUnion{}, errors.New("user message has no content")
+</span>        }
+        <span class="cov8" title="1">return openai.UserMessage(parts), nil</span>
+}
+
+func fileDataURI(data []byte, mime string) string {
+        <span class="cov8" title="1">mime = strings.TrimSpace(mime)
+        if mime == "" </span>{
+                <span class="cov8" title="1">mime = "application/pdf"
+</span>        }
+        <span class="cov8" title="1">return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)</span>
 }
 
 func assistant(msg afagent.Message) openai.ChatCompletionMessageParamUnion {
@@ -25080,6 +26374,7 @@ func response(cc *openai.ChatCompletion) (afagent.Response, error) {
                 <span class="cov0" title="0">return resp, errors.New("afopenai: the response has no choices")
 </span>        }
         <span class="cov8" title="1">choice := cc.Choices[0]
+        resp.FinishReason = choice.FinishReason
         switch </span>{
         case choice.FinishReason == "length":
                 <span class="cov8" title="1">return resp, fmt.Errorf("afopenai: finish reason length: %w", afagent.ErrTruncated)</span>
@@ -25116,10 +26411,11 @@ func apiError(err error) error {
 }
 </pre>
 		
-		<pre class="file" id="file72" style="display: none">package afopenai
+		<pre class="file" id="file73" style="display: none">package afopenai
 
 import (
         "context"
+        "encoding/base64"
         "encoding/json"
         "errors"
         "fmt"
@@ -25230,6 +26526,9 @@ func (m *ResponsesModel) params(req afagent.Request) (responses.ResponseNewParam
         if m.MaxOutputTokens &gt; 0 </span>{
                 <span class="cov8" title="1">p.MaxOutputTokens = openai.Int(m.MaxOutputTokens)
 </span>        }
+        <span class="cov8" title="1">if req.PromptCacheKey != "" </span>{
+                <span class="cov8" title="1">p.PromptCacheKey = openai.String(req.PromptCacheKey)
+</span>        }
         <span class="cov8" title="1">if req.System != "" </span>{
                 <span class="cov8" title="1">p.Instructions = openai.String(req.System)
 </span>        }
@@ -25241,7 +26540,11 @@ func (m *ResponsesModel) params(req afagent.Request) (responses.ResponseNewParam
         for i, msg := range req.Messages </span>{
                 <span class="cov8" title="1">switch msg.Role </span>{
                 case afagent.User:
-                        <span class="cov8" title="1">input = append(input, responses.ResponseInputItemParamOfMessage(msg.Content, responses.EasyInputMessageRoleUser))</span>
+                        <span class="cov8" title="1">item, err := responsesUserItem(msg)
+                        if err != nil </span>{
+                                <span class="cov8" title="1">return p, fmt.Errorf("afopenai: message %d: %w", i, err)
+</span>                        }
+                        <span class="cov8" title="1">input = append(input, item)</span>
                 case afagent.Assistant:
                         <span class="cov8" title="1">items, err := assistantItems(msg)
                         if err != nil </span>{
@@ -25282,7 +26585,7 @@ func (m *ResponsesModel) params(req afagent.Request) (responses.ResponseNewParam
                 if err := json.Unmarshal(req.Output.Schema, &amp;schema); err != nil </span>{
                         <span class="cov0" title="0">return p, fmt.Errorf("afopenai: output %s: schema: %w", req.Output.Name, err)
 </span>                }
-                <span class="cov8" title="1">format := &amp;responses.ResponseFormatTextJSONSchemaConfigParam{Name: req.Output.Name, Schema: schema, Strict: openai.Bool(true)}
+                <span class="cov8" title="1">format := &amp;responses.ResponseFormatTextJSONSchemaConfigParam{Name: req.Output.Name, Schema: schema, Strict: openai.Bool(!req.Output.NonStrict)}
                 if req.Output.Description != "" </span>{
                         <span class="cov8" title="1">format.Description = openai.String(req.Output.Description)
 </span>                }
@@ -25292,6 +26595,61 @@ func (m *ResponsesModel) params(req afagent.Request) (responses.ResponseNewParam
                 <span class="cov8" title="1">m.Params(&amp;p)
 </span>        }
         <span class="cov8" title="1">return p, nil</span>
+}
+
+func responsesUserItem(msg afagent.Message) (responses.ResponseInputItemUnionParam, error) {
+        <span class="cov8" title="1">if len(msg.Parts) == 0 </span>{
+                <span class="cov8" title="1">return responses.ResponseInputItemParamOfMessage(msg.Content, responses.EasyInputMessageRoleUser), nil
+</span>        }
+        <span class="cov8" title="1">list := make(responses.ResponseInputMessageContentListParam, 0, len(msg.Parts)+1)
+        if msg.Content != "" </span>{
+                <span class="cov0" title="0">list = append(list, responses.ResponseInputContentParamOfInputText(msg.Content))
+</span>        }
+        <span class="cov8" title="1">for _, part := range msg.Parts </span>{
+                <span class="cov8" title="1">switch part.Kind </span>{
+                case afagent.PartText:
+                        <span class="cov8" title="1">if part.Text != "" </span>{
+                                <span class="cov8" title="1">list = append(list, responses.ResponseInputContentParamOfInputText(part.Text))
+</span>                        }
+                case afagent.PartImage:
+                        <span class="cov8" title="1">url := part.URL
+                        if url == "" &amp;&amp; len(part.Data) &gt; 0 </span>{
+                                <span class="cov0" title="0">mime := part.MIMEType
+                                if mime == "" </span>{
+                                        <span class="cov0" title="0">mime = "image/png"
+</span>                                }
+                                <span class="cov0" title="0">url = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(part.Data)</span>
+                        }
+                        <span class="cov8" title="1">if url == "" </span>{
+                                <span class="cov0" title="0">return responses.ResponseInputItemUnionParam{}, errors.New("image part has neither url nor data")
+</span>                        }
+                        <span class="cov8" title="1">img := responses.ResponseInputContentParamOfInputImage(responses.ResponseInputImageDetailAuto)
+                        img.OfInputImage.ImageURL = openai.String(url)
+                        list = append(list, img)</span>
+                case afagent.PartFile:
+                        <span class="cov8" title="1">fp := &amp;responses.ResponseInputFileParam{}
+                        switch </span>{
+                        case len(part.Data) &gt; 0:
+                                <span class="cov8" title="1">fp.FileData = openai.String(fileDataURI(part.Data, part.MIMEType))</span>
+                        case strings.HasPrefix(part.URL, "data:"):
+                                <span class="cov0" title="0">fp.FileData = openai.String(part.URL)</span>
+                        case part.URL != "":
+                                <span class="cov0" title="0">fp.FileURL = openai.String(part.URL)</span>
+                        default:
+                                <span class="cov0" title="0">return responses.ResponseInputItemUnionParam{}, errors.New("file part has neither url nor data")</span>
+                        }
+                        <span class="cov8" title="1">if part.Filename != "" </span>{
+                                <span class="cov8" title="1">fp.Filename = openai.String(part.Filename)
+</span>                        }
+                        <span class="cov8" title="1">list = append(list, responses.ResponseInputContentUnionParam{OfInputFile: fp})</span>
+                default:
+                        <span class="cov0" title="0">return responses.ResponseInputItemUnionParam{}, fmt.Errorf("unknown content part kind %q", part.Kind)</span>
+                }
+        }
+        <span class="cov8" title="1">if len(list) == 0 </span>{
+                <span class="cov8" title="1">return responses.ResponseInputItemUnionParam{}, errors.New("user message has no content")
+</span>        }
+        <span class="cov8" title="1">return responses.ResponseInputItemParamOfMessage(list, responses.EasyInputMessageRoleUser), nil</span>
 }
 
 // assistantItems are the input items of an assistant message: the output
@@ -25336,11 +26694,13 @@ func assistantItems(msg afagent.Message) ([]responses.ResponseInputItemUnionPara
 }
 
 func responsesResult(r *responses.Response) (afagent.Response, error) {
-        <span class="cov8" title="1">resp := afagent.Response{Usage: afagent.Usage{
-                InputTokens:       int(r.Usage.InputTokens),
-                CachedInputTokens: int(r.Usage.InputTokensDetails.CachedTokens),
-                OutputTokens:      int(r.Usage.OutputTokens),
-</span>        }}
+        <span class="cov8" title="1">resp := afagent.Response{
+                Usage: afagent.Usage{
+                        InputTokens:       int(r.Usage.InputTokens),
+                        CachedInputTokens: int(r.Usage.InputTokensDetails.CachedTokens),
+                        OutputTokens:      int(r.Usage.OutputTokens),
+                },
+</span>        }
         <span class="cov8" title="1">switch r.Status </span>{
         case responses.ResponseStatusIncomplete:
                 <span class="cov8" title="1">reason := r.IncompleteDetails.Reason
@@ -25384,11 +26744,16 @@ func responsesResult(r *responses.Response) (afagent.Response, error) {
 </span>        }
         <span class="cov8" title="1">msg.Native = &amp;afagent.Native{Provider: NativeResponses, Data: data}
         resp.Message = msg
-        return resp, nil</span>
+        if len(msg.ToolCalls) &gt; 0 </span>{
+                <span class="cov8" title="1">resp.FinishReason = "tool_calls"
+</span>        } else {
+                <span class="cov8" title="1">resp.FinishReason = "stop"
+</span>        }
+        <span class="cov8" title="1">return resp, nil</span>
 }
 </pre>
 		
-		<pre class="file" id="file73" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
+		<pre class="file" id="file74" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
 // transcripts, and an inbox of messages waiting for a thread's agent, sent by
 // users or by other agents. Everything an agent run needs survives a restart,
 // so any server can pick a thread up.
@@ -25645,7 +27010,7 @@ func sameStart(msgs, prefix []afagent.Message) bool {
 }
 </pre>
 		
-		<pre class="file" id="file74" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
+		<pre class="file" id="file75" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
 // expects. Run it against an adapter's test database:
 //
 //        func TestStore(t *testing.T) {
@@ -26093,7 +27458,7 @@ func sameJSON(data []byte, want string) bool {
 </span>}
 </pre>
 		
-		<pre class="file" id="file75" style="display: none">package afthread
+		<pre class="file" id="file76" style="display: none">package afthread
 
 import (
         "context"
@@ -26479,7 +27844,7 @@ func (m *Memory) Inbox(owner, id string) []Incoming {
 }
 </pre>
 		
-		<pre class="file" id="file76" style="display: none">package afthread
+		<pre class="file" id="file77" style="display: none">package afthread
 
 import (
         "context"
@@ -26602,7 +27967,7 @@ func (m *Messenger) List(ctx context.Context) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file77" style="display: none">package afthread
+		<pre class="file" id="file78" style="display: none">package afthread
 
 import (
         "context"
@@ -26745,7 +28110,7 @@ func errString(err error) string {
 }
 </pre>
 		
-		<pre class="file" id="file78" style="display: none">package afthread
+		<pre class="file" id="file79" style="display: none">package afthread
 
 import (
         "context"
@@ -27378,7 +28743,7 @@ func clientRunEvent(e RunEvent) (RunEventView, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file79" style="display: none">package afthread
+		<pre class="file" id="file80" style="display: none">package afthread
 
 import (
         "context"
@@ -27617,7 +28982,7 @@ func renew(ctx context.Context, cancel context.CancelCauseFunc, locker Locker, o
 }
 </pre>
 		
-		<pre class="file" id="file80" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file81" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -28046,7 +29411,7 @@ func (e *Error) Error() string { <span class="cov0" title="0">return e.Msg }</sp
 func (e *Error) Unwrap() error { <span class="cov0" title="0">return e.Err }</span>
 </pre>
 		
-		<pre class="file" id="file81" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file82" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
