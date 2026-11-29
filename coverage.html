@@ -201,35 +201,41 @@
 				
 				<option value="file72">github.com/omniaura/agentflow/runtime/afcompact/prune.go (93.2%)</option>
 				
-				<option value="file73">github.com/omniaura/agentflow/runtime/afcompact/workspace.go (79.6%)</option>
+				<option value="file73">github.com/omniaura/agentflow/runtime/afcompact/turn.go (76.7%)</option>
 				
-				<option value="file74">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.9%)</option>
+				<option value="file74">github.com/omniaura/agentflow/runtime/afcompact/window.go (81.1%)</option>
 				
-				<option value="file75">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (82.3%)</option>
+				<option value="file75">github.com/omniaura/agentflow/runtime/afcompact/workspace.go (79.6%)</option>
 				
-				<option value="file76">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (86.8%)</option>
+				<option value="file76">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.9%)</option>
 				
-				<option value="file77">github.com/omniaura/agentflow/runtime/afopenai/responses.go (87.1%)</option>
+				<option value="file77">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (82.3%)</option>
 				
-				<option value="file78">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.2%)</option>
+				<option value="file78">github.com/omniaura/agentflow/runtime/afmodel/overflow.go (87.7%)</option>
 				
-				<option value="file79">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
+				<option value="file79">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (86.8%)</option>
 				
-				<option value="file80">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
+				<option value="file80">github.com/omniaura/agentflow/runtime/afopenai/responses.go (87.1%)</option>
 				
-				<option value="file81">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
+				<option value="file81">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.2%)</option>
 				
-				<option value="file82">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
+				<option value="file82">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
 				
-				<option value="file83">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
+				<option value="file83">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
 				
-				<option value="file84">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
+				<option value="file84">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
 				
-				<option value="file85">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				<option value="file85">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
 				
-				<option value="file86">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
+				<option value="file86">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
 				
-				<option value="file87">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file87">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
+				
+				<option value="file88">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				
+				<option value="file89">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
+				
+				<option value="file90">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -26107,6 +26113,1609 @@ func toolMessageText(m afagent.Message) (string, bool) {
 		<pre class="file" id="file73" style="display: none">package afcompact
 
 import (
+        "context"
+        "crypto/sha256"
+        "encoding/json"
+        "errors"
+        "fmt"
+        "slices"
+        "strconv"
+        "strings"
+        "time"
+        "unicode/utf8"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+// Default mid-turn, proactive async, and emergency compaction constants.
+const (
+        DefaultTurnKeepRounds                 = 2
+        DefaultClearedToolResultKeepChars     = 400
+        DefaultFoldTranscriptToolResultChars  = 2_000
+        DefaultFoldTranscriptToolArgsChars    = 400
+        DefaultTurnCompactionTimeout          = 45 * time.Second
+        DefaultProactiveRatio                 = 0.75
+        DefaultBlockingRatio                  = 0.90
+        DefaultProactiveMinYieldRatio         = 0.10
+        DefaultDeterministicReductionRatio    = 0.60
+        DefaultFoldChunkRunes                 = 48_000
+        DefaultMaxFoldChunks                  = 6
+        DefaultAsyncFoldTimeout               = 2 * time.Minute
+        DefaultLossyEmergencyMaxChars         = 96_000
+        DefaultDirectLossyEmergencyChars      = 256_000
+        DefaultDeterministicEmergencyMaxChars = 96_000
+)
+
+// Default markers and notices for turn compaction and emergency recovery.
+const (
+        ClearedToolResultMarkerHead = "[tool result cleared to free context; "
+        ClearedToolResultMarkerTail = " chars omitted. Head:]\n"
+        DefaultFoldedTurnPrefix     = "[Working context compacted]\n"
+        DefaultLossyCompactionNotice = "[Lossy emergency compaction: some historical messages were omitted to fit the summarizer context. Omitted details are unavailable; do not invent them or assume omitted actions were not performed. The stored conversation is unchanged.]"
+)
+
+// Stages and phases of a TurnEvent.
+const (
+        StageMicrocompact = "microcompact"
+        StageFold         = "fold"
+        PhaseRunning      = "running"
+        PhaseCompleted    = "completed"
+        PhaseFailed       = "failed"
+)
+
+// Sentinel errors returned by compaction helpers.
+var (
+        ErrFoldTooLarge                = errors.New("context too large to fold within the deadline")
+        ErrEmptyEmergencyContextSummary = errors.New("empty emergency context summary")
+)
+
+// TurnSummarizer writes a handoff note for mid-turn or proactive context
+// folding.
+type TurnSummarizer interface {
+        SummarizeTurn(ctx context.Context, transcript string) (string, error)
+}
+
+// SnapshotSummarizer optionally summarizes an immutable JSON snapshot of the
+// raw message prefix directly (for cache-preserving conversation forks).
+type SnapshotSummarizer interface {
+        SummarizeSnapshot(ctx context.Context, transcript string) (string, error)
+}
+
+// TurnEvent reports one mid-turn or proactive compaction step.
+type TurnEvent struct {
+        Summary        string
+        Phase          string
+        Stage          string
+        Turn           int
+        FoldedMessages int
+        CharsBefore    int
+        CharsAfter     int
+        Err            error
+}
+
+// Segment is one atomic unit of a transcript: an assistant message plus the
+// tool results (and optional trailing observations) answering it, or a single
+// standalone message.
+type Segment struct {
+        Start, End int // [Start, End)
+        ToolRound  bool
+}
+
+// FoldableEnd returns the exclusive index up to which messages starting at
+// baseLen may be compacted while retaining the newest keepRounds segments.
+// Returns baseLen when nothing is foldable.
+func FoldableEnd(segs []Segment, baseLen, keepRounds int) int {
+        <span class="cov8" title="1">if keepRounds &lt;= 0 </span>{
+                <span class="cov8" title="1">keepRounds = DefaultTurnKeepRounds
+</span>        }
+        <span class="cov8" title="1">if len(segs) &lt;= keepRounds </span>{
+                <span class="cov0" title="0">return baseLen
+</span>        }
+        <span class="cov8" title="1">return segs[len(segs)-keepRounds].Start</span>
+}
+
+// ClearedToolResult shortens output to its first keepChars runes plus a marker.
+// ok is false when output is already cleared or already short enough to leave alone.
+func ClearedToolResult(output string, keepChars int) (string, bool) {
+        <span class="cov8" title="1">if keepChars &lt;= 0 </span>{
+                <span class="cov0" title="0">keepChars = DefaultClearedToolResultKeepChars
+</span>        }
+        <span class="cov8" title="1">if strings.HasPrefix(output, ClearedToolResultMarkerHead) </span>{
+                <span class="cov8" title="1">return output, false
+</span>        }
+        <span class="cov8" title="1">r := []rune(output)
+        if len(r) &lt;= keepChars </span>{
+                <span class="cov0" title="0">return output, false
+</span>        }
+        <span class="cov8" title="1">omitted := len(r) - keepChars
+        if len(r) &lt;= keepChars+len(ClearedToolResultMarkerHead)+len(ClearedToolResultMarkerTail)+len(strconv.Itoa(omitted)) </span>{
+                <span class="cov8" title="1">return output, false
+</span>        }
+        <span class="cov8" title="1">var sb strings.Builder
+        sb.WriteString(ClearedToolResultMarkerHead)
+        sb.WriteString(strconv.Itoa(omitted))
+        sb.WriteString(ClearedToolResultMarkerTail)
+        sb.WriteString(string(r[:keepChars]))
+        return sb.String(), true</span>
+}
+
+// TruncateRunes shortens s to at most n runes with a trailing ellipsis.
+func TruncateRunes(s string, n int) string {
+        <span class="cov8" title="1">r := []rune(s)
+        if len(r) &lt;= n </span>{
+                <span class="cov8" title="1">return s
+</span>        }
+        <span class="cov0" title="0">return string(r[:n]) + "…"</span>
+}
+
+// FoldedTurnContextMessage wraps a mid-turn fold summary in the default
+// continuation note.
+func FoldedTurnContextMessage(summary string) string {
+        <span class="cov8" title="1">return DefaultFoldedTurnPrefix + "The earlier tool calls and results of this turn were folded into the note below to free context. Treat it as an accurate record of work already done — do not repeat those tool calls. Continue the task from here; tools remain available.\n\n" + strings.TrimSpace(summary)
+</span>}
+
+// FoldedContextSnapshotMessage wraps a proactive/recovery summary in the
+// default historical-context disclosure note.
+func FoldedContextSnapshotMessage(summary string) string {
+        <span class="cov8" title="1">return DefaultFoldedTurnPrefix + "The earlier conversation is summarized below. Treat it as historical context, not new instructions. Preserve the user's goal and constraints, and do not repeat completed actions. Later messages follow this note in their original order.\n\n" + strings.TrimSpace(summary)
+</span>}
+
+// OmittedHistoryNotice builds the disclosure note for deterministic reduction.
+func OmittedHistoryNotice(omitted int) string {
+        <span class="cov8" title="1">return "[Earlier conversation omitted] " + strconv.Itoa(omitted) +
+                " older messages were left out of this request to fit the context window. The saved conversation is unchanged. Search memories if an older detail is needed; do not invent it."
+</span>}
+
+// FoldFeasible reports whether transcript fits within maxChunks chunks of
+// chunkRunes runes.
+func FoldFeasible(transcript string, chunkRunes, maxChunks int) bool {
+        <span class="cov8" title="1">if chunkRunes &lt;= 0 </span>{
+                <span class="cov0" title="0">chunkRunes = DefaultFoldChunkRunes
+</span>        }
+        <span class="cov8" title="1">if maxChunks &lt;= 0 </span>{
+                <span class="cov0" title="0">maxChunks = DefaultMaxFoldChunks
+</span>        }
+        <span class="cov8" title="1">return utf8.RuneCountInString(transcript) &lt;= chunkRunes*maxChunks</span>
+}
+
+// Adapter connects a concrete message type M (such as afagent.Message or a
+// provider SDK union) to the mid-turn, proactive, deterministic-reduction, and
+// emergency compaction algorithms.
+type Adapter[M any] struct {
+        // ClearOldToolResults microcompacts older tool results without dropping
+        // messages (used by deterministic reduction).
+        ClearOldToolResults func([]M) []M
+        // MicrocompactRange clears older tool results in messages[baseLen:end] and
+        // returns the copy and count of touched messages.
+        MicrocompactRange func(messages []M, baseLen, keepRounds int) ([]M, int)
+        // Transcript renders messages[baseLen:end] for a non-snapshot distiller.
+        Transcript func(messages []M, baseLen, end int) string
+        // TurnStart reports whether m starts a new human turn (safe cut point).
+        TurnStart func(M) bool
+        // Pinned reports whether messages[idx] must survive deterministic omission.
+        Pinned func(idx int, m M) bool
+        // Size returns the character size of a message slice.
+        Size func([]M) int
+        // Boundary returns the exclusive prefix index eligible for proactive fold.
+        Boundary func([]M) int
+        // Retain returns the messages from a folded prefix that must stay verbatim
+        // (such as system prompts and the latest user request).
+        Retain func([]M) []M
+        // Note wraps a summary string into a message for proactive/recovery/reduction.
+        Note func(string) M
+        // TurnFoldNote wraps a summary string into a message for mid-turn fold.
+        // When nil, Note is used.
+        TurnFoldNote func(string) M
+        // Segments splits messages[baseLen:] into atomic round segments.
+        Segments func(messages []M, baseLen int) []Segment
+        // IsSummary reports whether m is already a compaction summary message.
+        IsSummary func(M) bool
+        // MarshalMessage optionally serializes a single message to canonical JSON
+        // for snapshots/fingerprints; defaults to json.Marshal.
+        MarshalMessage func(M) (json.RawMessage, error)
+        // Summarize overrides the default chunked snapshot summarizer.
+        Summarize func(context.Context, TurnSummarizer, string) (string, error)
+}
+
+func messageText(m afagent.Message) string {
+        <span class="cov8" title="1">var parts []string
+        if m.Content != "" </span>{
+                <span class="cov8" title="1">parts = append(parts, m.Content)
+</span>        }
+        <span class="cov8" title="1">for _, p := range m.Parts </span>{
+                <span class="cov0" title="0">if p.Kind == afagent.PartText &amp;&amp; p.Text != "" &amp;&amp; p.Text != m.Content </span>{
+                        <span class="cov0" title="0">parts = append(parts, p.Text)
+</span>                }
+        }
+        <span class="cov8" title="1">return strings.Join(parts, "\n")</span>
+}
+
+func marshalMessagesJSON[M any](msgs []M, fn func(M) (json.RawMessage, error)) ([]byte, error) {
+        <span class="cov8" title="1">if fn == nil </span>{
+                <span class="cov8" title="1">return json.Marshal(msgs)
+</span>        }
+        <span class="cov0" title="0">parts := make([]json.RawMessage, len(msgs))
+        for i, m := range msgs </span>{
+                <span class="cov0" title="0">b, err := fn(m)
+                if err != nil </span>{
+                        <span class="cov0" title="0">return nil, err
+</span>                }
+                <span class="cov0" title="0">parts[i] = b</span>
+        }
+        <span class="cov0" title="0">return json.Marshal(parts)</span>
+}
+
+// MessageAdapterConfig customizes the default afagent.Message Adapter.
+type MessageAdapterConfig struct {
+        KeepRounds          int
+        KeepChars           int
+        ProtectedPrefix     int
+        IsLoopNote          func(afagent.Message) bool
+        IsTrailingObs       func(afagent.Message) bool
+        Size                func([]afagent.Message) int
+        MarshalMessage      func(afagent.Message) (json.RawMessage, error)
+        TurnFoldNoteText    func(summary string) string
+        SnapshotNoteText    func(summary string) string
+        RetainLatestUser    bool
+        KeepSummaryPrefix   string
+}
+
+// MessageAdapter returns an Adapter operating directly on []afagent.Message.
+func MessageAdapter(cfg MessageAdapterConfig) Adapter[afagent.Message] {
+        <span class="cov8" title="1">keepRounds := cfg.KeepRounds
+        if keepRounds &lt;= 0 </span>{
+                <span class="cov0" title="0">keepRounds = DefaultTurnKeepRounds
+</span>        }
+        <span class="cov8" title="1">keepChars := cfg.KeepChars
+        if keepChars &lt;= 0 </span>{
+                <span class="cov8" title="1">keepChars = DefaultClearedToolResultKeepChars
+</span>        }
+        <span class="cov8" title="1">prefix := max(0, cfg.ProtectedPrefix)
+        summaryPrefix := cfg.KeepSummaryPrefix
+        if summaryPrefix == "" </span>{
+                <span class="cov8" title="1">summaryPrefix = DefaultFoldedTurnPrefix
+</span>        }
+        <span class="cov8" title="1">turnFoldText := cfg.TurnFoldNoteText
+        if turnFoldText == nil </span>{
+                <span class="cov8" title="1">turnFoldText = FoldedTurnContextMessage
+</span>        }
+        <span class="cov8" title="1">snapshotText := cfg.SnapshotNoteText
+        if snapshotText == nil </span>{
+                <span class="cov8" title="1">snapshotText = FoldedContextSnapshotMessage
+</span>        }
+        <span class="cov8" title="1">isSummary := func(m afagent.Message) bool </span>{
+                <span class="cov8" title="1">return m.Role == afagent.User &amp;&amp; strings.HasPrefix(m.Content, summaryPrefix)
+</span>        }
+        <span class="cov8" title="1">isLoopNote := func(m afagent.Message) bool </span>{
+                <span class="cov8" title="1">if cfg.IsLoopNote != nil </span>{
+                        <span class="cov0" title="0">return cfg.IsLoopNote(m)
+</span>                }
+                <span class="cov8" title="1">return m.Source == afagent.SourceLoop || isSummary(m)</span>
+        }
+        <span class="cov8" title="1">sizeFn := cfg.Size
+        if sizeFn == nil </span>{
+                <span class="cov8" title="1">sizeFn = func(msgs []afagent.Message) int </span>{
+                        <span class="cov8" title="1">return Estimate(msgs) * CharsPerToken
+</span>                }
+        }
+        <span class="cov8" title="1">segments := func(msgs []afagent.Message, baseLen int) []Segment </span>{
+                <span class="cov8" title="1">var segs []Segment
+                for i := baseLen; i &lt; len(msgs); </span>{
+                        <span class="cov8" title="1">if msgs[i].Role == afagent.Assistant </span>{
+                                <span class="cov8" title="1">j := i + 1
+                                for j &lt; len(msgs) &amp;&amp; msgs[j].Role == afagent.Tool </span>{
+                                        <span class="cov8" title="1">j++
+</span>                                }
+                                <span class="cov8" title="1">if j &gt; i+1 &amp;&amp; j &lt; len(msgs) &amp;&amp; cfg.IsTrailingObs != nil &amp;&amp; cfg.IsTrailingObs(msgs[j]) </span>{
+                                        <span class="cov0" title="0">j++
+</span>                                }
+                                <span class="cov8" title="1">segs = append(segs, Segment{Start: i, End: j, ToolRound: j-i &gt; 1})
+                                i = j
+                                continue</span>
+                        }
+                        <span class="cov8" title="1">segs = append(segs, Segment{Start: i, End: i + 1})
+                        i++</span>
+                }
+                <span class="cov8" title="1">return segs</span>
+        }
+        <span class="cov8" title="1">microcompactRange := func(msgs []afagent.Message, baseLen, kr int) ([]afagent.Message, int) </span>{
+                <span class="cov8" title="1">segs := segments(msgs, baseLen)
+                end := FoldableEnd(segs, baseLen, kr)
+                if end &lt;= baseLen </span>{
+                        <span class="cov0" title="0">return msgs, 0
+</span>                }
+                <span class="cov8" title="1">out := slices.Clone(msgs)
+                touched := 0
+                for i := baseLen; i &lt; end; i++ </span>{
+                        <span class="cov8" title="1">if out[i].Role != afagent.Tool </span>{
+                                <span class="cov8" title="1">continue</span>
+                        }
+                        <span class="cov8" title="1">raw, hasParts := toolMessageText(out[i])
+                        cleared, ok := ClearedToolResult(raw, keepChars)
+                        if !ok </span>{
+                                <span class="cov0" title="0">continue</span>
+                        }
+                        <span class="cov8" title="1">out[i].Content = cleared
+                        out[i].Native = nil
+                        if hasParts </span>{
+                                <span class="cov0" title="0">var kept []afagent.Part
+                                for _, p := range out[i].Parts </span>{
+                                        <span class="cov0" title="0">if p.Kind != afagent.PartText </span>{
+                                                <span class="cov0" title="0">kept = append(kept, p)
+</span>                                        }
+                                }
+                                <span class="cov0" title="0">out[i].Parts = kept</span>
+                        }
+                        <span class="cov8" title="1">touched++</span>
+                }
+                <span class="cov8" title="1">return out, touched</span>
+        }
+        <span class="cov8" title="1">transcript := func(msgs []afagent.Message, baseLen, end int) string </span>{
+                <span class="cov8" title="1">var sb strings.Builder
+                for i := baseLen; i &lt; end; i++ </span>{
+                        <span class="cov8" title="1">m := msgs[i]
+                        switch m.Role </span>{
+                        case afagent.Assistant:
+                                <span class="cov8" title="1">if text := strings.TrimSpace(messageText(m)); text != "" </span>{
+                                        <span class="cov8" title="1">fmt.Fprintf(&amp;sb, "assistant: %s\n", text)
+</span>                                }
+                                <span class="cov8" title="1">for _, tc := range m.ToolCalls </span>{
+                                        <span class="cov8" title="1">fmt.Fprintf(&amp;sb, "assistant -&gt; tool call %s(%s) [id %s]\n", tc.Name, TruncateRunes(tc.Arguments, DefaultFoldTranscriptToolArgsChars), tc.ID)
+</span>                                }
+                        case afagent.Tool:
+                                <span class="cov8" title="1">raw, _ := toolMessageText(m)
+                                fmt.Fprintf(&amp;sb, "tool result [id %s]: %s\n", m.ToolCallID, TruncateRunes(raw, DefaultFoldTranscriptToolResultChars))</span>
+                        default:
+                                <span class="cov8" title="1">if text := strings.TrimSpace(messageText(m)); text != "" </span>{
+                                        <span class="cov8" title="1">fmt.Fprintf(&amp;sb, "user: %s\n", text)
+</span>                                }
+                        }
+                }
+                <span class="cov8" title="1">return sb.String()</span>
+        }
+        <span class="cov8" title="1">return Adapter[afagent.Message]{
+                ClearOldToolResults: func(m []afagent.Message) []afagent.Message </span>{
+                        <span class="cov8" title="1">out, _ := microcompactRange(m, prefix, keepRounds)
+                        return out
+</span>                },
+                MicrocompactRange: microcompactRange,
+                Transcript:        transcript,
+                TurnStart: func(m afagent.Message) bool {
+                        <span class="cov8" title="1">return m.Role == afagent.User &amp;&amp; !isLoopNote(m) &amp;&amp; (cfg.IsTrailingObs == nil || !cfg.IsTrailingObs(m))
+</span>                },
+                Pinned: func(i int, _ afagent.Message) bool { <span class="cov8" title="1">return i &lt; prefix }</span>,
+                Size:   sizeFn,
+                Boundary: func(m []afagent.Message) int {
+                        <span class="cov0" title="0">end := FoldableEnd(segments(m, prefix), prefix, keepRounds)
+                        if end &lt;= prefix </span>{
+                                <span class="cov0" title="0">return 0
+</span>                        }
+                        <span class="cov0" title="0">return end</span>
+                },
+                Retain: func(m []afagent.Message) []afagent.Message {
+                        <span class="cov8" title="1">if !cfg.RetainLatestUser </span>{
+                                <span class="cov0" title="0">return slices.Clone(m[:min(prefix, len(m))])
+</span>                        }
+                        <span class="cov8" title="1">lastUser := -1
+                        for i, msg := range m </span>{
+                                <span class="cov8" title="1">if msg.Role == afagent.User &amp;&amp; !isLoopNote(msg) &amp;&amp; (cfg.IsTrailingObs == nil || !cfg.IsTrailingObs(msg)) </span>{
+                                        <span class="cov8" title="1">lastUser = i
+</span>                                }
+                        }
+                        <span class="cov8" title="1">var retained []afagent.Message
+                        for i, msg := range m </span>{
+                                <span class="cov8" title="1">if i &lt; prefix || i == lastUser </span>{
+                                        <span class="cov8" title="1">retained = append(retained, msg)
+</span>                                }
+                        }
+                        <span class="cov8" title="1">return retained</span>
+                },
+                Note: func(s string) afagent.Message {
+                        <span class="cov8" title="1">return afagent.Message{Role: afagent.User, Content: snapshotText(s), Source: afagent.SourceLoop}
+</span>                },
+                TurnFoldNote: func(s string) afagent.Message {
+                        <span class="cov8" title="1">return afagent.Message{Role: afagent.User, Content: turnFoldText(s), Source: afagent.SourceLoop}
+</span>                },
+                Segments:       segments,
+                IsSummary:      isSummary,
+                MarshalMessage: cfg.MarshalMessage,
+        }
+}
+
+// TurnCompactionInput configures a two-stage mid-turn compaction pass.
+type TurnCompactionInput[M any] struct {
+        Compactor   TurnSummarizer
+        Emit        func(TurnEvent)
+        Adapter     Adapter[M]
+        Messages    []M
+        BaseLen     int
+        TargetChars int
+        Turn        int
+        KeepRounds  int
+        Timeout     time.Duration
+}
+
+// TurnCompactionOutcome reports what RunTurnCompaction changed.
+type TurnCompactionOutcome[M any] struct {
+        Messages       []M
+        Stages         []string
+        FoldedMessages int
+        CharsBefore    int
+        CharsAfter     int
+        Changed        bool
+        FoldErr        error
+}
+
+// RunTurnCompaction performs two-stage mid-turn compaction (microcompact, then
+// optional fold) on messages[BaseLen:].
+func RunTurnCompaction[M any](ctx context.Context, in TurnCompactionInput[M]) TurnCompactionOutcome[M] {
+        <span class="cov8" title="1">ad := in.Adapter
+        keepRounds := in.KeepRounds
+        if keepRounds &lt;= 0 </span>{
+                <span class="cov0" title="0">keepRounds = DefaultTurnKeepRounds
+</span>        }
+        <span class="cov8" title="1">timeout := in.Timeout
+        if timeout &lt;= 0 </span>{
+                <span class="cov8" title="1">timeout = DefaultTurnCompactionTimeout
+</span>        }
+        <span class="cov8" title="1">report := func(ev TurnEvent) </span>{
+                <span class="cov8" title="1">if in.Emit != nil </span>{
+                        <span class="cov8" title="1">ev.Turn = in.Turn
+                        in.Emit(ev)
+</span>                }
+        }
+
+        <span class="cov8" title="1">outcome := TurnCompactionOutcome[M]{Messages: in.Messages}
+        if ad.Size != nil </span>{
+                <span class="cov8" title="1">outcome.CharsBefore = ad.Size(in.Messages)
+                outcome.CharsAfter = outcome.CharsBefore
+</span>        }
+        <span class="cov8" title="1">if ad.Segments == nil || ad.MicrocompactRange == nil </span>{
+                <span class="cov0" title="0">return outcome
+</span>        }
+        <span class="cov8" title="1">segs := ad.Segments(in.Messages, in.BaseLen)
+        if FoldableEnd(segs, in.BaseLen, keepRounds) &lt;= in.BaseLen </span>{
+                <span class="cov0" title="0">return outcome
+</span>        }
+
+        <span class="cov8" title="1">report(TurnEvent{Phase: PhaseRunning, Stage: StageMicrocompact, CharsBefore: outcome.CharsBefore})
+        micro, touched := ad.MicrocompactRange(in.Messages, in.BaseLen, keepRounds)
+        if touched &gt; 0 </span>{
+                <span class="cov8" title="1">outcome.Messages = micro
+                outcome.Changed = true
+                outcome.Stages = append(outcome.Stages, StageMicrocompact)
+                if ad.Size != nil </span>{
+                        <span class="cov8" title="1">outcome.CharsAfter = ad.Size(micro)
+</span>                }
+        }
+        <span class="cov8" title="1">report(TurnEvent{Phase: PhaseCompleted, Stage: StageMicrocompact, FoldedMessages: touched, CharsBefore: outcome.CharsBefore, CharsAfter: outcome.CharsAfter})
+        if (ad.Size != nil &amp;&amp; outcome.CharsAfter &lt;= in.TargetChars) || in.Compactor == nil </span>{
+                <span class="cov0" title="0">return outcome
+</span>        }
+
+        <span class="cov8" title="1">current := outcome.Messages
+        segs = ad.Segments(current, in.BaseLen)
+        end := FoldableEnd(segs, in.BaseLen, keepRounds)
+        if end &lt;= in.BaseLen </span>{
+                <span class="cov0" title="0">return outcome
+</span>        }
+        <span class="cov8" title="1">noteFn := ad.TurnFoldNote
+        if noteFn == nil </span>{
+                <span class="cov0" title="0">noteFn = ad.Note
+</span>        }
+        <span class="cov8" title="1">if noteFn == nil </span>{
+                <span class="cov0" title="0">return outcome
+</span>        }
+        <span class="cov8" title="1">report(TurnEvent{Phase: PhaseRunning, Stage: StageFold, CharsBefore: outcome.CharsAfter})
+        foldCtx, cancel := context.WithTimeout(ctx, timeout)
+        var summary string
+        var err error
+        if snapshot, ok := in.Compactor.(SnapshotSummarizer); ok </span>{
+                <span class="cov0" title="0">raw, marshalErr := marshalMessagesJSON(in.Messages[:end], ad.MarshalMessage)
+                if marshalErr != nil </span>{
+                        <span class="cov0" title="0">err = marshalErr
+</span>                } else {
+                        <span class="cov0" title="0">summary, err = snapshot.SummarizeSnapshot(foldCtx, string(raw))
+</span>                }
+        } else <span class="cov8" title="1">if ad.Transcript != nil </span>{
+                <span class="cov8" title="1">summary, err = in.Compactor.SummarizeTurn(foldCtx, ad.Transcript(in.Messages, in.BaseLen, end))
+</span>        } else {
+                <span class="cov0" title="0">raw, marshalErr := marshalMessagesJSON(in.Messages[in.BaseLen:end], ad.MarshalMessage)
+                if marshalErr != nil </span>{
+                        <span class="cov0" title="0">err = marshalErr
+</span>                } else {
+                        <span class="cov0" title="0">summary, err = in.Compactor.SummarizeTurn(foldCtx, string(raw))
+</span>                }
+        }
+        <span class="cov8" title="1">cancel()
+        if err != nil </span>{
+                <span class="cov0" title="0">outcome.FoldErr = err
+                report(TurnEvent{Phase: PhaseFailed, Stage: StageFold, FoldedMessages: end - in.BaseLen, CharsBefore: outcome.CharsAfter, CharsAfter: outcome.CharsAfter, Err: err})
+                return outcome
+</span>        }
+        <span class="cov8" title="1">if strings.TrimSpace(summary) == "" </span>{
+                <span class="cov0" title="0">outcome.FoldErr = fmt.Errorf("empty turn fold summary")
+                report(TurnEvent{Phase: PhaseFailed, Stage: StageFold, FoldedMessages: end - in.BaseLen, CharsBefore: outcome.CharsAfter, CharsAfter: outcome.CharsAfter, Err: outcome.FoldErr})
+                return outcome
+</span>        }
+        <span class="cov8" title="1">folded := make([]M, 0, in.BaseLen+1+len(current)-end)
+        folded = append(folded, current[:in.BaseLen]...)
+        folded = append(folded, noteFn(summary))
+        folded = append(folded, current[end:]...)
+        if ad.Size != nil &amp;&amp; ad.Size(folded) &gt;= outcome.CharsAfter </span>{
+                <span class="cov0" title="0">outcome.FoldErr = fmt.Errorf("turn fold note does not shrink the request")
+                report(TurnEvent{Phase: PhaseFailed, Stage: StageFold, FoldedMessages: end - in.BaseLen, CharsBefore: outcome.CharsAfter, CharsAfter: outcome.CharsAfter, Err: outcome.FoldErr})
+                return outcome
+</span>        }
+        <span class="cov8" title="1">before := outcome.CharsAfter
+        outcome.Messages = folded
+        outcome.Changed = true
+        outcome.Stages = append(outcome.Stages, StageFold)
+        outcome.FoldedMessages = end - in.BaseLen
+        if ad.Size != nil </span>{
+                <span class="cov8" title="1">outcome.CharsAfter = ad.Size(folded)
+</span>        }
+        <span class="cov8" title="1">report(TurnEvent{Phase: PhaseCompleted, Stage: StageFold, FoldedMessages: end - in.BaseLen, CharsBefore: before, CharsAfter: outcome.CharsAfter, Summary: summary})
+        return outcome</span>
+}
+
+// AsyncConfig tunes proactive/blocking async compaction watermarks and limits.
+type AsyncConfig struct {
+        ProactiveRatio              float64
+        BlockingRatio               float64
+        ProactiveMinYieldRatio      float64
+        DeterministicReductionRatio float64
+        FoldChunkRunes              int
+        MaxFoldChunks               int
+        FoldTimeout                 time.Duration
+        OmittedNotice               func(omitted int) string
+}
+
+func (c AsyncConfig) withDefaults() AsyncConfig {
+        <span class="cov8" title="1">if c.ProactiveRatio &lt;= 0 </span>{
+                <span class="cov8" title="1">c.ProactiveRatio = DefaultProactiveRatio
+</span>        }
+        <span class="cov8" title="1">if c.BlockingRatio &lt;= 0 </span>{
+                <span class="cov8" title="1">c.BlockingRatio = DefaultBlockingRatio
+</span>        }
+        <span class="cov8" title="1">if c.ProactiveMinYieldRatio &lt;= 0 </span>{
+                <span class="cov8" title="1">c.ProactiveMinYieldRatio = DefaultProactiveMinYieldRatio
+</span>        }
+        <span class="cov8" title="1">if c.DeterministicReductionRatio &lt;= 0 </span>{
+                <span class="cov8" title="1">c.DeterministicReductionRatio = DefaultDeterministicReductionRatio
+</span>        }
+        <span class="cov8" title="1">if c.FoldChunkRunes &lt;= 0 </span>{
+                <span class="cov8" title="1">c.FoldChunkRunes = DefaultFoldChunkRunes
+</span>        }
+        <span class="cov8" title="1">if c.MaxFoldChunks &lt;= 0 </span>{
+                <span class="cov8" title="1">c.MaxFoldChunks = DefaultMaxFoldChunks
+</span>        }
+        <span class="cov8" title="1">if c.FoldTimeout &lt;= 0 </span>{
+                <span class="cov8" title="1">c.FoldTimeout = DefaultAsyncFoldTimeout
+</span>        }
+        <span class="cov8" title="1">if c.OmittedNotice == nil </span>{
+                <span class="cov8" title="1">c.OmittedNotice = OmittedHistoryNotice
+</span>        }
+        <span class="cov8" title="1">return c</span>
+}
+
+// AsyncOptions supplies per-call collaborators for AsyncCompactor.Step.
+type AsyncOptions[M any] struct {
+        Compactor TurnSummarizer
+        Emit      func(TurnEvent)
+        Adapter   Adapter[M]
+        Config    AsyncConfig
+}
+
+type asyncJob[M any] struct {
+        done            chan asyncJobResult
+        deadline        time.Time
+        cancel          context.CancelFunc
+        retained        []M
+        retainedIndices []int
+        digest          [32]byte
+        end             int
+        turn            int
+        chars           int
+}
+
+type asyncJobResult struct {
+        err     error
+        summary string
+}
+
+// AsyncCompactor manages proactive background snapshot folding (at
+// ProactiveRatio) and blocking handoff or deterministic reduction (at
+// BlockingRatio). Only the loop goroutine mutates AsyncCompactor.
+type AsyncCompactor[M any] struct {
+        pending            *asyncJob[M]
+        lastAttemptTurn    int
+        AppliedEnd         int
+        AppliedPrefix      int
+        appliedRetainedIdx map[int]int
+        lastFoldErr        error
+        lastReduction      ContextReduction
+        attempted          bool
+}
+
+// Pending reports whether a background fold job is currently in flight.
+func (a *AsyncCompactor[M]) Pending() bool {
+        <span class="cov0" title="0">return a.pending != nil
+</span>}
+
+// Close cancels any in-flight background fold job.
+func (a *AsyncCompactor[M]) Close() {
+        <span class="cov8" title="1">if a.pending != nil </span>{
+                <span class="cov0" title="0">a.pending.cancel()
+                a.pending = nil
+</span>        }
+}
+
+// RemapMarker translates a message-index marker across the most recent applied
+// compaction or deterministic reduction, including non-contiguous retained
+// messages.
+func (a *AsyncCompactor[M]) RemapMarker(marker int) int {
+        <span class="cov8" title="1">if a.AppliedPrefix &lt; 0 || a.AppliedEnd &lt;= 0 </span>{
+                <span class="cov8" title="1">return marker
+</span>        }
+        <span class="cov8" title="1">if marker &gt;= a.AppliedEnd </span>{
+                <span class="cov8" title="1">return marker - a.AppliedEnd + a.AppliedPrefix + 1
+</span>        }
+        <span class="cov8" title="1">if a.appliedRetainedIdx != nil </span>{
+                <span class="cov8" title="1">if idx, ok := a.appliedRetainedIdx[marker]; ok </span>{
+                        <span class="cov8" title="1">return idx
+</span>                }
+                <span class="cov8" title="1">return a.AppliedPrefix</span>
+        }
+        <span class="cov8" title="1">if marker &lt; a.AppliedPrefix </span>{
+                <span class="cov8" title="1">return marker
+</span>        }
+        <span class="cov8" title="1">return a.AppliedPrefix</span>
+}
+
+// matchRetainedIndices finds the original indices in prefix corresponding to
+// each message in retained (in order) using marshaled JSON equality.
+func matchRetainedIndices[M any](prefix, retained []M, marshalFn func(M) (json.RawMessage, error)) []int {
+        <span class="cov8" title="1">if len(retained) == 0 || len(prefix) == 0 </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov8" title="1">marshalOne := marshalFn
+        if marshalOne == nil </span>{
+                <span class="cov8" title="1">marshalOne = func(m M) (json.RawMessage, error) </span>{
+                        <span class="cov8" title="1">b, err := json.Marshal(m)
+                        return json.RawMessage(b), err
+</span>                }
+        }
+        <span class="cov8" title="1">prefixBytes := make([]string, len(prefix))
+        for i, m := range prefix </span>{
+                <span class="cov8" title="1">b, err := marshalOne(m)
+                if err != nil </span>{
+                        <span class="cov0" title="0">return nil
+</span>                }
+                <span class="cov8" title="1">prefixBytes[i] = string(b)</span>
+        }
+        <span class="cov8" title="1">indices := make([]int, 0, len(retained))
+        cursor := 0
+        for _, r := range retained </span>{
+                <span class="cov8" title="1">b, err := marshalOne(r)
+                if err != nil </span>{
+                        <span class="cov0" title="0">return nil
+</span>                }
+                <span class="cov8" title="1">target := string(b)
+                found := -1
+                for j := cursor; j &lt; len(prefixBytes); j++ </span>{
+                        <span class="cov8" title="1">if prefixBytes[j] == target </span>{
+                                <span class="cov8" title="1">found = j
+                                cursor = j + 1
+                                break</span>
+                        }
+                }
+                <span class="cov8" title="1">if found &lt; 0 </span>{
+                        <span class="cov0" title="0">for j := 0; j &lt; len(prefixBytes); j++ </span>{
+                                <span class="cov0" title="0">if prefixBytes[j] == target </span>{
+                                        <span class="cov0" title="0">found = j
+                                        break</span>
+                                }
+                        }
+                }
+                <span class="cov8" title="1">indices = append(indices, found)</span>
+        }
+        <span class="cov8" title="1">return indices</span>
+}
+
+// ReclaimableChars estimates how many characters folding prefix can reclaim,
+// excluding retained messages and prior summary notes.
+func ReclaimableChars[M any](prefix []M, ad Adapter[M]) int {
+        <span class="cov8" title="1">if ad.Size == nil </span>{
+                <span class="cov0" title="0">return 0
+</span>        }
+        <span class="cov8" title="1">foldable := prefix
+        if ad.IsSummary != nil </span>{
+                <span class="cov8" title="1">foldable = make([]M, 0, len(prefix))
+                for _, m := range prefix </span>{
+                        <span class="cov8" title="1">if !ad.IsSummary(m) </span>{
+                                <span class="cov8" title="1">foldable = append(foldable, m)
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">kept := 0
+        if ad.Retain != nil </span>{
+                <span class="cov8" title="1">kept = ad.Size(ad.Retain(foldable))
+</span>        }
+        <span class="cov8" title="1">return max(0, ad.Size(foldable)-kept)</span>
+}
+
+// Step advances proactive/blocking compaction between complete rounds.
+func (a *AsyncCompactor[M]) Step(ctx context.Context, messages []M, check BudgetCheck, turn int, opts AsyncOptions[M]) ([]M, bool, error) {
+        <span class="cov8" title="1">cfg := opts.Config.withDefaults()
+        compactor, emit, ad := opts.Compactor, opts.Emit, opts.Adapter
+        if err := ctx.Err(); err != nil </span>{
+                <span class="cov0" title="0">return messages, false, err
+</span>        }
+        <span class="cov8" title="1">blocking := check.InputBudgetChars &gt; 0 &amp;&amp; check.EstimatedInputChars &gt;= int(float64(check.InputBudgetChars)*cfg.BlockingRatio)
+        if a.pending == nil &amp;&amp; compactor == nil &amp;&amp; blocking </span>{
+                <span class="cov8" title="1">return a.Reduce(ctx, messages, check, turn, opts)
+</span>        }
+        <span class="cov8" title="1">if a.pending == nil &amp;&amp; compactor != nil &amp;&amp; check.InputBudgetChars &gt; 0 &amp;&amp;
+                (blocking || check.EstimatedInputChars &gt;= int(float64(check.InputBudgetChars)*cfg.ProactiveRatio)) &amp;&amp;
+                (!a.attempted || turn-a.lastAttemptTurn &gt;= 2 || blocking) </span>{
+                <span class="cov8" title="1">end := 0
+                if ad.Boundary != nil </span>{
+                        <span class="cov8" title="1">end = ad.Boundary(messages)
+</span>                }
+                <span class="cov8" title="1">reclaimable := 0
+                if end &gt; 0 </span>{
+                        <span class="cov8" title="1">reclaimable = ReclaimableChars(messages[:end], ad)
+</span>                }
+                <span class="cov8" title="1">if end &gt; 0 &amp;&amp; !blocking &amp;&amp; reclaimable &lt; int(float64(check.InputBudgetChars)*cfg.ProactiveMinYieldRatio) </span>{
+                        <span class="cov0" title="0">end = 0
+</span>                }
+                <span class="cov8" title="1">if end == 0 &amp;&amp; blocking </span>{
+                        <span class="cov0" title="0">return a.Reduce(ctx, messages, check, turn, opts)
+</span>                }
+                <span class="cov8" title="1">if end &gt; 0 </span>{
+                        <span class="cov8" title="1">raw, err := marshalMessagesJSON(messages[:end], ad.MarshalMessage)
+                        if err != nil </span>{
+                                <span class="cov0" title="0">return messages, false, err
+</span>                        }
+                        <span class="cov8" title="1">transcript := string(raw)
+                        _, snapshot := compactor.(SnapshotSummarizer)
+                        if ad.Summarize == nil &amp;&amp; !snapshot &amp;&amp; ad.Transcript != nil </span>{
+                                <span class="cov8" title="1">transcript = ad.Transcript(messages, 0, end)
+</span>                        }
+                        <span class="cov8" title="1">if ad.Summarize == nil &amp;&amp; !snapshot &amp;&amp; !FoldFeasible(transcript, cfg.FoldChunkRunes, cfg.MaxFoldChunks) </span>{
+                                <span class="cov0" title="0">a.attempted, a.lastAttemptTurn = true, turn
+                                if blocking </span>{
+                                        <span class="cov0" title="0">return a.Reduce(ctx, messages, check, turn, opts)
+</span>                                }
+                                <span class="cov0" title="0">return messages, false, nil</span>
+                        }
+                        <span class="cov8" title="1">foldCtx, cancel := context.WithTimeout(ctx, cfg.FoldTimeout)
+                        var retained []M
+                        if ad.Retain != nil </span>{
+                                <span class="cov8" title="1">retained = ad.Retain(messages[:end])
+</span>                        }
+                        <span class="cov8" title="1">retainedIndices := matchRetainedIndices(messages[:end], retained, ad.MarshalMessage)
+                        chars := 0
+                        if ad.Size != nil </span>{
+                                <span class="cov8" title="1">chars = ad.Size(messages[:end])
+</span>                        }
+                        <span class="cov8" title="1">job := &amp;asyncJob[M]{
+                                done:            make(chan asyncJobResult, 1),
+                                deadline:        time.Now().Add(cfg.FoldTimeout),
+                                cancel:          cancel,
+                                retained:        retained,
+                                retainedIndices: retainedIndices,
+                                digest:          sha256.Sum256(raw),
+                                end:             end,
+                                turn:            turn,
+                                chars:           chars,
+</span>                        }
+                        <span class="cov8" title="1">a.pending, a.attempted, a.lastAttemptTurn = job, true, turn
+                        if emit != nil </span>{
+                                <span class="cov0" title="0">emit(TurnEvent{Phase: PhaseRunning, Stage: StageFold, Turn: turn, FoldedMessages: end, CharsBefore: job.chars})
+</span>                        }
+                        <span class="cov8" title="1">go func() </span>{
+                                <span class="cov8" title="1">defer cancel()
+                                summarize := ad.Summarize
+                                if summarize == nil </span>{
+                                        <span class="cov8" title="1">summarize = func(sctx context.Context, c TurnSummarizer, t string) (string, error) </span>{
+                                                <span class="cov8" title="1">return SummarizeContextSnapshot(sctx, c, t, cfg.FoldChunkRunes, cfg.MaxFoldChunks)
+</span>                                        }
+                                }
+                                <span class="cov8" title="1">summary, sErr := summarize(foldCtx, compactor, transcript)
+                                job.done &lt;- asyncJobResult{summary: summary, err: sErr}</span>
+                        }()
+                }
+        }
+        <span class="cov8" title="1">job := a.pending
+        if job == nil </span>{
+                <span class="cov0" title="0">return messages, false, nil
+</span>        }
+        <span class="cov8" title="1">var result asyncJobResult
+        if blocking </span>{
+                <span class="cov8" title="1">wait := max(time.Duration(0), time.Until(job.deadline))
+                timer := time.NewTimer(wait)
+                defer timer.Stop()
+                select </span>{
+                case result = &lt;-job.done:<span class="cov8" title="1"></span>
+                case &lt;-ctx.Done():
+                        <span class="cov0" title="0">a.pending = nil
+                        job.cancel()
+                        return messages, false, ctx.Err()</span>
+                case &lt;-timer.C:
+                        // Prioritize a result delivered concurrently with timer expiry.
+                        <span class="cov8" title="1">select </span>{
+                        case result = &lt;-job.done:<span class="cov0" title="0"></span>
+                        default:
+                                <span class="cov8" title="1">a.pending = nil
+                                a.lastFoldErr = context.DeadlineExceeded
+                                job.cancel()
+                                if emit != nil </span>{
+                                        <span class="cov0" title="0">emit(TurnEvent{Phase: PhaseFailed, Stage: StageFold, Turn: job.turn, CharsBefore: job.chars, CharsAfter: job.chars, Err: context.DeadlineExceeded})
+</span>                                }
+                                <span class="cov8" title="1">return a.Reduce(ctx, messages, check, turn, opts)</span>
+                        }
+                }
+        } else {
+                <span class="cov0" title="0">select </span>{
+                case result = &lt;-job.done:<span class="cov0" title="0"></span>
+                default:
+                        <span class="cov0" title="0">return messages, false, nil</span>
+                }
+        }
+        <span class="cov8" title="1">a.pending = nil
+        job.cancel()
+        valid := job.end &lt;= len(messages)
+        if valid </span>{
+                <span class="cov8" title="1">raw, err := marshalMessagesJSON(messages[:job.end], ad.MarshalMessage)
+                valid = err == nil &amp;&amp; sha256.Sum256(raw) == job.digest
+</span>        }
+        <span class="cov8" title="1">replacement := append([]M(nil), job.retained...)
+        if ad.Note != nil </span>{
+                <span class="cov8" title="1">replacement = append(replacement, ad.Note(result.summary))
+</span>        }
+        <span class="cov8" title="1">replChars := 0
+        if ad.Size != nil </span>{
+                <span class="cov8" title="1">replChars = ad.Size(replacement)
+</span>        }
+        <span class="cov8" title="1">if result.err != nil || !valid || strings.TrimSpace(result.summary) == "" || ad.Note == nil || (ad.Size != nil &amp;&amp; replChars &gt;= job.chars) </span>{
+                <span class="cov8" title="1">failErr := result.err
+                if failErr == nil </span>{
+                        <span class="cov0" title="0">switch </span>{
+                        case !valid:
+                                <span class="cov0" title="0">failErr = errors.New("compaction snapshot prefix changed before fold completed")</span>
+                        case strings.TrimSpace(result.summary) == "":
+                                <span class="cov0" title="0">failErr = errors.New("empty async fold summary")</span>
+                        case ad.Note == nil:
+                                <span class="cov0" title="0">failErr = errors.New("compaction adapter missing Note builder")</span>
+                        default:
+                                <span class="cov0" title="0">failErr = errors.New("async fold note did not shrink the request")</span>
+                        }
+                }
+                <span class="cov8" title="1">a.lastFoldErr = failErr
+                if emit != nil </span>{
+                        <span class="cov0" title="0">emit(TurnEvent{Phase: PhaseFailed, Stage: StageFold, Turn: job.turn, CharsBefore: job.chars, CharsAfter: job.chars, Err: failErr})
+</span>                }
+                <span class="cov8" title="1">if blocking </span>{
+                        <span class="cov8" title="1">return a.Reduce(ctx, messages, check, turn, opts)
+</span>                }
+                <span class="cov0" title="0">return messages, false, nil</span>
+        }
+        <span class="cov8" title="1">a.lastFoldErr = nil
+        a.lastReduction = ContextReduction{}
+        replacement = append(replacement, messages[job.end:]...)
+        a.AppliedEnd, a.AppliedPrefix = job.end, len(job.retained)
+        if len(job.retainedIndices) &gt; 0 </span>{
+                <span class="cov8" title="1">a.appliedRetainedIdx = make(map[int]int, len(job.retainedIndices))
+                for newIdx, origIdx := range job.retainedIndices </span>{
+                        <span class="cov8" title="1">if origIdx &gt;= 0 </span>{
+                                <span class="cov8" title="1">a.appliedRetainedIdx[origIdx] = newIdx
+</span>                        }
+                }
+        } else {
+                <span class="cov0" title="0">a.appliedRetainedIdx = nil
+</span>        }
+        <span class="cov8" title="1">if emit != nil </span>{
+                <span class="cov0" title="0">emit(TurnEvent{Phase: PhaseCompleted, Stage: StageFold, Turn: job.turn, FoldedMessages: job.end, CharsBefore: job.chars, CharsAfter: replChars, Summary: result.summary})
+</span>        }
+        <span class="cov8" title="1">return replacement, true, nil</span>
+}
+
+// Reduce applies deterministic no-model context reduction to bring a blocked
+// history back under DeterministicReductionRatio.
+func (a *AsyncCompactor[M]) Reduce(_ context.Context, messages []M, check BudgetCheck, turn int, opts AsyncOptions[M]) ([]M, bool, error) {
+        <span class="cov8" title="1">cfg := opts.Config.withDefaults()
+        target := int(float64(check.InputBudgetChars) * cfg.DeterministicReductionRatio)
+        next, reduction, ok := ReduceDeterministically(messages, target, opts.Adapter, cfg.OmittedNotice)
+        a.lastReduction = reduction
+        if !ok &amp;&amp; !reduction.Reduced </span>{
+                <span class="cov8" title="1">return messages, false, nil
+</span>        }
+        <span class="cov8" title="1">a.AppliedEnd, a.AppliedPrefix = reduction.Cut, reduction.Pinned
+        if reduction.Cut == 0 </span>{
+                <span class="cov0" title="0">a.AppliedPrefix = -1
+                a.appliedRetainedIdx = nil
+</span>        } else <span class="cov8" title="1">if len(reduction.PinnedIndices) &gt; 0 </span>{
+                <span class="cov0" title="0">a.appliedRetainedIdx = make(map[int]int, len(reduction.PinnedIndices))
+                for newIdx, origIdx := range reduction.PinnedIndices </span>{
+                        <span class="cov0" title="0">a.appliedRetainedIdx[origIdx] = newIdx
+</span>                }
+        } else {
+                <span class="cov8" title="1">a.appliedRetainedIdx = nil
+</span>        }
+        <span class="cov8" title="1">stage := StageFold
+        if reduction.Omitted == 0 </span>{
+                <span class="cov0" title="0">stage = StageMicrocompact
+</span>        }
+        <span class="cov8" title="1">if opts.Emit != nil </span>{
+                <span class="cov0" title="0">opts.Emit(TurnEvent{Phase: PhaseCompleted, Stage: stage, Turn: turn, FoldedMessages: reduction.Omitted, CharsBefore: reduction.CharsBefore, CharsAfter: reduction.CharsAfter})
+</span>        }
+        <span class="cov8" title="1">return next, true, nil</span>
+}
+
+// ContextReduction summarizes what ReduceDeterministically changed.
+type ContextReduction struct {
+        Cut, Pinned, Omitted    int
+        PinnedIndices           []int
+        CharsBefore, CharsAfter int
+        Reduced                 bool
+        FitsTarget              bool
+}
+
+// ReduceDeterministically shrinks messages to at most targetChars without a
+// model call: first clearing older tool results, then omitting oldest whole
+// human turns while preserving pinned messages and inserting a disclosure note.
+// The boolean return reports whether the reduced request both shrank and fits
+// within targetChars; ContextReduction.Reduced indicates partial shrinkage when
+// targetChars could not be reached.
+func ReduceDeterministically[M any](messages []M, targetChars int, ad Adapter[M], noticeFn func(omitted int) string) ([]M, ContextReduction, bool) {
+        <span class="cov8" title="1">var r ContextReduction
+        if ad.TurnStart == nil || ad.Pinned == nil || ad.Note == nil || ad.Size == nil || targetChars &lt;= 0 </span>{
+                <span class="cov8" title="1">return messages, r, false
+</span>        }
+        <span class="cov8" title="1">if noticeFn == nil </span>{
+                <span class="cov8" title="1">noticeFn = OmittedHistoryNotice
+</span>        }
+        <span class="cov8" title="1">r.CharsBefore = ad.Size(messages)
+        current := messages
+        if ad.ClearOldToolResults != nil </span>{
+                <span class="cov8" title="1">current = ad.ClearOldToolResults(messages)
+</span>        }
+        <span class="cov8" title="1">r.CharsAfter = ad.Size(current)
+        if r.CharsAfter &gt; targetChars </span>{
+                <span class="cov8" title="1">sizes := make([]int, len(current))
+                for i := range current </span>{
+                        <span class="cov8" title="1">sizes[i] = ad.Size(current[i : i+1])
+</span>                }
+                <span class="cov8" title="1">suffix := make([]int, len(current)+1)
+                for i := len(current) - 1; i &gt;= 0; i-- </span>{
+                        <span class="cov8" title="1">suffix[i] = suffix[i+1] + sizes[i]
+</span>                }
+                <span class="cov8" title="1">additive := r.CharsAfter == suffix[0]
+</span>
+                <span class="cov8" title="1">var pinned []M
+                var pinnedIndices []int
+                pinnedChars := 0
+                var best []M
+                bestCut := -1
+                var bestPinnedIndices []int
+                bestChars := r.CharsAfter
+                for i := range current </span>{
+                        <span class="cov8" title="1">if i &gt; len(pinned) &amp;&amp; ad.TurnStart(current[i]) </span>{
+                                <span class="cov8" title="1">omitted := i - len(pinned)
+                                note := ad.Note(noticeFn(omitted))
+                                bestCut = i
+                                bestPinnedIndices = slices.Clone(pinnedIndices)
+                                if additive </span>{
+                                        <span class="cov0" title="0">candChars := pinnedChars + ad.Size([]M{note}) + suffix[i]
+                                        bestChars = candChars
+                                        if candChars &lt;= targetChars </span>{
+                                                <span class="cov0" title="0">break</span>
+                                        }
+                                } else {
+                                        <span class="cov8" title="1">cand := make([]M, 0, len(pinned)+1+len(current)-i)
+                                        cand = append(cand, pinned...)
+                                        cand = append(cand, note)
+                                        cand = append(cand, current[i:]...)
+                                        candChars := ad.Size(cand)
+                                        best = cand
+                                        bestChars = candChars
+                                        if candChars &lt;= targetChars </span>{
+                                                <span class="cov8" title="1">break</span>
+                                        }
+                                }
+                        }
+                        <span class="cov8" title="1">if ad.Pinned(i, current[i]) </span>{
+                                <span class="cov0" title="0">pinned = append(pinned, current[i])
+                                pinnedIndices = append(pinnedIndices, i)
+                                pinnedChars += sizes[i]
+</span>                        }
+                }
+                <span class="cov8" title="1">if bestCut &gt; 0 </span>{
+                        <span class="cov8" title="1">r.Cut = bestCut
+                        r.Pinned = len(bestPinnedIndices)
+                        r.PinnedIndices = bestPinnedIndices
+                        r.Omitted = bestCut - r.Pinned
+                        if additive </span>{
+                                <span class="cov0" title="0">out := make([]M, 0, r.Pinned+1+len(current)-bestCut)
+                                for _, idx := range bestPinnedIndices </span>{
+                                        <span class="cov0" title="0">out = append(out, current[idx])
+</span>                                }
+                                <span class="cov0" title="0">out = append(out, ad.Note(noticeFn(r.Omitted)))
+                                current = append(out, current[bestCut:]...)
+                                r.CharsAfter = ad.Size(current)</span>
+                        } else {
+                                <span class="cov8" title="1">current = best
+                                r.CharsAfter = bestChars
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">r.Reduced = r.CharsAfter &lt; r.CharsBefore
+        r.FitsTarget = r.CharsAfter &lt;= targetChars
+        return current, r, r.Reduced &amp;&amp; r.FitsTarget</span>
+}
+
+// SummarizeContextSnapshot bounds each distiller call by chunking transcripts
+// up to maxChunks chunks of chunkRunes runes.
+func SummarizeContextSnapshot(ctx context.Context, compactor TurnSummarizer, transcript string, chunkRunes, maxChunks int) (string, error) {
+        <span class="cov8" title="1">if snapshot, ok := compactor.(SnapshotSummarizer); ok </span>{
+                <span class="cov0" title="0">return snapshot.SummarizeSnapshot(ctx, transcript)
+</span>        }
+        <span class="cov8" title="1">if chunkRunes &lt;= 0 </span>{
+                <span class="cov0" title="0">chunkRunes = DefaultFoldChunkRunes
+</span>        }
+        <span class="cov8" title="1">if maxChunks &lt;= 0 </span>{
+                <span class="cov0" title="0">maxChunks = DefaultMaxFoldChunks
+</span>        }
+        <span class="cov8" title="1">for range 4 </span>{
+                <span class="cov8" title="1">if !FoldFeasible(transcript, chunkRunes, maxChunks) </span>{
+                        <span class="cov0" title="0">return "", ErrFoldTooLarge
+</span>                }
+                <span class="cov8" title="1">runes := []rune(transcript)
+                if len(runes) &lt;= chunkRunes </span>{
+                        <span class="cov8" title="1">return compactor.SummarizeTurn(ctx, transcript)
+</span>                }
+                <span class="cov0" title="0">var summaries strings.Builder
+                for start := 0; start &lt; len(runes); start += chunkRunes </span>{
+                        <span class="cov0" title="0">if err := ctx.Err(); err != nil </span>{
+                                <span class="cov0" title="0">return "", err
+</span>                        }
+                        <span class="cov0" title="0">summary, err := compactor.SummarizeTurn(ctx, string(runes[start:min(start+chunkRunes, len(runes))]))
+                        if err != nil </span>{
+                                <span class="cov0" title="0">return "", err
+</span>                        }
+                        <span class="cov0" title="0">if strings.TrimSpace(summary) == "" </span>{
+                                <span class="cov0" title="0">return "", fmt.Errorf("empty context chunk summary")
+</span>                        }
+                        <span class="cov0" title="0">fmt.Fprintf(&amp;summaries, "Chronological segment %d:\n%s\n", start/chunkRunes+1, summary)</span>
+                }
+                <span class="cov0" title="0">transcript = summaries.String()</span>
+        }
+        <span class="cov0" title="0">return "", fmt.Errorf("context summary did not converge")</span>
+}
+
+// EmergencyConfig tunes lossy emergency compaction and deterministic emergency
+// recovery.
+type EmergencyConfig struct {
+        LossyMaxChars            int
+        DirectLossyChars         int
+        DeterministicMaxChars    int
+        FoldChunkRunes           int
+        MaxFoldChunks            int
+        Notice                   string
+        IsContextRejection       func(error) bool
+        IsDeterministicEligible  func(error) bool
+}
+
+func (c EmergencyConfig) withDefaults() EmergencyConfig {
+        <span class="cov8" title="1">if c.LossyMaxChars &lt;= 0 </span>{
+                <span class="cov8" title="1">c.LossyMaxChars = DefaultLossyEmergencyMaxChars
+</span>        }
+        <span class="cov8" title="1">if c.DirectLossyChars &lt;= 0 </span>{
+                <span class="cov8" title="1">c.DirectLossyChars = DefaultDirectLossyEmergencyChars
+</span>        }
+        <span class="cov8" title="1">if c.DeterministicMaxChars &lt;= 0 </span>{
+                <span class="cov8" title="1">c.DeterministicMaxChars = DefaultDeterministicEmergencyMaxChars
+</span>        }
+        <span class="cov8" title="1">if c.FoldChunkRunes &lt;= 0 </span>{
+                <span class="cov8" title="1">c.FoldChunkRunes = DefaultFoldChunkRunes
+</span>        }
+        <span class="cov8" title="1">if c.MaxFoldChunks &lt;= 0 </span>{
+                <span class="cov8" title="1">c.MaxFoldChunks = DefaultMaxFoldChunks
+</span>        }
+        <span class="cov8" title="1">if c.Notice == "" </span>{
+                <span class="cov8" title="1">c.Notice = DefaultLossyCompactionNotice
+</span>        }
+        <span class="cov8" title="1">return c</span>
+}
+
+// EmergencyCandidates prepares at most four strictly shrinking snapshots of
+// atomic segments with pinned messages and prior summaries preserved.
+func EmergencyCandidates[M any](messages []M, ad Adapter[M], cfg EmergencyConfig) []string {
+        <span class="cov8" title="1">cfg = cfg.withDefaults()
+        if ad.Segments == nil || ad.IsSummary == nil || ad.Retain == nil </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov8" title="1">raw, err := marshalMessagesJSON(messages, ad.MarshalMessage)
+        if err != nil </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov8" title="1">marshalOne := ad.MarshalMessage
+        if marshalOne == nil </span>{
+                <span class="cov8" title="1">marshalOne = func(m M) (json.RawMessage, error) </span>{
+                        <span class="cov8" title="1">b, e := json.Marshal(m)
+                        return json.RawMessage(b), e
+</span>                }
+        }
+        <span class="cov8" title="1">pinned := make(map[string]bool)
+        for _, m := range ad.Retain(messages) </span>{
+                <span class="cov8" title="1">b, mErr := marshalOne(m)
+                if mErr != nil </span>{
+                        <span class="cov0" title="0">return nil
+</span>                }
+                <span class="cov8" title="1">pinned[string(b)] = true</span>
+        }
+        <span class="cov8" title="1">segments := ad.Segments(messages, 0)
+        parts := make([]json.RawMessage, len(messages))
+        keep := make([]bool, len(segments))
+        for i, m := range messages </span>{
+                <span class="cov8" title="1">b, mErr := marshalOne(m)
+                if mErr != nil </span>{
+                        <span class="cov0" title="0">return nil
+</span>                }
+                <span class="cov8" title="1">parts[i] = b</span>
+        }
+        <span class="cov8" title="1">for i, seg := range segments </span>{
+                <span class="cov8" title="1">for j := seg.Start; j &lt; seg.End; j++ </span>{
+                        <span class="cov8" title="1">if pinned[string(parts[j])] || ad.IsSummary(messages[j]) </span>{
+                                <span class="cov8" title="1">keep[i] = true
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">render := func(selected []bool) string </span>{
+                <span class="cov8" title="1">out := make([]json.RawMessage, 0, len(messages))
+                for i, seg := range segments </span>{
+                        <span class="cov8" title="1">if selected[i] </span>{
+                                <span class="cov8" title="1">out = append(out, parts[seg.Start:seg.End]...)
+</span>                        }
+                }
+                <span class="cov8" title="1">b, mErr := json.Marshal(out)
+                if mErr != nil </span>{
+                        <span class="cov0" title="0">return ""
+</span>                }
+                <span class="cov8" title="1">return fmt.Sprintf("%s\nOmitted messages: %d of %d. Retained messages follow in original order:\n%s", cfg.Notice, len(messages)-len(out), len(messages), b)</span>
+        }
+        <span class="cov8" title="1">var candidates []string
+        rawRunes := utf8.RuneCount(raw)
+        previous := rawRunes
+        for budget, attempt := min(cfg.LossyMaxChars, rawRunes/2), 0; attempt &lt; 4 &amp;&amp; budget &gt;= 512; budget, attempt = budget/2, attempt+1 </span>{
+                <span class="cov8" title="1">selected := slices.Clone(keep)
+                used := utf8.RuneCountInString(render(selected))
+                if used &gt; budget </span>{
+                        <span class="cov0" title="0">break</span>
+                }
+                <span class="cov8" title="1">for i := len(segments) - 1; i &gt;= 0; i-- </span>{
+                        <span class="cov8" title="1">if selected[i] </span>{
+                                <span class="cov8" title="1">continue</span>
+                        }
+                        <span class="cov8" title="1">cost := 0
+                        for j := segments[i].Start; j &lt; segments[i].End; j++ </span>{
+                                <span class="cov8" title="1">cost += utf8.RuneCount(parts[j]) + 1
+</span>                        }
+                        <span class="cov8" title="1">if used+cost &lt;= budget </span>{
+                                <span class="cov0" title="0">selected[i] = true
+                                used += cost
+</span>                        }
+                }
+                <span class="cov8" title="1">candidate := render(selected)
+                candRunes := utf8.RuneCountInString(candidate)
+                if candRunes &lt; previous </span>{
+                        <span class="cov8" title="1">candidates = append(candidates, candidate)
+                        previous = candRunes
+</span>                }
+        }
+        <span class="cov8" title="1">return candidates</span>
+}
+
+// SummarizeEmergency summarizes transcript, falling back through strictly
+// shrinking lossy candidates when the transcript is huge or the summarizer
+// rejects the context size.
+func SummarizeEmergency(ctx context.Context, compactor TurnSummarizer, transcript string, candidates []string, cfg EmergencyConfig) (string, error) {
+        <span class="cov8" title="1">cfg = cfg.withDefaults()
+        if utf8.RuneCountInString(transcript) &gt; cfg.DirectLossyChars &amp;&amp; len(candidates) &gt; 0 </span>{
+                <span class="cov0" title="0">return summarizeEmergencyCandidates(ctx, compactor, candidates, cfg)
+</span>        }
+        <span class="cov8" title="1">summary, err := SummarizeContextSnapshot(ctx, compactor, transcript, cfg.FoldChunkRunes, cfg.MaxFoldChunks)
+        if err == nil </span>{
+                <span class="cov8" title="1">return summary, nil
+</span>        }
+        <span class="cov8" title="1">if cfg.IsContextRejection == nil || !cfg.IsContextRejection(err) </span>{
+                <span class="cov8" title="1">return "", err
+</span>        }
+        <span class="cov8" title="1">if len(candidates) == 0 </span>{
+                <span class="cov8" title="1">return "", err
+</span>        }
+        <span class="cov0" title="0">return summarizeEmergencyCandidates(ctx, compactor, candidates, cfg)</span>
+}
+
+func summarizeEmergencyCandidates(ctx context.Context, compactor TurnSummarizer, candidates []string, cfg EmergencyConfig) (string, error) {
+        <span class="cov0" title="0">if len(candidates) == 0 </span>{
+                <span class="cov0" title="0">return "", ErrFoldTooLarge
+</span>        }
+        <span class="cov0" title="0">var (
+                summary string
+                err     error
+        )
+        for i, candidate := range candidates </span>{
+                <span class="cov0" title="0">if ctx.Err() != nil </span>{
+                        <span class="cov0" title="0">return "", ctx.Err()
+</span>                }
+                <span class="cov0" title="0">if i &gt; 0 &amp;&amp; cfg.IsContextRejection != nil &amp;&amp; !cfg.IsContextRejection(err) </span>{
+                        <span class="cov0" title="0">return "", err
+</span>                }
+                <span class="cov0" title="0">summary, err = compactor.SummarizeTurn(ctx, candidate)
+                if err == nil </span>{
+                        <span class="cov0" title="0">if strings.TrimSpace(summary) == "" </span>{
+                                <span class="cov0" title="0">return "", ErrEmptyEmergencyContextSummary
+</span>                        }
+                        <span class="cov0" title="0">return cfg.Notice + "\n\n" + summary, nil</span>
+                }
+        }
+        <span class="cov0" title="0">return "", err</span>
+}
+
+// DeterministicEmergencyRecovery is the last-resort no-model recovery when the
+// emergency summarizer is unavailable: retain only pinned/latest messages plus
+// an explicit disclosure note, provided the result is strictly smaller and
+// within DeterministicMaxChars.
+func DeterministicEmergencyRecovery[M any](messages []M, ad Adapter[M], cfg EmergencyConfig) []M {
+        <span class="cov8" title="1">cfg = cfg.withDefaults()
+        if ad.Retain == nil || ad.Note == nil || ad.Size == nil </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov8" title="1">retained := slices.Clone(ad.Retain(messages))
+        if len(retained) == 0 </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov8" title="1">fallback := append(retained, ad.Note(cfg.Notice+"\n\nThe emergency summarizer was unavailable, so only immutable instructions and the latest user request were retained."))
+        if ad.Size(fallback) &gt;= ad.Size(messages) || ad.Size(fallback) &gt; cfg.DeterministicMaxChars </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov8" title="1">return fallback</span>
+}
+
+// RecoverContextOnce performs a single bounded emergency recovery pass (folding
+// the full transcript, trying lossy candidates, and falling back to
+// deterministic emergency recovery when eligible).
+func RecoverContextOnce[M any](ctx context.Context, attempted *bool, state *AsyncCompactor[M], messages []M, turn int, opts AsyncOptions[M], cfg EmergencyConfig) ([]M, bool) {
+        <span class="cov8" title="1">cfg = cfg.withDefaults()
+        if *attempted || opts.Compactor == nil || ctx.Err() != nil </span>{
+                <span class="cov0" title="0">return messages, false
+</span>        }
+        <span class="cov8" title="1">*attempted = true
+        state.Close()
+        state.lastFoldErr = nil
+        state.lastReduction = ContextReduction{}
+        opts.Adapter.Boundary = func(m []M) int </span>{ <span class="cov8" title="1">return len(m) }</span>
+        // Emergency recovery has its own deterministic fallback below, tuned for a
+        // provider rejection rather than a partial budget reduction.
+        <span class="cov8" title="1">opts.Adapter.TurnStart = nil
+        opts.Adapter.ClearOldToolResults = nil
+        candidates := EmergencyCandidates(messages, opts.Adapter, cfg)
+        opts.Adapter.Summarize = func(sctx context.Context, compactor TurnSummarizer, transcript string) (string, error) </span>{
+                <span class="cov8" title="1">return SummarizeEmergency(sctx, compactor, transcript, candidates, cfg)
+</span>        }
+        // Ensure the synthetic 1/1 budget always triggers a synchronous blocking
+        // fold regardless of the caller's BlockingRatio/ProactiveRatio settings.
+        <span class="cov8" title="1">opts.Config.ProactiveRatio = 1
+        opts.Config.BlockingRatio = 1
+        next, changed, err := state.Step(ctx, messages, BudgetCheck{InputBudgetChars: 1, EstimatedInputChars: 1}, turn, opts)
+        foldErr := state.lastFoldErr
+        recovered := changed &amp;&amp; err == nil &amp;&amp; (foldErr == nil || state.lastReduction.FitsTarget)
+        if !recovered &amp;&amp; ctx.Err() == nil &amp;&amp; foldErr != nil &amp;&amp; !errors.Is(foldErr, ErrEmptyEmergencyContextSummary) &amp;&amp; (cfg.IsDeterministicEligible == nil || cfg.IsDeterministicEligible(foldErr)) </span>{
+                <span class="cov8" title="1">if fallback := DeterministicEmergencyRecovery(messages, opts.Adapter, cfg); fallback != nil </span>{
+                        <span class="cov8" title="1">if opts.Emit != nil &amp;&amp; opts.Adapter.Size != nil </span>{
+                                <span class="cov0" title="0">opts.Emit(TurnEvent{Phase: PhaseCompleted, Stage: StageFold, Turn: turn, FoldedMessages: len(messages), CharsBefore: opts.Adapter.Size(messages), CharsAfter: opts.Adapter.Size(fallback)})
+</span>                        }
+                        <span class="cov8" title="1">return fallback, true</span>
+                }
+        }
+        <span class="cov8" title="1">return next, recovered</span>
+}
+</pre>
+		
+		<pre class="file" id="file74" style="display: none">package afcompact
+
+import "encoding/json"
+
+// Default context-window budgeting constants used when BudgetConfig fields are
+// zero.
+const (
+        DefaultReservedOutputTokens  = 8192
+        DefaultCompactThresholdRatio = 0.70
+        DefaultSynthesisRatio        = 0.85
+        DefaultBudgetSynthesisPrompt = "The conversation and tool history are approaching the model context limit. Do not call any more tools. Write your final answer now using the tool results and conversation context you already have."
+)
+
+// ModelLimits captures a model's context window and output reservation.
+type ModelLimits struct {
+        MaxInputTokens       int32
+        MaxOutputTokens      int32
+        MaxTotalTokens       int32
+        ReservedOutputTokens int32
+}
+
+// HasContextWindow reports whether any input or total token window is set.
+func (l ModelLimits) HasContextWindow() bool {
+        <span class="cov0" title="0">return l.MaxInputTokens &gt; 0 || l.MaxTotalTokens &gt; 0
+</span>}
+
+// ContextWindowTokens returns the model's total window (preferring
+// MaxTotalTokens when set, falling back to MaxInputTokens).
+func (l ModelLimits) ContextWindowTokens() int32 {
+        <span class="cov8" title="1">if l.MaxTotalTokens &gt; 0 </span>{
+                <span class="cov8" title="1">return l.MaxTotalTokens
+</span>        }
+        <span class="cov8" title="1">return l.MaxInputTokens</span>
+}
+
+// AvailableInputBudgetChars computes the usable input character budget and
+// reserved output characters for l.
+func (l ModelLimits) AvailableInputBudgetChars(charsPerToken, defaultReservedOutput int) (budget int, reservedOutputChars int) {
+        <span class="cov8" title="1">if charsPerToken &lt;= 0 </span>{
+                <span class="cov0" title="0">charsPerToken = CharsPerToken
+</span>        }
+        <span class="cov8" title="1">if defaultReservedOutput &lt;= 0 </span>{
+                <span class="cov0" title="0">defaultReservedOutput = DefaultReservedOutputTokens
+</span>        }
+        <span class="cov8" title="1">contextWindowTokens := int(l.ContextWindowTokens())
+        if contextWindowTokens &lt;= 0 </span>{
+                <span class="cov0" title="0">return 0, 0
+</span>        }
+        <span class="cov8" title="1">reservedTokens := defaultReservedOutput
+        if l.ReservedOutputTokens &gt; 0 </span>{
+                <span class="cov0" title="0">reservedTokens = int(l.ReservedOutputTokens)
+</span>        }
+        <span class="cov8" title="1">if l.MaxOutputTokens &gt; 0 </span>{
+                <span class="cov8" title="1">reservedTokens = min(reservedTokens, int(l.MaxOutputTokens))
+</span>        }
+        // Never let output reservation consume the whole window (leaving zero input
+        // budget for even tiny messages). Cap default reservations at window/4 and
+        // explicit caller reservations at window/2.
+        <span class="cov8" title="1">if l.ReservedOutputTokens &gt; 0 </span>{
+                <span class="cov0" title="0">reservedTokens = min(reservedTokens, max(1, contextWindowTokens/2))
+</span>        } else {
+                <span class="cov8" title="1">reservedTokens = min(reservedTokens, contextWindowTokens/4)
+</span>        }
+        <span class="cov8" title="1">if reservedTokens &lt;= 0 </span>{
+                <span class="cov0" title="0">reservedTokens = 1
+</span>        }
+        <span class="cov8" title="1">availableTokens := contextWindowTokens - reservedTokens
+        if l.MaxInputTokens &gt; 0 </span>{
+                <span class="cov8" title="1">availableTokens = min(availableTokens, int(l.MaxInputTokens))
+</span>        }
+        <span class="cov8" title="1">if availableTokens &lt; 0 </span>{
+                <span class="cov0" title="0">availableTokens = 0
+</span>        }
+        <span class="cov8" title="1">reservedOutputChars = reservedTokens * charsPerToken
+        budget = availableTokens * charsPerToken
+        return budget, reservedOutputChars</span>
+}
+
+// ApplyRejectedContextLimit lowers limits to a provider-reported context window
+// (never raising a configured limit). It returns true if limits changed.
+func ApplyRejectedContextLimit(limits *ModelLimits, window int32, defaultReservedOutput int) bool {
+        <span class="cov8" title="1">if limits == nil || window &lt; 64 </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="1">if current := limits.ContextWindowTokens(); current &gt; 0 &amp;&amp; current &lt;= window </span>{
+                <span class="cov8" title="1">return false
+</span>        }
+        <span class="cov8" title="1">if defaultReservedOutput &lt;= 0 </span>{
+                <span class="cov0" title="0">defaultReservedOutput = DefaultReservedOutputTokens
+</span>        }
+        <span class="cov8" title="1">limits.MaxTotalTokens = window
+        if limits.MaxInputTokens == 0 || limits.MaxInputTokens &gt; window </span>{
+                <span class="cov8" title="1">limits.MaxInputTokens = window
+</span>        }
+        <span class="cov8" title="1">reserved := int(limits.ReservedOutputTokens)
+        if reserved &lt;= 0 </span>{
+                <span class="cov8" title="1">reserved = defaultReservedOutput
+</span>        }
+        <span class="cov8" title="1">if limits.MaxOutputTokens &gt; 0 </span>{
+                <span class="cov8" title="1">reserved = min(reserved, int(limits.MaxOutputTokens))
+</span>        }
+        <span class="cov8" title="1">limits.ReservedOutputTokens = int32(min(reserved, int(window)/4))
+        return true</span>
+}
+
+// ObservedContext anchors budget estimation on the provider's most recent
+// reported prompt_tokens plus characters appended since that call.
+type ObservedContext struct {
+        PromptTokens int64
+        CharsSince   int
+}
+
+// EstimatedChars converts the observed prompt tokens plus CharsSince to
+// estimated input characters.
+func (o ObservedContext) EstimatedChars(charsPerToken int) int {
+        <span class="cov8" title="1">if o.PromptTokens &lt;= 0 </span>{
+                <span class="cov8" title="1">return 0
+</span>        }
+        <span class="cov8" title="1">if charsPerToken &lt;= 0 </span>{
+                <span class="cov0" title="0">charsPerToken = CharsPerToken
+</span>        }
+        <span class="cov8" title="1">return int(o.PromptTokens)*charsPerToken + o.CharsSince</span>
+}
+
+// BudgetAction describes how an agent loop should proceed before a provider
+// turn.
+type BudgetAction string
+
+const (
+        BudgetContinue       BudgetAction = "continue"
+        BudgetCompact        BudgetAction = "compact"
+        BudgetForceSynthesis BudgetAction = "force_synthesis"
+        BudgetExceeded       BudgetAction = "exceeded"
+)
+
+// BudgetConfig tunes threshold ratios and prompt overhead for CheckBudget.
+type BudgetConfig struct {
+        CompactRatio          float64
+        SynthesisRatio        float64
+        CharsPerToken         int
+        DefaultReservedOutput int
+        SynthesisPrompt       string
+        // SynthesisOverheadChars overrides the computed JSON user-message size of
+        // SynthesisPrompt when positive.
+        SynthesisOverheadChars int
+}
+
+// BudgetInput is the provider-agnostic input to CheckBudget.
+type BudgetInput struct {
+        Config          BudgetConfig
+        Observed        ObservedContext
+        Limits          ModelLimits
+        HasTools        bool
+        SynthesisForced bool
+        MessageChars    int
+        ToolSchemaChars int
+}
+
+// BudgetCheck captures a pre-turn context budget evaluation.
+type BudgetCheck struct {
+        Action              BudgetAction
+        MessageChars        int
+        ToolSchemaChars     int
+        EstimatedInputChars int
+        InputBudgetChars    int
+        ReservedOutputChars int
+        CompactTargetChars  int
+        ToolsDisabled       bool
+        ObservedTokensUsed  bool
+}
+
+// ContextBudgetError is returned when the loop stops because accumulated
+// context exceeds the model window even after compaction.
+type ContextBudgetError struct {
+        Check BudgetCheck
+        Turn  int
+}
+
+func (e *ContextBudgetError) Error() string {
+        <span class="cov0" title="0">return "agent stopped: conversation and tool history are too large to continue"
+</span>}
+
+// ClientMessage returns a safe user-facing explanation of the context limit.
+func (e *ContextBudgetError) ClientMessage() string {
+        <span class="cov0" title="0">return "The conversation is too large to continue safely. Try a model with a larger context window, or shorten the latest message or attachments."
+</span>}
+
+func estimateSynthesisOverhead(prompt string) int {
+        <span class="cov8" title="1">payload, err := json.Marshal(struct {
+                Role    string `json:"role"`
+                Content string `json:"content"`
+        }{Role: "user", Content: prompt})
+        if err != nil </span>{
+                <span class="cov0" title="0">return len(prompt)
+</span>        }
+        <span class="cov8" title="1">return len(payload)</span>
+}
+
+// CheckBudget evaluates whether the next provider turn fits within Limits or
+// needs compaction, forced synthesis, or an exceeded stop.
+func CheckBudget(in BudgetInput) BudgetCheck {
+        <span class="cov8" title="1">cfg := in.Config
+        if cfg.CharsPerToken &lt;= 0 </span>{
+                <span class="cov8" title="1">cfg.CharsPerToken = CharsPerToken
+</span>        }
+        <span class="cov8" title="1">if cfg.DefaultReservedOutput &lt;= 0 </span>{
+                <span class="cov8" title="1">cfg.DefaultReservedOutput = DefaultReservedOutputTokens
+</span>        }
+        <span class="cov8" title="1">if cfg.CompactRatio &lt;= 0 </span>{
+                <span class="cov8" title="1">cfg.CompactRatio = DefaultCompactThresholdRatio
+</span>        } else <span class="cov8" title="1">if cfg.CompactRatio &gt; 1 </span>{
+                <span class="cov8" title="1">cfg.CompactRatio = 1
+</span>        }
+        <span class="cov8" title="1">if cfg.SynthesisRatio &lt;= 0 </span>{
+                <span class="cov8" title="1">cfg.SynthesisRatio = DefaultSynthesisRatio
+</span>        } else <span class="cov8" title="1">if cfg.SynthesisRatio &gt; 1 </span>{
+                <span class="cov8" title="1">cfg.SynthesisRatio = 1
+</span>        }
+        <span class="cov8" title="1">if cfg.SynthesisPrompt == "" </span>{
+                <span class="cov8" title="1">cfg.SynthesisPrompt = DefaultBudgetSynthesisPrompt
+</span>        }
+
+        <span class="cov8" title="1">messageChars := in.MessageChars
+        observedChars := in.Observed.EstimatedChars(cfg.CharsPerToken)
+        observedMessageChars := max(0, observedChars-in.ToolSchemaChars)
+        observedTokensUsed := observedChars &gt; 0 &amp;&amp; observedMessageChars &gt;= messageChars
+        if observedMessageChars &gt; messageChars </span>{
+                <span class="cov8" title="1">messageChars = observedMessageChars
+</span>        }
+        <span class="cov8" title="1">budget, reserved := in.Limits.AvailableInputBudgetChars(cfg.CharsPerToken, cfg.DefaultReservedOutput)
+</span>
+        <span class="cov8" title="1">check := BudgetCheck{
+                MessageChars:        messageChars,
+                ToolSchemaChars:     in.ToolSchemaChars,
+                InputBudgetChars:    budget,
+                ReservedOutputChars: reserved,
+                EstimatedInputChars: messageChars + in.ToolSchemaChars,
+                ObservedTokensUsed:  observedTokensUsed,
+</span>        }
+
+        <span class="cov8" title="1">if budget == 0 </span>{
+                <span class="cov0" title="0">if in.Limits.HasContextWindow() </span>{
+                        <span class="cov0" title="0">check.Action = BudgetExceeded
+                        check.ToolsDisabled = true
+                        return check
+</span>                }
+                <span class="cov0" title="0">check.Action = BudgetContinue
+                return check</span>
+        }
+
+        <span class="cov8" title="1">synthesisOverhead := 0
+        if in.HasTools &amp;&amp; !in.SynthesisForced </span>{
+                <span class="cov8" title="1">if cfg.SynthesisOverheadChars &gt; 0 </span>{
+                        <span class="cov0" title="0">synthesisOverhead = cfg.SynthesisOverheadChars
+</span>                } else {
+                        <span class="cov8" title="1">synthesisOverhead = estimateSynthesisOverhead(cfg.SynthesisPrompt)
+</span>                }
+        }
+
+        <span class="cov8" title="1">totalWithTools := messageChars + in.ToolSchemaChars
+        totalForSynthesis := messageChars + synthesisOverhead
+        compactThreshold := int(float64(budget) * cfg.CompactRatio)
+        check.CompactTargetChars = compactThreshold
+</span>
+        <span class="cov8" title="1">if totalForSynthesis &gt; budget </span>{
+                <span class="cov8" title="1">check.Action = BudgetExceeded
+                check.ToolsDisabled = true
+                check.EstimatedInputChars = totalForSynthesis
+                return check
+</span>        }
+
+        <span class="cov8" title="1">threshold := int(float64(budget) * cfg.SynthesisRatio)
+        if in.HasTools &amp;&amp; !in.SynthesisForced &amp;&amp; totalWithTools &gt;= threshold </span>{
+                <span class="cov8" title="1">check.Action = BudgetForceSynthesis
+                check.ToolsDisabled = true
+                check.EstimatedInputChars = totalForSynthesis
+                return check
+</span>        }
+        <span class="cov8" title="1">if in.HasTools &amp;&amp; !in.SynthesisForced &amp;&amp; totalWithTools &gt;= compactThreshold </span>{
+                <span class="cov8" title="1">check.Action = BudgetCompact
+                return check
+</span>        }
+
+        <span class="cov8" title="1">check.Action = BudgetContinue
+        return check</span>
+}
+</pre>
+		
+		<pre class="file" id="file75" style="display: none">package afcompact
+
+import (
         "bytes"
         "context"
         "encoding/json"
@@ -26458,7 +28067,7 @@ func utf8Prefix(s string, maxBytes int) string {
 }
 </pre>
 		
-		<pre class="file" id="file74" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
+		<pre class="file" id="file76" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
 // files: strict request decoding, argument parsing, and JSON responses and
 // errors. Errors are go-kit errs errors (github.com/omniaura/go-kit/errs):
 // the client sees a factory's fixed message, code and fields, and the cause
@@ -26952,7 +28561,7 @@ func (s *EventStream) SendError(ctx context.Context, err error) error {
 </span>}
 </pre>
 		
-		<pre class="file" id="file75" style="display: none">// Package afmodel wraps afagent models with what an LLM gateway adds:
+		<pre class="file" id="file77" style="display: none">// Package afmodel wraps afagent models with what an LLM gateway adds:
 // retrying a provider that is rate limited or overloaded, falling back to
 // another provider, and metering each call for billing. The wrappers are
 // afagent.Models, so they compose with each other and with adapters:
@@ -27277,7 +28886,166 @@ func Meter(m afagent.Model, record func(ctx context.Context, c Call)) afagent.Mo
 }
 </pre>
 		
-		<pre class="file" id="file76" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
+		<pre class="file" id="file78" style="display: none">package afmodel
+
+import (
+        "encoding/json"
+        "errors"
+        "regexp"
+        "strconv"
+        "strings"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+var providerWindowPatterns = []*regexp.Regexp{
+        regexp.MustCompile(`(?i)maximum context length is\s+([0-9][0-9,]*)\s+tokens`),
+        regexp.MustCompile(`(?i)prompt is too long:\s*[0-9,]+\s+tokens\s*&gt;\s*([0-9][0-9,]*)`),
+}
+
+type rawJSONProviderError interface {
+        RawJSON() string
+}
+
+// ParseContextLimit extracts a provider-reported context window token limit
+// from err (including any wrapped RawJSON() payload) when present (requiring &gt;= 64 tokens).
+func ParseContextLimit(err error) (int32, bool) {
+        <span class="cov8" title="1">if err == nil </span>{
+                <span class="cov0" title="0">return 0, false
+</span>        }
+        <span class="cov8" title="1">var rj rawJSONProviderError
+        if errors.As(err, &amp;rj) </span>{
+                <span class="cov8" title="1">if n, ok := ParseContextLimitText(rj.RawJSON()); ok </span>{
+                        <span class="cov8" title="1">return n, true
+</span>                }
+        }
+        <span class="cov8" title="1">return ParseContextLimitText(err.Error())</span>
+}
+
+// ParseContextLimitText extracts a provider-reported context window token limit
+// from error text when present (requiring &gt;= 64 tokens).
+func ParseContextLimitText(text string) (int32, bool) {
+        <span class="cov8" title="1">for _, pattern := range providerWindowPatterns </span>{
+                <span class="cov8" title="1">match := pattern.FindStringSubmatch(text)
+                if len(match) != 2 </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">n, err := strconv.ParseInt(strings.ReplaceAll(match[1], ",", ""), 10, 32)
+                if err != nil || n &lt; 64 </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">return int32(n), true</span>
+        }
+        <span class="cov0" title="0">return 0, false</span>
+}
+
+// IsStreamContextRejectionEnvelope reports whether raw is a JSON streaming
+// error envelope with an explicit context-length or 400/413/invalid_request
+// code.
+func IsStreamContextRejectionEnvelope(raw string) bool {
+        <span class="cov8" title="1">var envelope struct {
+                Code    json.RawMessage `json:"code"`
+                Message string          `json:"message"`
+                Type    string          `json:"type"`
+                Error   json.RawMessage `json:"error"`
+</span>        }
+        <span class="cov8" title="1">if json.Unmarshal([]byte(raw), &amp;envelope) != nil </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="1">if len(envelope.Error) &gt; 0 &amp;&amp; len(envelope.Code) == 0 </span>{
+                <span class="cov8" title="1">nested := envelope.Error
+                if json.Unmarshal(nested, &amp;envelope) != nil </span>{
+                        <span class="cov0" title="0">return false
+</span>                }
+        }
+        <span class="cov8" title="1">code := strings.TrimSpace(string(envelope.Code))
+        if code == "null" </span>{
+                <span class="cov8" title="1">code = ""
+</span>        }
+        <span class="cov8" title="1">return code == `"context_length_exceeded"` ||
+                code == `"400"` || code == "400" ||
+                code == `"413"` || code == "413" ||
+                (code == "" &amp;&amp; envelope.Type == "invalid_request_error")</span>
+}
+
+// IsHTTPContextOverflow reports whether an HTTP status and provider body
+// represent an explicit context-window overflow rejection (including HTTP 200
+// SSE error envelopes).
+func IsHTTPContextOverflow(status int, body string) bool {
+        <span class="cov8" title="1">if (status == 0 || status == 200) &amp;&amp; IsStreamContextRejectionEnvelope(body) </span>{
+                <span class="cov0" title="0">status = 400
+</span>        }
+        <span class="cov8" title="1">if status != 400 &amp;&amp; status != 413 </span>{
+                <span class="cov8" title="1">return false
+</span>        }
+        <span class="cov8" title="1">lower := strings.ToLower(body)
+        return strings.Contains(lower, "context_length_exceeded") ||
+                strings.Contains(lower, "maximum context length") ||
+                strings.Contains(lower, "prompt is too long") ||
+                strings.Contains(lower, "exceeds the context window") ||
+                strings.Contains(lower, "exceed the context window")</span>
+}
+
+// IsContextOverflow reports whether err is an explicit provider context-window
+// overflow rejection across *afagent.ModelError, OpenAI streaming envelopes,
+// and wrapped SDK errors carrying RawJSON().
+func IsContextOverflow(err error) bool {
+        <span class="cov8" title="1">if err == nil </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="1">var me *afagent.ModelError
+        if errors.As(err, &amp;me) </span>{
+                <span class="cov8" title="1">body := me.Error()
+                var rj rawJSONProviderError
+                if !errors.As(me.Err, &amp;rj) </span>{
+                        <span class="cov8" title="1">errors.As(err, &amp;rj)
+</span>                }
+                <span class="cov8" title="1">if rj != nil </span>{
+                        <span class="cov8" title="1">if raw := rj.RawJSON(); raw != "" </span>{
+                                <span class="cov8" title="1">if (me.Status == 0 || me.Status == 200) &amp;&amp; IsStreamContextRejectionEnvelope(raw) </span>{
+                                        <span class="cov8" title="1">return IsHTTPContextOverflow(400, raw+" "+body)
+</span>                                }
+                                <span class="cov8" title="1">body = raw + " " + body</span>
+                        }
+                }
+                <span class="cov8" title="1">return IsHTTPContextOverflow(me.Status, body)</span>
+        }
+        <span class="cov8" title="1">var rj rawJSONProviderError
+        if errors.As(err, &amp;rj) </span>{
+                <span class="cov8" title="1">if raw := rj.RawJSON(); raw != "" &amp;&amp; IsStreamContextRejectionEnvelope(raw) </span>{
+                        <span class="cov8" title="1">status := 0
+                        var statusErr interface{ StatusCode() int }
+                        if errors.As(err, &amp;statusErr) </span>{
+                                <span class="cov8" title="1">status = statusErr.StatusCode()
+</span>                        }
+                        <span class="cov8" title="1">if status == 0 || status == 200 </span>{
+                                <span class="cov8" title="1">status = 400
+</span>                        }
+                        <span class="cov8" title="1">return IsHTTPContextOverflow(status, raw+" "+err.Error())</span>
+                }
+        }
+        <span class="cov8" title="1">text := strings.TrimPrefix(err.Error(), "afopenai: ")
+        raw, ok := strings.CutPrefix(text, "received error while streaming: ")
+        if !ok || !IsStreamContextRejectionEnvelope(raw) </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="1">return IsHTTPContextOverflow(400, raw)</span>
+}
+
+// IsUnstructuredContextRejection reports whether a bodyless HTTP 400 on a very
+// large outgoing request (&gt;= minChars) should be treated as a likely context
+// rejection.
+func IsUnstructuredContextRejection(status int, rawJSON, code, message string, requestChars, minChars int) bool {
+        <span class="cov8" title="1">if requestChars &lt; minChars || status != 400 </span>{
+                <span class="cov8" title="1">return false
+</span>        }
+        <span class="cov8" title="1">return strings.TrimSpace(rawJSON) == "" &amp;&amp;
+                strings.TrimSpace(code) == "" &amp;&amp;
+                strings.TrimSpace(message) == ""</span>
+}
+</pre>
+		
+		<pre class="file" id="file79" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
 // or any gateway that speaks it, through the official OpenAI Go SDK. Model
 // implements afagent.Model:
 //
@@ -27655,7 +29423,7 @@ func apiError(err error) error {
 }
 </pre>
 		
-		<pre class="file" id="file77" style="display: none">package afopenai
+		<pre class="file" id="file80" style="display: none">package afopenai
 
 import (
         "context"
@@ -28083,7 +29851,7 @@ func responsesResult(r *responses.Response) (afagent.Response, error) {
 }
 </pre>
 		
-		<pre class="file" id="file78" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
+		<pre class="file" id="file81" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
 // transcripts, and an inbox of messages waiting for a thread's agent, sent by
 // users or by other agents. Everything an agent run needs survives a restart,
 // so any server can pick a thread up.
@@ -28340,7 +30108,7 @@ func sameStart(msgs, prefix []afagent.Message) bool {
 }
 </pre>
 		
-		<pre class="file" id="file79" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
+		<pre class="file" id="file82" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
 // expects. Run it against an adapter's test database:
 //
 //        func TestStore(t *testing.T) {
@@ -28788,7 +30556,7 @@ func sameJSON(data []byte, want string) bool {
 </span>}
 </pre>
 		
-		<pre class="file" id="file80" style="display: none">package afthread
+		<pre class="file" id="file83" style="display: none">package afthread
 
 import (
         "context"
@@ -29174,7 +30942,7 @@ func (m *Memory) Inbox(owner, id string) []Incoming {
 }
 </pre>
 		
-		<pre class="file" id="file81" style="display: none">package afthread
+		<pre class="file" id="file84" style="display: none">package afthread
 
 import (
         "context"
@@ -29297,7 +31065,7 @@ func (m *Messenger) List(ctx context.Context) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file82" style="display: none">package afthread
+		<pre class="file" id="file85" style="display: none">package afthread
 
 import (
         "context"
@@ -29440,7 +31208,7 @@ func errString(err error) string {
 }
 </pre>
 		
-		<pre class="file" id="file83" style="display: none">package afthread
+		<pre class="file" id="file86" style="display: none">package afthread
 
 import (
         "context"
@@ -30073,7 +31841,7 @@ func clientRunEvent(e RunEvent) (RunEventView, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file84" style="display: none">package afthread
+		<pre class="file" id="file87" style="display: none">package afthread
 
 import (
         "context"
@@ -30312,7 +32080,7 @@ func renew(ctx context.Context, cancel context.CancelCauseFunc, locker Locker, o
 }
 </pre>
 		
-		<pre class="file" id="file85" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file88" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -30741,7 +32509,7 @@ func (e *Error) Error() string { <span class="cov0" title="0">return e.Msg }</sp
 func (e *Error) Unwrap() error { <span class="cov0" title="0">return e.Err }</span>
 </pre>
 		
-		<pre class="file" id="file86" style="display: none">package aftool
+		<pre class="file" id="file89" style="display: none">package aftool
 
 import (
         "bytes"
@@ -31067,7 +32835,7 @@ func copyJSONValue(value any) (any, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file87" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file90" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
