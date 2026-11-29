@@ -91,7 +91,7 @@
 				
 				<option value="file17">github.com/omniaura/agentflow/cmd/af/upgrade/upgrade.go (74.2%)</option>
 				
-				<option value="file18">github.com/omniaura/agentflow/examples/agent/support_af.go (66.4%)</option>
+				<option value="file18">github.com/omniaura/agentflow/examples/agent/support_af.go (64.8%)</option>
 				
 				<option value="file19">github.com/omniaura/agentflow/examples/api-docs/api-generator_af.go (0.0%)</option>
 				
@@ -191,37 +191,45 @@
 				
 				<option value="file67">github.com/omniaura/agentflow/runtime/afagent/loopdetect.go (100.0%)</option>
 				
-				<option value="file68">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (91.3%)</option>
+				<option value="file68">github.com/omniaura/agentflow/runtime/afanthropic/afanthropic.go (90.7%)</option>
 				
-				<option value="file69">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (85.4%)</option>
+				<option value="file69">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (85.3%)</option>
 				
-				<option value="file70">github.com/omniaura/agentflow/runtime/afcompact/workspace.go (79.6%)</option>
+				<option value="file70">github.com/omniaura/agentflow/runtime/afcompact/bound.go (91.2%)</option>
 				
-				<option value="file71">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.9%)</option>
+				<option value="file71">github.com/omniaura/agentflow/runtime/afcompact/budget.go (100.0%)</option>
 				
-				<option value="file72">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (84.7%)</option>
+				<option value="file72">github.com/omniaura/agentflow/runtime/afcompact/prune.go (93.2%)</option>
 				
-				<option value="file73">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (89.0%)</option>
+				<option value="file73">github.com/omniaura/agentflow/runtime/afcompact/workspace.go (79.6%)</option>
 				
-				<option value="file74">github.com/omniaura/agentflow/runtime/afopenai/responses.go (87.9%)</option>
+				<option value="file74">github.com/omniaura/agentflow/runtime/afhttp/afhttp.go (93.9%)</option>
 				
-				<option value="file75">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.2%)</option>
+				<option value="file75">github.com/omniaura/agentflow/runtime/afmodel/afmodel.go (82.3%)</option>
 				
-				<option value="file76">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
+				<option value="file76">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (86.8%)</option>
 				
-				<option value="file77">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
+				<option value="file77">github.com/omniaura/agentflow/runtime/afopenai/responses.go (87.1%)</option>
 				
-				<option value="file78">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
+				<option value="file78">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.2%)</option>
 				
-				<option value="file79">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
+				<option value="file79">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
 				
-				<option value="file80">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
+				<option value="file80">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
 				
-				<option value="file81">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
+				<option value="file81">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
 				
-				<option value="file82">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				<option value="file82">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
 				
-				<option value="file83">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file83">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
+				
+				<option value="file84">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
+				
+				<option value="file85">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				
+				<option value="file86">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
+				
+				<option value="file87">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -3436,6 +3444,9 @@ func (a *SupportAgent) AsTool(system *Support) func(ctx context.Context, task st
                 if err != nil </span>{
                         <span class="cov0" title="0">return "", err
 </span>                }
+                <span class="cov0" title="0">if res.StopReason != "" </span>{
+                        <span class="cov0" title="0">return "", fmt.Errorf("agent stopped: %s", res.StopReason)
+</span>                }
                 <span class="cov0" title="0">return res.Final, nil</span>
         }
 }
@@ -3650,6 +3661,9 @@ func (a *TriagerAgent) AsTool(system *Support) func(ctx context.Context, task st
                 <span class="cov8" title="1">res, err := a.Run(ctx, system, afagent.Message{Role: afagent.User, Content: task})
                 if err != nil </span>{
                         <span class="cov0" title="0">return "", err
+</span>                }
+                <span class="cov8" title="1">if res.StopReason != "" </span>{
+                        <span class="cov0" title="0">return "", fmt.Errorf("agent stopped: %s", res.StopReason)
 </span>                }
                 <span class="cov8" title="1">b, err := json.Marshal(res.Output)
                 return string(b), err</span>
@@ -3961,6 +3975,9 @@ func (a *TrackerAgent) AsTool(system *Support) func(ctx context.Context, task st
                 if err != nil </span>{
                         <span class="cov0" title="0">return "", err
 </span>                }
+                <span class="cov8" title="1">if res.StopReason != "" </span>{
+                        <span class="cov0" title="0">return "", fmt.Errorf("agent stopped: %s", res.StopReason)
+</span>                }
                 <span class="cov8" title="1">return res.Final, nil</span>
         }
 }
@@ -4168,6 +4185,9 @@ func (a *ConciergeAgent) AsTool(system *Support) func(ctx context.Context, task 
                 if err != nil </span>{
                         <span class="cov0" title="0">return "", err
 </span>                }
+                <span class="cov0" title="0">if res.StopReason != "" </span>{
+                        <span class="cov0" title="0">return "", fmt.Errorf("agent stopped: %s", res.StopReason)
+</span>                }
                 <span class="cov0" title="0">return res.Final, nil</span>
         }
 }
@@ -4370,6 +4390,9 @@ func (a *CoordinatorAgent) AsTool(system *Support) func(ctx context.Context, tas
                 <span class="cov0" title="0">res, err := a.Run(ctx, system, afagent.Message{Role: afagent.User, Content: task})
                 if err != nil </span>{
                         <span class="cov0" title="0">return "", err
+</span>                }
+                <span class="cov0" title="0">if res.StopReason != "" </span>{
+                        <span class="cov0" title="0">return "", fmt.Errorf("agent stopped: %s", res.StopReason)
 </span>                }
                 <span class="cov0" title="0">return res.Final, nil</span>
         }
@@ -12752,7 +12775,8 @@ func genAgentAsTool(buf *bytes.Buffer, a *decl.Agent, name, system string, retur
                 <span class="cov8" title="1">buf.WriteString(", the\n// decoded output as JSON")
 </span>        }
         <span class="cov8" title="1">buf.WriteString(".\n")
-        fmt.Fprintf(buf, "func (a *%sAgent) AsTool(%s) func(ctx context.Context, task string) (string, error) {\nreturn func(ctx context.Context, task string) (string, error) {\nctx, err := afagent.Nest(ctx)\nif err != nil {\nreturn \"\", err\n}\nres, err := a.Run(ctx, %safagent.Message{Role: afagent.User, Content: task})\nif err != nil {\nreturn \"\", err\n}\n", name, param, arg)
+        imports["fmt"] = true
+        fmt.Fprintf(buf, "func (a *%sAgent) AsTool(%s) func(ctx context.Context, task string) (string, error) {\nreturn func(ctx context.Context, task string) (string, error) {\nctx, err := afagent.Nest(ctx)\nif err != nil {\nreturn \"\", err\n}\nres, err := a.Run(ctx, %safagent.Message{Role: afagent.User, Content: task})\nif err != nil {\nreturn \"\", err\n}\nif res.StopReason != \"\" {\nreturn \"\", fmt.Errorf(\"agent stopped: %%s\", res.StopReason)\n}\n", name, param, arg)
         if returns != nil </span>{
                 <span class="cov8" title="1">buf.WriteString("b, err := json.Marshal(res.Output)\n")
 </span>        }
@@ -23873,14 +23897,16 @@ func (l *Loop) Run(ctx context.Context, messages []Message) (Result, error) {
                                 <span class="cov8" title="1">mu.Lock()
                                 defer mu.Unlock()
                                 if !closed </span>{
-                                        <span class="cov8" title="1">l.emit(Event{Kind: ReasoningDelta, Turn: turn, Text: text})
+                                        <span class="cov8" title="1">streamedOutput = true
+                                        l.emit(Event{Kind: ReasoningDelta, Turn: turn, Text: text})
 </span>                                }
                         }
                         <span class="cov8" title="1">req.OnReasoningDone = func() </span>{
                                 <span class="cov8" title="1">mu.Lock()
                                 defer mu.Unlock()
                                 if !closed </span>{
-                                        <span class="cov8" title="1">l.emit(Event{Kind: ReasoningDone, Turn: turn})
+                                        <span class="cov8" title="1">streamedOutput = true
+                                        l.emit(Event{Kind: ReasoningDone, Turn: turn})
 </span>                                }
                         }
                         <span class="cov8" title="1">req.OnToolCallDelta = func(id, name, argsDelta string) </span>{
@@ -24478,14 +24504,26 @@ func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Resp
 </span>        }
         <span class="cov8" title="1">stream := client.Messages.NewStreaming(ctx, params)
         defer stream.Close()
+        type blockInfo struct {
+                kind, id, name string
+</span>        }
+        <span class="cov8" title="1">blocks := map[int64]blockInfo{}
         var msg anthropic.Message
         for stream.Next() </span>{
                 <span class="cov8" title="1">event := stream.Current()
                 if err := msg.Accumulate(event); err != nil </span>{
-                        <span class="cov0" title="0">return afagent.Response{}, fmt.Errorf("afanthropic: %w", err)
+                        <span class="cov0" title="0">return partialResponse(msg), fmt.Errorf("afanthropic: %w", err)
 </span>                }
-                <span class="cov8" title="1">if d, ok := event.AsAny().(anthropic.ContentBlockDeltaEvent); ok </span>{
-                        <span class="cov8" title="1">switch t := d.Delta.AsAny().(type) </span>{
+                <span class="cov8" title="1">switch ev := event.AsAny().(type) </span>{
+                case anthropic.ContentBlockStartEvent:
+                        <span class="cov8" title="1">info := blockInfo{kind: ev.ContentBlock.Type}
+                        if ev.ContentBlock.Type == "tool_use" </span>{
+                                <span class="cov8" title="1">info.id = ev.ContentBlock.ID
+                                info.name = ev.ContentBlock.Name
+</span>                        }
+                        <span class="cov8" title="1">blocks[ev.Index] = info</span>
+                case anthropic.ContentBlockDeltaEvent:
+                        <span class="cov8" title="1">switch t := ev.Delta.AsAny().(type) </span>{
                         case anthropic.TextDelta:
                                 <span class="cov8" title="1">if req.OnText != nil </span>{
                                         <span class="cov8" title="1">req.OnText(t.Text)
@@ -24494,13 +24532,61 @@ func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Resp
                                 <span class="cov8" title="1">if req.OnReasoning != nil </span>{
                                         <span class="cov8" title="1">req.OnReasoning(t.Thinking)
 </span>                                }
+                        case anthropic.InputJSONDelta:
+                                <span class="cov8" title="1">if req.OnToolCallDelta != nil </span>{
+                                        <span class="cov8" title="1">b := blocks[ev.Index]
+                                        req.OnToolCallDelta(b.id, b.name, t.PartialJSON)
+</span>                                }
+                        }
+                case anthropic.ContentBlockStopEvent:
+                        <span class="cov8" title="1">b := blocks[ev.Index]
+                        switch b.kind </span>{
+                        case "thinking":
+                                <span class="cov8" title="1">if req.OnReasoningDone != nil </span>{
+                                        <span class="cov8" title="1">req.OnReasoningDone()
+</span>                                }
+                        case "tool_use":
+                                <span class="cov8" title="1">if req.OnToolCallDone != nil </span>{
+                                        <span class="cov8" title="1">req.OnToolCallDone(b.id, b.name)
+</span>                                }
                         }
                 }
         }
         <span class="cov8" title="1">if err := stream.Err(); err != nil </span>{
-                <span class="cov8" title="1">return afagent.Response{}, apiError(err)
+                <span class="cov8" title="1">return partialResponse(msg), apiError(err)
 </span>        }
         <span class="cov8" title="1">return response(msg)</span>
+}
+
+func partialResponse(msg anthropic.Message) afagent.Response {
+        <span class="cov8" title="1">u := msg.Usage
+        resp := afagent.Response{
+                FinishReason: string(msg.StopReason),
+                Usage: afagent.Usage{
+                        InputTokens:              int(u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens),
+                        CachedInputTokens:        int(u.CacheReadInputTokens),
+                        CacheCreationInputTokens: int(u.CacheCreationInputTokens),
+                        OutputTokens:             int(u.OutputTokens),
+                },
+</span>        }
+        <span class="cov8" title="1">var text []string
+        var calls []afagent.ToolCall
+        for _, block := range msg.Content </span>{
+                <span class="cov0" title="0">switch b := block.AsAny().(type) </span>{
+                case anthropic.TextBlock:
+                        <span class="cov0" title="0">text = append(text, b.Text)</span>
+                case anthropic.ToolUseBlock:
+                        <span class="cov0" title="0">calls = append(calls, afagent.ToolCall{ID: b.ID, Name: b.Name, Arguments: string(b.Input)})</span>
+                }
+        }
+        <span class="cov8" title="1">if len(text) &gt; 0 || len(calls) &gt; 0 </span>{
+                <span class="cov0" title="0">resp.Message = afagent.Message{
+                        Role:      afagent.Assistant,
+                        Content:   strings.Join(text, ""),
+                        ToolCalls: calls,
+</span>                }
+        }
+        <span class="cov8" title="1">return resp</span>
 }
 
 func (m *Model) params(req afagent.Request) (anthropic.MessageNewParams, error) {
@@ -25138,9 +25224,14 @@ func truncateToolMessage(m afagent.Message, head int) (afagent.Message, bool) {
 // their first head characters, except the last keep results, which stay
 // whole. It changes nothing else, and never the msgs passed in.
 func Microcompact(msgs []afagent.Message, keep, head int) []afagent.Message {
-        <span class="cov8" title="1">out := append([]afagent.Message(nil), msgs...)
+        <span class="cov8" title="1">return microcompactFrom(msgs, keep, head, 0)
+</span>}
+
+func microcompactFrom(msgs []afagent.Message, keep, head, from int) []afagent.Message {
+        <span class="cov8" title="1">from = min(max(from, 0), len(msgs))
+        out := append([]afagent.Message(nil), msgs...)
         seen := 0
-        for i := len(out) - 1; i &gt;= 0; i-- </span>{
+        for i := len(out) - 1; i &gt;= from; i-- </span>{
                 <span class="cov8" title="1">if out[i].Role != afagent.Tool </span>{
                         <span class="cov8" title="1">continue</span>
                 }
@@ -25158,12 +25249,17 @@ func Microcompact(msgs []afagent.Message, keep, head int) []afagent.Message {
 // assistant tool-call rounds down to their first head characters, keeping
 // complete recent parallel rounds intact. It never mutates msgs.
 func MicrocompactRounds(msgs []afagent.Message, keepRounds, head int) []afagent.Message {
-        <span class="cov8" title="1">if keepRounds &lt;= 0 </span>{
-                <span class="cov0" title="0">return Microcompact(msgs, 0, head)
+        <span class="cov8" title="1">return microcompactRoundsFrom(msgs, keepRounds, head, 0)
+</span>}
+
+func microcompactRoundsFrom(msgs []afagent.Message, keepRounds, head, from int) []afagent.Message {
+        <span class="cov8" title="1">from = min(max(from, 0), len(msgs))
+        if keepRounds &lt;= 0 </span>{
+                <span class="cov0" title="0">return microcompactFrom(msgs, 0, head, from)
 </span>        }
         <span class="cov8" title="1">rounds := 0
         keepFrom := len(msgs)
-        for i := len(msgs) - 1; i &gt;= 0; i-- </span>{
+        for i := len(msgs) - 1; i &gt;= from; i-- </span>{
                 <span class="cov8" title="1">if msgs[i].Role == afagent.Assistant &amp;&amp; len(msgs[i].ToolCalls) &gt; 0 </span>{
                         <span class="cov8" title="1">rounds++
                         if rounds == keepRounds </span>{
@@ -25177,7 +25273,7 @@ func MicrocompactRounds(msgs []afagent.Message, keepRounds, head int) []afagent.
 </span>        }
         <span class="cov8" title="1">out := append([]afagent.Message(nil), msgs...)
         changed := false
-        for i := range keepFrom </span>{
+        for i := from; i &lt; keepFrom; i++ </span>{
                 <span class="cov8" title="1">if out[i].Role != afagent.Tool </span>{
                         <span class="cov8" title="1">continue</span>
                 }
@@ -25197,7 +25293,12 @@ func MicrocompactRounds(msgs []afagent.Message, keepRounds, head int) []afagent.
 // Tool messages (both Content and PartText Parts) with a short placeholder. It
 // never mutates msgs and reports whether any message changed.
 func StripEncoded(msgs []afagent.Message, minChars int) ([]afagent.Message, bool) {
-        <span class="cov8" title="1">if minChars &lt;= 0 </span>{
+        <span class="cov8" title="1">return stripEncodedFrom(msgs, minChars, 0)
+</span>}
+
+func stripEncodedFrom(msgs []afagent.Message, minChars, from int) ([]afagent.Message, bool) {
+        <span class="cov8" title="1">from = min(max(from, 0), len(msgs))
+        if minChars &lt;= 0 </span>{
                 <span class="cov0" title="0">minChars = DefaultStripEncodedMin
 </span>        }
         <span class="cov8" title="1">replace := func(text string) string </span>{
@@ -25213,8 +25314,9 @@ func StripEncoded(msgs []afagent.Message, minChars int) ([]afagent.Message, bool
         }
         <span class="cov8" title="1">out := msgs
         copied := false
-        for i, m := range msgs </span>{
-                <span class="cov8" title="1">if m.Role != afagent.User &amp;&amp; m.Role != afagent.Tool </span>{
+        for i := from; i &lt; len(msgs); i++ </span>{
+                <span class="cov8" title="1">m := msgs[i]
+                if m.Role != afagent.User &amp;&amp; m.Role != afagent.Tool </span>{
                         <span class="cov8" title="1">continue</span>
                 }
                 <span class="cov8" title="1">stripped := replace(m.Content)
@@ -25291,19 +25393,31 @@ const SourceSummary = "summary"
 // result, so it may keep more than keep messages. It returns msgs as they
 // are when there is nothing to fold.
 func Fold(ctx context.Context, msgs []afagent.Message, keep int, summarize Summarizer) ([]afagent.Message, error) {
+        <span class="cov8" title="1">return foldFrom(ctx, msgs, keep, 1, summarize)
+</span>}
+
+func foldFrom(ctx context.Context, msgs []afagent.Message, keep, prefix int, summarize Summarizer) ([]afagent.Message, error) {
+        <span class="cov8" title="1">prefix = min(max(prefix, 1), len(msgs))
+</span>        // Never split an assistant tool-call message in the preserved prefix from
+        // its matching tool results: advance prefix past any trailing Tool messages.
+        <span class="cov8" title="1">for prefix &lt; len(msgs) &amp;&amp; msgs[prefix].Role == afagent.Tool </span>{
+                <span class="cov8" title="1">prefix++
+</span>        }
         <span class="cov8" title="1">start := len(msgs) - keep
 </span>        // Move the cut back to a message that doesn't answer a tool call.
-        <span class="cov8" title="1">for start &gt; 1 &amp;&amp; msgs[start].Role == afagent.Tool </span>{
+        <span class="cov8" title="1">for start &gt; prefix &amp;&amp; msgs[start].Role == afagent.Tool </span>{
                 <span class="cov8" title="1">start--
 </span>        }
-        <span class="cov8" title="1">if start &lt;= 1 </span>{
+        <span class="cov8" title="1">if start &lt;= prefix </span>{
                 <span class="cov8" title="1">return msgs, nil
 </span>        }
-        <span class="cov8" title="1">summary, err := summarize(ctx, msgs[1:start])
+        <span class="cov8" title="1">summary, err := summarize(ctx, msgs[prefix:start])
         if err != nil </span>{
                 <span class="cov8" title="1">return nil, err
 </span>        }
-        <span class="cov8" title="1">out := []afagent.Message{msgs[0], {Role: afagent.User, Content: SummaryPrefix + summary, Source: SourceSummary}}
+        <span class="cov8" title="1">out := make([]afagent.Message, 0, prefix+1+len(msgs)-start)
+        out = append(out, msgs[:prefix]...)
+        out = append(out, afagent.Message{Role: afagent.User, Content: SummaryPrefix + summary, Source: SourceSummary})
         return append(out, msgs[start:]...), nil</span>
 }
 
@@ -25340,10 +25454,15 @@ const DigestPrefix = "[Condensed from a %d-character result, in %d parts]\n"
 // so the agent keeps what the results said, unlike Microcompact. A chunk
 // that fails fails the whole digest.
 func Digest(ctx context.Context, msgs []afagent.Message, over, chunk, concurrency int, summarize ChunkSummarizer) ([]afagent.Message, error) {
+        <span class="cov8" title="1">return digestWithOptions(ctx, msgs, over, chunk, concurrency, 0, 0, nil, summarize)
+</span>}
+
+func digestWithOptions(ctx context.Context, msgs []afagent.Message, over, chunk, concurrency, from, maxSplits int, shouldSplit func(error) bool, summarize ChunkSummarizer) ([]afagent.Message, error) {
         <span class="cov8" title="1">if chunk &lt;= 0 </span>{
                 <span class="cov8" title="1">return nil, fmt.Errorf("afcompact: Digest needs a positive chunk size, got %d", chunk)
 </span>        }
-        <span class="cov8" title="1">calls := map[string]afagent.ToolCall{}
+        <span class="cov8" title="1">from = min(max(from, 0), len(msgs))
+        calls := map[string]afagent.ToolCall{}
         type job struct {
                 msg, part int
                 text      string
@@ -25354,6 +25473,9 @@ func Digest(ctx context.Context, msgs []afagent.Message, over, chunk, concurrenc
                 <span class="cov8" title="1">for _, c := range m.ToolCalls </span>{
                         <span class="cov8" title="1">calls[c.ID] = c
 </span>                }
+                <span class="cov8" title="1">if i &lt; from </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
                 // Size alone decides: a condensed result is short, so it isn't
                 // condensed again unless it is still over.
                 <span class="cov8" title="1">if m.Role != afagent.Tool || utf8.RuneCountInString(m.Content) &lt;= over </span>{
@@ -25392,7 +25514,7 @@ func Digest(ctx context.Context, msgs []afagent.Message, over, chunk, concurrenc
                                         <span class="cov0" title="0">fail(err)
                                         continue</span>
                                 }
-                                <span class="cov8" title="1">out, err := summarize(ctx, calls[msgs[j.msg].ToolCallID], j.part+1, len(parts[j.msg]), j.text)
+                                <span class="cov8" title="1">out, err := summarizeChunkWithSplits(ctx, calls[msgs[j.msg].ToolCallID], j.part+1, len(parts[j.msg]), j.text, maxSplits, maxSplits &gt; 0, shouldSplit, summarize)
                                 if err != nil </span>{
                                         <span class="cov8" title="1">fail(err)
                                         continue</span>
@@ -25430,6 +25552,50 @@ func Digest(ctx context.Context, msgs []afagent.Message, over, chunk, concurrenc
                 <span class="cov8" title="1">out[i].Content = fmt.Sprintf(DigestPrefix, utf8.RuneCountInString(msgs[i].Content), len(ps)) + strings.Join(ps, "\n")
 </span>        }
         <span class="cov8" title="1">return out, nil</span>
+}
+
+func summarizeChunkWithSplits(ctx context.Context, call afagent.ToolCall, part, parts int, text string, splits int, rejectEmpty bool, shouldSplit func(error) bool, summarize ChunkSummarizer) (string, error) {
+        <span class="cov8" title="1">out, err := summarize(ctx, call, part, parts, text)
+        if err == nil </span>{
+                <span class="cov8" title="1">if strings.TrimSpace(out) != "" || !rejectEmpty </span>{
+                        <span class="cov8" title="1">return out, nil
+</span>                }
+                <span class="cov8" title="1">if ctxErr := ctx.Err(); ctxErr != nil </span>{
+                        <span class="cov0" title="0">return "", ctxErr
+</span>                }
+                <span class="cov8" title="1">if splits &lt;= 0 </span>{
+                        <span class="cov8" title="1">return "", errors.New("afcompact: the chunk summary is empty")
+</span>                }
+        } else {
+                <span class="cov8" title="1">if ctx.Err() != nil || splits &lt;= 0 </span>{
+                        <span class="cov8" title="1">return "", err
+</span>                }
+                <span class="cov8" title="1">if shouldSplit != nil &amp;&amp; !shouldSplit(err) </span>{
+                        <span class="cov8" title="1">return "", err
+</span>                }
+        }
+        <span class="cov8" title="1">if len(text) &lt;= 1 </span>{
+                <span class="cov0" title="0">if err != nil </span>{
+                        <span class="cov0" title="0">return "", err
+</span>                }
+                <span class="cov0" title="0">return "", errors.New("afcompact: the chunk summary is empty")</span>
+        }
+        <span class="cov8" title="1">mid := UTF8Prefix(text, len(text)/2)
+        if mid == 0 || mid == len(text) </span>{
+                <span class="cov0" title="0">if err != nil </span>{
+                        <span class="cov0" title="0">return "", err
+</span>                }
+                <span class="cov0" title="0">return "", errors.New("afcompact: the chunk summary is empty")</span>
+        }
+        <span class="cov8" title="1">left, lerr := summarizeChunkWithSplits(ctx, call, part, parts, text[:mid], splits-1, rejectEmpty, shouldSplit, summarize)
+        if lerr != nil </span>{
+                <span class="cov8" title="1">return "", lerr
+</span>        }
+        <span class="cov8" title="1">right, rerr := summarizeChunkWithSplits(ctx, call, part, parts, text[mid:], splits-1, rejectEmpty, shouldSplit, summarize)
+        if rerr != nil </span>{
+                <span class="cov0" title="0">return "", rerr
+</span>        }
+        <span class="cov8" title="1">return left + "\n\n" + right, nil</span>
 }
 
 // split cuts s into pieces of at most n characters, at a line break in the
@@ -25497,6 +25663,19 @@ type Compactor struct {
         DigestUser      bool
         DigestHead      int
         MaxDigestRounds int
+        // PreservePrefix, when above 0, leaves the first PreservePrefix messages
+        // untouched by every compaction stage (Microcompact, StripEncoded, Digest,
+        // and Fold), so turn-local compaction can protect prior conversation
+        // history and the current user message.
+        PreservePrefix int
+        // MaxSplitDepth, when above 0, halves a chunk up to MaxSplitDepth times
+        // when SummarizeChunk returns empty text or a retryable error.
+        MaxSplitDepth int
+        // ShouldSplit, when set alongside MaxSplitDepth, chooses whether a non-nil
+        // SummarizeChunk error should trigger halving (for example, to avoid
+        // splitting on budget or fatal errors). When nil, any non-context error
+        // triggers halving.
+        ShouldSplit func(error) bool
         // OnCompact, when set, is told each stage that ran, as "microcompact",
         // "strip", "digest", or "fold", with the estimate before and after.
         OnCompact func(stage string, before, after int)
@@ -25531,7 +25710,13 @@ func (c *Compactor) BeforeTurn(ctx context.Context, turn int, msgs []afagent.Mes
                 <span class="cov8" title="1">return msgs, nil
 </span>        }
         <span class="cov8" title="1">keepResults, keepMessages, head := or(c.KeepResults, 4), or(c.KeepMessages, 6), or(c.Head, 200)
-        compacted := msgs
+        prefix := min(max(c.PreservePrefix, 0), len(msgs))
+</span>        // Never split an assistant tool-call message in the preserved prefix from
+        // its matching tool results across any compaction stage.
+        <span class="cov8" title="1">for prefix &gt; 0 &amp;&amp; prefix &lt; len(msgs) &amp;&amp; msgs[prefix].Role == afagent.Tool </span>{
+                <span class="cov0" title="0">prefix++
+</span>        }
+        <span class="cov8" title="1">compacted := msgs
         try := func(stage string, next []afagent.Message) </span>{
                 <span class="cov8" title="1">if after := c.estimate(next); after &lt; size </span>{
                         <span class="cov8" title="1">c.report(stage, size, after)
@@ -25540,13 +25725,13 @@ func (c *Compactor) BeforeTurn(ctx context.Context, turn int, msgs []afagent.Mes
         }
         <span class="cov8" title="1">if size &gt; limit </span>{
                 <span class="cov8" title="1">if c.KeepRounds &gt; 0 </span>{
-                        <span class="cov0" title="0">try("microcompact", MicrocompactRounds(compacted, c.KeepRounds, head))
+                        <span class="cov8" title="1">try("microcompact", microcompactRoundsFrom(compacted, c.KeepRounds, head, prefix))
 </span>                } else {
-                        <span class="cov8" title="1">try("microcompact", Microcompact(compacted, keepResults, head))
+                        <span class="cov8" title="1">try("microcompact", microcompactFrom(compacted, keepResults, head, prefix))
 </span>                }
         }
         <span class="cov8" title="1">if size &gt; limit &amp;&amp; c.StripEncodedMin &gt; 0 </span>{
-                <span class="cov8" title="1">if stripped, ok := StripEncoded(compacted, c.StripEncodedMin); ok </span>{
+                <span class="cov8" title="1">if stripped, ok := stripEncodedFrom(compacted, c.StripEncodedMin, prefix); ok </span>{
                         <span class="cov0" title="0">try("strip", stripped)
 </span>                }
         }
@@ -25554,13 +25739,13 @@ func (c *Compactor) BeforeTurn(ctx context.Context, turn int, msgs []afagent.Mes
         // them in parallel chunks rather than clearing them.
         <span class="cov8" title="1">if size &gt; limit &amp;&amp; c.SummarizeChunk != nil </span>{
                 <span class="cov8" title="1">over, chunk, conc := or(c.DigestOver, 8000), or(c.Chunk, 6000), or(c.Concurrency, 4)
-                digested, err := Digest(ctx, compacted, over, chunk, conc, c.SummarizeChunk)
+                digested, err := digestWithOptions(ctx, compacted, over, chunk, conc, prefix, c.MaxSplitDepth, c.ShouldSplit, c.SummarizeChunk)
                 if err != nil </span>{
-                        <span class="cov0" title="0">return nil, err
+                        <span class="cov8" title="1">return nil, err
 </span>                }
                 <span class="cov8" title="1">try("digest", digested)
                 if size &gt; limit &amp;&amp; c.DigestUser </span>{
-                        <span class="cov8" title="1">digestedUser, err := c.digestUserMessages(ctx, compacted, over, chunk, conc, limit)
+                        <span class="cov8" title="1">digestedUser, err := c.digestUserMessages(ctx, compacted, over, chunk, conc, limit, prefix)
                         if err != nil </span>{
                                 <span class="cov8" title="1">return nil, err
 </span>                        }
@@ -25568,14 +25753,15 @@ func (c *Compactor) BeforeTurn(ctx context.Context, turn int, msgs []afagent.Mes
                 }
         }
         <span class="cov8" title="1">if size &gt; limit </span>{
-                <span class="cov8" title="1">try("microcompact", Microcompact(compacted, 1, head))
+                <span class="cov8" title="1">try("microcompact", microcompactFrom(compacted, 1, head, prefix))
 </span>        }
         <span class="cov8" title="1">if c.Summarize != nil </span>{
-                <span class="cov8" title="1">for _, keep := range []int{keepMessages, 1} </span>{
+                <span class="cov8" title="1">foldPrefix := max(1, prefix)
+                for _, keep := range []int{keepMessages, 1} </span>{
                         <span class="cov8" title="1">if size &lt;= limit </span>{
                                 <span class="cov8" title="1">break</span>
                         }
-                        <span class="cov8" title="1">folded, err := Fold(ctx, compacted, keep, c.Summarize)
+                        <span class="cov8" title="1">folded, err := foldFrom(ctx, compacted, keep, foldPrefix, c.Summarize)
                         if err != nil </span>{
                                 <span class="cov8" title="1">return nil, err
 </span>                        }
@@ -25590,12 +25776,13 @@ func (c *Compactor) BeforeTurn(ctx context.Context, turn int, msgs []afagent.Mes
 
 // digestUserMessages condenses oversized User messages while preserving their
 // leading DigestHead runes (the task instructions) verbatim.
-func (c *Compactor) digestUserMessages(ctx context.Context, msgs []afagent.Message, over, chunk, concurrency, limit int) ([]afagent.Message, error) {
-        <span class="cov8" title="1">headChars := or(c.DigestHead, 4000)
+func (c *Compactor) digestUserMessages(ctx context.Context, msgs []afagent.Message, over, chunk, concurrency, limit, from int) ([]afagent.Message, error) {
+        <span class="cov8" title="1">from = min(max(from, 0), len(msgs))
+        headChars := or(c.DigestHead, 4000)
         rounds := or(c.MaxDigestRounds, 1)
         out := append([]afagent.Message(nil), msgs...)
         changed := false
-        for i := range out </span>{
+        for i := from; i &lt; len(out); i++ </span>{
                 <span class="cov8" title="1">if c.estimate(out) &lt;= limit </span>{
                         <span class="cov0" title="0">break</span>
                 }
@@ -25615,7 +25802,7 @@ func (c *Compactor) digestUserMessages(ctx context.Context, msgs []afagent.Messa
                                 <span class="cov0" title="0">break</span>
                         }
                         <span class="cov8" title="1">chunks := split(notes, chunk)
-                        condensed, err := digestChunks(ctx, afagent.ToolCall{Name: "user_input"}, chunks, concurrency, c.SummarizeChunk)
+                        condensed, err := digestChunks(ctx, afagent.ToolCall{Name: "user_input"}, chunks, concurrency, c.MaxSplitDepth, c.ShouldSplit, c.SummarizeChunk)
                         if err != nil </span>{
                                 <span class="cov8" title="1">return nil, err
 </span>                        }
@@ -25635,7 +25822,7 @@ func (c *Compactor) digestUserMessages(ctx context.Context, msgs []afagent.Messa
 }
 
 // digestChunks condenses chunks for a single message using concurrency workers.
-func digestChunks(ctx context.Context, call afagent.ToolCall, chunks []string, concurrency int, summarize ChunkSummarizer) ([]string, error) {
+func digestChunks(ctx context.Context, call afagent.ToolCall, chunks []string, concurrency, maxSplits int, shouldSplit func(error) bool, summarize ChunkSummarizer) ([]string, error) {
         <span class="cov8" title="1">if len(chunks) == 0 </span>{
                 <span class="cov0" title="0">return nil, nil
 </span>        }
@@ -25666,7 +25853,7 @@ func digestChunks(ctx context.Context, call afagent.ToolCall, chunks []string, c
                                         <span class="cov0" title="0">fail(err)
                                         continue</span>
                                 }
-                                <span class="cov8" title="1">out, err := summarize(ctx, call, j.part+1, len(chunks), j.text)
+                                <span class="cov8" title="1">out, err := summarizeChunkWithSplits(ctx, call, j.part+1, len(chunks), j.text, maxSplits, maxSplits &gt; 0, shouldSplit, summarize)
                                 if err != nil </span>{
                                         <span class="cov8" title="1">fail(err)
                                         continue</span>
@@ -25716,6 +25903,208 @@ func or(n, def int) int {
 </pre>
 		
 		<pre class="file" id="file70" style="display: none">package afcompact
+
+import (
+        "strings"
+        "unicode/utf8"
+)
+
+// HeadTail keeps the head and tail of content within roughly limit bytes,
+// with note(omitted) between them. One part in tailShare of the kept bytes
+// goes to the tail. note's length may depend on omitted only through its
+// digits; it is sized with len(content), an upper bound. Content that already
+// fits is returned unchanged.
+func HeadTail(content string, limit, tailShare int, note func(omitted int) string) string {
+        <span class="cov8" title="1">if limit &lt; 0 </span>{
+                <span class="cov0" title="0">limit = 0
+</span>        }
+        <span class="cov8" title="1">if len(content) &lt;= limit </span>{
+                <span class="cov8" title="1">return content
+</span>        }
+        <span class="cov8" title="1">if note == nil </span>{
+                <span class="cov0" title="0">note = func(int) string </span>{ <span class="cov0" title="0">return "" }</span>
+        }
+        <span class="cov8" title="1">tailShare = max(tailShare, 1)
+</span>        // Never keep more than there is, or the head and tail would overlap.
+        <span class="cov8" title="1">keep := min(max(limit-len(note(len(content))), 0), len(content))
+        tailN := keep / tailShare
+        headN := keep - tailN
+        head := content[:UTF8Prefix(content, headN)]
+        tail := content[UTF8Suffix(content, tailN):]
+        var b strings.Builder
+        b.Grow(len(head) + len(tail) + 256)
+        b.WriteString(head)
+        b.WriteString(note(len(content) - len(head) - len(tail)))
+        b.WriteString(tail)
+        return b.String()</span>
+}
+
+// UTF8Prefix is the largest index &lt;= n that starts a rune, so s[:i] is valid.
+func UTF8Prefix(s string, n int) int {
+        <span class="cov8" title="1">if n &lt;= 0 </span>{
+                <span class="cov8" title="1">return 0
+</span>        }
+        <span class="cov8" title="1">if n &gt;= len(s) </span>{
+                <span class="cov8" title="1">return len(s)
+</span>        }
+        <span class="cov8" title="1">for n &gt; 0 &amp;&amp; !utf8.RuneStart(s[n]) </span>{
+                <span class="cov8" title="1">n--
+</span>        }
+        <span class="cov8" title="1">return n</span>
+}
+
+// UTF8Suffix is the smallest index &gt;= len(s)-n that starts a rune, so s[i:]
+// is valid and at most n bytes long.
+func UTF8Suffix(s string, n int) int {
+        <span class="cov8" title="1">if n &lt;= 0 </span>{
+                <span class="cov8" title="1">return len(s)
+</span>        }
+        <span class="cov8" title="1">if n &gt;= len(s) </span>{
+                <span class="cov8" title="1">return 0
+</span>        }
+        <span class="cov8" title="1">i := len(s) - n
+        for i &lt; len(s) &amp;&amp; !utf8.RuneStart(s[i]) </span>{
+                <span class="cov8" title="1">i++
+</span>        }
+        <span class="cov8" title="1">return i</span>
+}
+</pre>
+		
+		<pre class="file" id="file71" style="display: none">package afcompact
+
+// DefaultWindowTokens is assumed when a model's context window is unknown. It
+// is deliberately small so an unknown model is compacted early rather than
+// overfilled.
+const DefaultWindowTokens = 128_000
+
+const (
+        millionWindowTokens = 1_000_000
+        millionWindowTarget = 200_000
+        largeWindowTarget   = 150_000
+)
+
+// WorkingBudget returns the target prompt token budget for a model whose
+// context window is window tokens: 200K for a million-token window, otherwise
+// half the window capped at 150K (400K -&gt; 150K, 200K -&gt; 100K, 128K -&gt; 64K).
+// A non-positive window is treated as DefaultWindowTokens.
+func WorkingBudget(window int) int {
+        <span class="cov8" title="1">if window &lt;= 0 </span>{
+                <span class="cov8" title="1">window = DefaultWindowTokens
+</span>        }
+        <span class="cov8" title="1">if window &gt;= millionWindowTokens </span>{
+                <span class="cov8" title="1">return millionWindowTarget
+</span>        }
+        <span class="cov8" title="1">return min(window/2, largeWindowTarget)</span>
+}
+</pre>
+		
+		<pre class="file" id="file72" style="display: none">package afcompact
+
+import (
+        "slices"
+        "strings"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+// PruneTools replaces the text of Tool messages (both Content and PartText
+// parts) whose originating tool call name matches match using
+// summarize(toolName, content). When keepLatestBatch is true, all matching
+// tool calls from the newest assistant message that invoked any matching tool
+// are left intact so the model keeps the most recent state while older results
+// shrink. It never mutates msgs and reports whether any message was changed.
+func PruneTools(msgs []afagent.Message, match func(toolName string) bool, keepLatestBatch bool, summarize func(toolName, content string) string) ([]afagent.Message, bool) {
+        <span class="cov8" title="1">if match == nil || summarize == nil || len(msgs) == 0 </span>{
+                <span class="cov0" title="0">return msgs, false
+</span>        }
+        <span class="cov8" title="1">matchedByID := make(map[string]string)
+        keptIDs := make(map[string]struct{})
+        foundLatest := false
+</span>
+        <span class="cov8" title="1">for i := len(msgs) - 1; i &gt;= 0; i-- </span>{
+                <span class="cov8" title="1">m := msgs[i]
+                if m.Role != afagent.Assistant || len(m.ToolCalls) == 0 </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">batchMatched := false
+                for _, tc := range m.ToolCalls </span>{
+                        <span class="cov8" title="1">if !match(tc.Name) </span>{
+                                <span class="cov8" title="1">continue</span>
+                        }
+                        <span class="cov8" title="1">matchedByID[tc.ID] = tc.Name
+                        if keepLatestBatch &amp;&amp; !foundLatest </span>{
+                                <span class="cov8" title="1">keptIDs[tc.ID] = struct{}{}
+                                batchMatched = true
+</span>                        }
+                }
+                <span class="cov8" title="1">if batchMatched </span>{
+                        <span class="cov8" title="1">foundLatest = true
+</span>                }
+        }
+        <span class="cov8" title="1">if len(matchedByID) &lt;= len(keptIDs) </span>{
+                <span class="cov0" title="0">return msgs, false
+</span>        }
+
+        <span class="cov8" title="1">var out []afagent.Message
+        for i, m := range msgs </span>{
+                <span class="cov8" title="1">if m.Role != afagent.Tool </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">toolName, ok := matchedByID[m.ToolCallID]
+                if !ok </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">if _, keep := keptIDs[m.ToolCallID]; keep </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">rawText, hasTextParts := toolMessageText(m)
+                next := summarize(toolName, rawText)
+                if next == rawText </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">if out == nil </span>{
+                        <span class="cov8" title="1">out = slices.Clone(msgs)
+</span>                }
+                <span class="cov8" title="1">out[i].Content = next
+                if hasTextParts </span>{
+                        <span class="cov8" title="1">var keptParts []afagent.Part
+                        for _, p := range m.Parts </span>{
+                                <span class="cov8" title="1">if p.Kind != afagent.PartText </span>{
+                                        <span class="cov8" title="1">keptParts = append(keptParts, p)
+</span>                                }
+                        }
+                        <span class="cov8" title="1">out[i].Parts = keptParts</span>
+                }
+        }
+        <span class="cov8" title="1">if out == nil </span>{
+                <span class="cov0" title="0">return msgs, false
+</span>        }
+        <span class="cov8" title="1">return out, true</span>
+}
+
+func toolMessageText(m afagent.Message) (string, bool) {
+        <span class="cov8" title="1">var hasTextParts bool
+        for _, p := range m.Parts </span>{
+                <span class="cov8" title="1">if p.Kind == afagent.PartText </span>{
+                        <span class="cov8" title="1">hasTextParts = true
+                        break</span>
+                }
+        }
+        <span class="cov8" title="1">if !hasTextParts </span>{
+                <span class="cov8" title="1">return m.Content, false
+</span>        }
+        <span class="cov8" title="1">var b strings.Builder
+        b.WriteString(m.Content)
+        for _, p := range m.Parts </span>{
+                <span class="cov8" title="1">if p.Kind == afagent.PartText </span>{
+                        <span class="cov8" title="1">b.WriteString(p.Text)
+</span>                }
+        }
+        <span class="cov8" title="1">return b.String(), true</span>
+}
+</pre>
+		
+		<pre class="file" id="file73" style="display: none">package afcompact
 
 import (
         "bytes"
@@ -26069,7 +26458,7 @@ func utf8Prefix(s string, maxBytes int) string {
 }
 </pre>
 		
-		<pre class="file" id="file71" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
+		<pre class="file" id="file74" style="display: none">// Package afhttp is the runtime for routes declared with .route in .af
 // files: strict request decoding, argument parsing, and JSON responses and
 // errors. Errors are go-kit errs errors (github.com/omniaura/go-kit/errs):
 // the client sees a factory's fixed message, code and fields, and the cause
@@ -26563,7 +26952,7 @@ func (s *EventStream) SendError(ctx context.Context, err error) error {
 </span>}
 </pre>
 		
-		<pre class="file" id="file72" style="display: none">// Package afmodel wraps afagent models with what an LLM gateway adds:
+		<pre class="file" id="file75" style="display: none">// Package afmodel wraps afagent models with what an LLM gateway adds:
 // retrying a provider that is rate limited or overloaded, falling back to
 // another provider, and metering each call for billing. The wrappers are
 // afagent.Models, so they compose with each other and with adapters:
@@ -26587,14 +26976,25 @@ package afmodel
 import (
         "context"
         "errors"
+        "fmt"
         "io"
         "net"
         "slices"
+        "sync"
         "sync/atomic"
         "time"
 
         "github.com/omniaura/agentflow/runtime/afagent"
         "github.com/omniaura/go-kit/errs"
+)
+
+var (
+        // ErrFirstChunkTimeout is returned by Watchdog when a model produces no
+        // stream output within firstChunkTimeout.
+        ErrFirstChunkTimeout = errors.New("first chunk timeout")
+        // ErrStreamStall is returned by Watchdog when a streaming model stops
+        // emitting chunks for stallTimeout.
+        ErrStreamStall = errors.New("stream stalled")
 )
 
 // statusOverloaded is the status Anthropic answers with when it is
@@ -26607,7 +27007,13 @@ const statusOverloaded = 529
 // a network failure reaching the provider. A canceled or expired context is not transient: the caller
 // gave up.
 func Transient(err error) bool {
-        <span class="cov8" title="1">if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) </span>{
+        <span class="cov8" title="1">if err == nil </span>{
+                <span class="cov8" title="1">return false
+</span>        }
+        <span class="cov8" title="1">if errors.Is(err, ErrFirstChunkTimeout) || errors.Is(err, ErrStreamStall) </span>{
+                <span class="cov8" title="1">return true
+</span>        }
+        <span class="cov8" title="1">if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) </span>{
                 <span class="cov8" title="1">return false
 </span>        }
         <span class="cov8" title="1">var me *afagent.ModelError
@@ -26640,8 +27046,8 @@ func streamGuard(req afagent.Request) (afagent.Request, *atomic.Bool) {
 </span>                }
         }
         <span class="cov8" title="1">if on := req.OnToolCallDelta; on != nil </span>{
-                <span class="cov0" title="0">req.OnToolCallDelta = func(id, name, argsDelta string) </span>{
-                        <span class="cov0" title="0">streamed.Store(true)
+                <span class="cov8" title="1">req.OnToolCallDelta = func(id, name, argsDelta string) </span>{
+                        <span class="cov8" title="1">streamed.Store(true)
                         on(id, name, argsDelta)
 </span>                }
         }
@@ -26687,6 +27093,17 @@ func Retry(m afagent.Model, policy errs.RetryPolicy) afagent.Model {
 // that isn't transient, such as a bad request, would fail everywhere, so
 // it returns at once, as does a call that streamed text.
 func Fallback(models ...afagent.Model) afagent.Model {
+        <span class="cov8" title="1">return FallbackIf(Transient, models...)
+</span>}
+
+// FallbackIf calls models in order, moving to the next when shouldFallback(err)
+// returns true, and returns the last model's error when all do. A nil
+// shouldFallback defaults to Transient. A canceled context or a call that
+// already streamed output never falls back.
+func FallbackIf(shouldFallback func(error) bool, models ...afagent.Model) afagent.Model {
+        <span class="cov8" title="1">if shouldFallback == nil </span>{
+                <span class="cov0" title="0">shouldFallback = Transient
+</span>        }
         <span class="cov8" title="1">return afagent.ModelFunc(func(ctx context.Context, req afagent.Request) (afagent.Response, error) </span>{
                 <span class="cov8" title="1">if len(models) == 0 </span>{
                         <span class="cov8" title="1">return afagent.Response{}, errors.New("afmodel: Fallback has no models")
@@ -26696,11 +27113,146 @@ func Fallback(models ...afagent.Model) afagent.Model {
                 var err error
                 for _, m := range models </span>{
                         <span class="cov8" title="1">resp, err = m.Complete(ctx, req)
-                        if err == nil || !Transient(err) || streamed.Load() </span>{
+                        if err == nil || ctx.Err() != nil || streamed.Load() || !shouldFallback(err) </span>{
                                 <span class="cov8" title="1">return resp, err
 </span>                        }
                 }
                 <span class="cov8" title="1">return resp, err</span>
+        })
+}
+
+// Watchdog cancels a streaming call to m if it produces no stream callback
+// within firstChunkTimeout or goes silent for stallTimeout between callbacks.
+// Non-streaming requests (all stream callbacks nil) bypass the watchdog. A
+// non-positive timeout disables that phase. If both are non-positive, m is
+// returned unchanged.
+func Watchdog(m afagent.Model, firstChunkTimeout, stallTimeout time.Duration) afagent.Model {
+        <span class="cov8" title="1">if firstChunkTimeout &lt;= 0 &amp;&amp; stallTimeout &lt;= 0 </span>{
+                <span class="cov0" title="0">return m
+</span>        }
+        <span class="cov8" title="1">return afagent.ModelFunc(func(ctx context.Context, req afagent.Request) (afagent.Response, error) </span>{
+                <span class="cov8" title="1">if req.OnText == nil &amp;&amp; req.OnReasoning == nil &amp;&amp; req.OnReasoningDone == nil &amp;&amp; req.OnToolCallDelta == nil &amp;&amp; req.OnToolCallDone == nil </span>{
+                        <span class="cov8" title="1">return m.Complete(ctx, req)
+</span>                }
+                <span class="cov8" title="1">callCtx, cancel := context.WithCancel(ctx)
+                defer cancel()
+</span>
+                <span class="cov8" title="1">activity := make(chan struct{}, 1)
+                ping := func() </span>{
+                        <span class="cov8" title="1">select </span>{
+                        case activity &lt;- struct{}{}:<span class="cov8" title="1"></span>
+                        default:<span class="cov0" title="0"></span>
+                        }
+                }
+                <span class="cov8" title="1">if on := req.OnText; on != nil </span>{
+                        <span class="cov8" title="1">req.OnText = func(s string) </span>{
+                                <span class="cov8" title="1">ping()
+                                on(s)
+</span>                        }
+                }
+                <span class="cov8" title="1">if on := req.OnReasoning; on != nil </span>{
+                        <span class="cov0" title="0">req.OnReasoning = func(s string) </span>{
+                                <span class="cov0" title="0">ping()
+                                on(s)
+</span>                        }
+                }
+                <span class="cov8" title="1">if on := req.OnReasoningDone; on != nil </span>{
+                        <span class="cov0" title="0">req.OnReasoningDone = func() </span>{
+                                <span class="cov0" title="0">ping()
+                                on()
+</span>                        }
+                }
+                <span class="cov8" title="1">if on := req.OnToolCallDelta; on != nil </span>{
+                        <span class="cov0" title="0">req.OnToolCallDelta = func(id, name, argsDelta string) </span>{
+                                <span class="cov0" title="0">ping()
+                                on(id, name, argsDelta)
+</span>                        }
+                }
+                <span class="cov8" title="1">if on := req.OnToolCallDone; on != nil </span>{
+                        <span class="cov0" title="0">req.OnToolCallDone = func(id, name string) </span>{
+                                <span class="cov0" title="0">ping()
+                                on(id, name)
+</span>                        }
+                }
+
+                <span class="cov8" title="1">done := make(chan struct{})
+                var stopOnce sync.Once
+                var reason atomic.Int32 // 1 = first chunk, 2 = stall
+                var wg sync.WaitGroup
+                stopWatchdog := func() </span>{
+                        <span class="cov8" title="1">stopOnce.Do(func() </span>{
+                                <span class="cov8" title="1">cancel()
+                                close(done)
+                                wg.Wait()
+</span>                        })
+                }
+                <span class="cov8" title="1">defer stopWatchdog()
+                wg.Go(func() </span>{
+                        <span class="cov8" title="1">var timer *time.Timer
+                        var timerCh &lt;-chan time.Time
+                        stopTimer := func() </span>{
+                                <span class="cov8" title="1">if timer != nil </span>{
+                                        <span class="cov8" title="1">timer.Stop()
+                                        timer = nil
+                                        timerCh = nil
+</span>                                }
+                        }
+                        <span class="cov8" title="1">resetTimer := func(d time.Duration) </span>{
+                                <span class="cov8" title="1">stopTimer()
+                                if d &gt; 0 </span>{
+                                        <span class="cov8" title="1">timer = time.NewTimer(d)
+                                        timerCh = timer.C
+</span>                                }
+                        }
+                        <span class="cov8" title="1">defer stopTimer()
+</span>
+                        <span class="cov8" title="1">seen := false
+                        resetTimer(firstChunkTimeout)
+                        for </span>{
+                                <span class="cov8" title="1">select </span>{
+                                case &lt;-done:
+                                        <span class="cov8" title="1">return</span>
+                                case &lt;-callCtx.Done():
+                                        <span class="cov0" title="0">return</span>
+                                case &lt;-activity:
+                                        <span class="cov8" title="1">seen = true
+                                        resetTimer(stallTimeout)</span>
+                                case &lt;-timerCh:
+                                        <span class="cov8" title="1">if ctx.Err() != nil </span>{
+                                                <span class="cov0" title="0">return
+</span>                                        }
+                                        // Prioritize any activity queued concurrently with timer expiry.
+                                        <span class="cov8" title="1">select </span>{
+                                        case &lt;-activity:
+                                                <span class="cov0" title="0">seen = true
+                                                resetTimer(stallTimeout)
+                                                continue</span>
+                                        default:<span class="cov8" title="1"></span>
+                                        }
+                                        <span class="cov8" title="1">if !seen </span>{
+                                                <span class="cov8" title="1">reason.Store(1)
+</span>                                        } else {
+                                                <span class="cov8" title="1">reason.Store(2)
+</span>                                        }
+                                        <span class="cov8" title="1">cancel()
+                                        return</span>
+                                }
+                        }
+                })
+
+                <span class="cov8" title="1">resp, err := m.Complete(callCtx, req)
+                stopWatchdog()
+                if err == nil || ctx.Err() != nil </span>{
+                        <span class="cov8" title="1">return resp, err
+</span>                }
+                <span class="cov8" title="1">switch reason.Load() </span>{
+                case 1:
+                        <span class="cov8" title="1">return resp, fmt.Errorf("afmodel: %w: %w", ErrFirstChunkTimeout, err)</span>
+                case 2:
+                        <span class="cov8" title="1">return resp, fmt.Errorf("afmodel: %w: %w", ErrStreamStall, err)</span>
+                default:
+                        <span class="cov0" title="0">return resp, err</span>
+                }
         })
 }
 
@@ -26725,7 +27277,7 @@ func Meter(m afagent.Model, record func(ctx context.Context, c Call)) afagent.Mo
 }
 </pre>
 		
-		<pre class="file" id="file73" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
+		<pre class="file" id="file76" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
 // or any gateway that speaks it, through the official OpenAI Go SDK. Model
 // implements afagent.Model:
 //
@@ -26745,6 +27297,8 @@ import (
         "encoding/json"
         "errors"
         "fmt"
+        "maps"
+        "slices"
         "strings"
 
         "github.com/openai/openai-go/v3"
@@ -26787,7 +27341,7 @@ func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Resp
                 <span class="cov0" title="0">c := openai.NewClient(m.Options...)
                 client = &amp;c
 </span>        }
-        <span class="cov8" title="1">if req.OnText == nil </span>{
+        <span class="cov8" title="1">if !wantsStream(req) </span>{
                 <span class="cov8" title="1">cc, err := client.Chat.Completions.New(ctx, params)
                 if err != nil </span>{
                         <span class="cov8" title="1">return afagent.Response{}, apiError(err)
@@ -26799,21 +27353,114 @@ func (m *Model) Complete(ctx context.Context, req afagent.Request) (afagent.Resp
         stream := client.Chat.Completions.NewStreaming(ctx, params)
         defer stream.Close()
         var acc openai.ChatCompletionAccumulator
-        for stream.Next() </span>{
-                <span class="cov8" title="1">chunk := stream.Current()
-                if !acc.AddChunk(chunk) </span>{
-                        <span class="cov0" title="0">return afagent.Response{}, errors.New("afopenai: the stream sent an inconsistent chunk")
-</span>                }
-                <span class="cov8" title="1">for _, c := range chunk.Choices </span>{
-                        <span class="cov8" title="1">if c.Index == 0 &amp;&amp; c.Delta.Content != "" </span>{
-                                <span class="cov8" title="1">req.OnText(c.Delta.Content)
+        type seenCall struct {
+                id, name string
+</span>        }
+        <span class="cov8" title="1">seenCalls := map[int64]seenCall{}
+        inReasoning := false
+        finishReasoning := func() </span>{
+                <span class="cov8" title="1">if inReasoning </span>{
+                        <span class="cov8" title="1">inReasoning = false
+                        if req.OnReasoningDone != nil </span>{
+                                <span class="cov8" title="1">req.OnReasoningDone()
 </span>                        }
                 }
         }
+        <span class="cov8" title="1">defer finishReasoning()
+        for stream.Next() </span>{
+                <span class="cov8" title="1">chunk := stream.Current()
+                if !acc.AddChunk(chunk) </span>{
+                        <span class="cov0" title="0">return partialChatResponse(&amp;acc.ChatCompletion), errors.New("afopenai: the stream sent an inconsistent chunk")
+</span>                }
+                <span class="cov8" title="1">for _, c := range chunk.Choices </span>{
+                        <span class="cov8" title="1">if c.Index != 0 </span>{
+                                <span class="cov0" title="0">continue</span>
+                        }
+                        <span class="cov8" title="1">if reasoning := chatReasoningDelta(c.Delta); reasoning != "" </span>{
+                                <span class="cov8" title="1">inReasoning = true
+                                if req.OnReasoning != nil </span>{
+                                        <span class="cov8" title="1">req.OnReasoning(reasoning)
+</span>                                }
+                        }
+                        <span class="cov8" title="1">if c.Delta.Content != "" </span>{
+                                <span class="cov8" title="1">finishReasoning()
+                                if req.OnText != nil </span>{
+                                        <span class="cov8" title="1">req.OnText(c.Delta.Content)
+</span>                                }
+                        }
+                        <span class="cov8" title="1">for _, tc := range c.Delta.ToolCalls </span>{
+                                <span class="cov8" title="1">finishReasoning()
+                                cur := seenCalls[tc.Index]
+                                if tc.ID != "" </span>{
+                                        <span class="cov8" title="1">cur.id = tc.ID
+</span>                                }
+                                <span class="cov8" title="1">if tc.Function.Name != "" </span>{
+                                        <span class="cov8" title="1">cur.name = tc.Function.Name
+</span>                                }
+                                <span class="cov8" title="1">seenCalls[tc.Index] = cur
+                                if req.OnToolCallDelta != nil &amp;&amp; (tc.ID != "" || tc.Function.Name != "" || tc.Function.Arguments != "") </span>{
+                                        <span class="cov8" title="1">req.OnToolCallDelta(cur.id, cur.name, tc.Function.Arguments)
+</span>                                }
+                        }
+                }
+        }
         <span class="cov8" title="1">if err := stream.Err(); err != nil </span>{
-                <span class="cov8" title="1">return afagent.Response{}, apiError(err)
+                <span class="cov8" title="1">return partialChatResponse(&amp;acc.ChatCompletion), apiError(err)
 </span>        }
+        <span class="cov8" title="1">finishReasoning()
+        if req.OnToolCallDone != nil &amp;&amp; len(seenCalls) &gt; 0 </span>{
+                <span class="cov8" title="1">for _, idx := range slices.Sorted(maps.Keys(seenCalls)) </span>{
+                        <span class="cov8" title="1">c := seenCalls[idx]
+                        req.OnToolCallDone(c.id, c.name)
+</span>                }
+        }
         <span class="cov8" title="1">return response(&amp;acc.ChatCompletion)</span>
+}
+
+func wantsStream(req afagent.Request) bool {
+        <span class="cov8" title="1">return req.OnText != nil || req.OnReasoning != nil || req.OnReasoningDone != nil || req.OnToolCallDelta != nil || req.OnToolCallDone != nil
+</span>}
+
+func chatReasoningDelta(delta openai.ChatCompletionChunkChoiceDelta) string {
+        <span class="cov8" title="1">raw := delta.RawJSON()
+        if raw == "" || !strings.Contains(raw, "reasoning") </span>{
+                <span class="cov8" title="1">return ""
+</span>        }
+        <span class="cov8" title="1">var extra struct {
+                ReasoningContent string `json:"reasoning_content"`
+                Reasoning        string `json:"reasoning"`
+</span>        }
+        <span class="cov8" title="1">if err := json.Unmarshal([]byte(raw), &amp;extra); err != nil </span>{
+                <span class="cov0" title="0">return ""
+</span>        }
+        <span class="cov8" title="1">if extra.ReasoningContent != "" </span>{
+                <span class="cov8" title="1">return extra.ReasoningContent
+</span>        }
+        <span class="cov8" title="1">return extra.Reasoning</span>
+}
+
+func partialChatResponse(cc *openai.ChatCompletion) afagent.Response {
+        <span class="cov8" title="1">u := cc.Usage
+        resp := afagent.Response{Usage: afagent.Usage{
+                InputTokens:       int(u.PromptTokens),
+                CachedInputTokens: int(u.PromptTokensDetails.CachedTokens),
+                OutputTokens:      int(u.CompletionTokens),
+                ReasoningTokens:   int(u.CompletionTokensDetails.ReasoningTokens),
+</span>        }}
+        <span class="cov8" title="1">if len(cc.Choices) &gt; 0 </span>{
+                <span class="cov0" title="0">c := cc.Choices[0]
+                resp.FinishReason = c.FinishReason
+                var calls []afagent.ToolCall
+                for _, tc := range c.Message.ToolCalls </span>{
+                        <span class="cov0" title="0">if tc.Type == "function" || tc.Type == "" </span>{
+                                <span class="cov0" title="0">calls = append(calls, afagent.ToolCall{ID: tc.ID, Name: tc.Function.Name, Arguments: tc.Function.Arguments})
+</span>                        }
+                }
+                <span class="cov0" title="0">if c.Message.Content != "" || len(calls) &gt; 0 </span>{
+                        <span class="cov0" title="0">resp.Message = afagent.Message{Role: afagent.Assistant, Content: c.Message.Content, ToolCalls: calls}
+</span>                }
+        }
+        <span class="cov8" title="1">return resp</span>
 }
 
 func (m *Model) params(req afagent.Request) (openai.ChatCompletionNewParams, error) {
@@ -26965,6 +27612,7 @@ func response(cc *openai.ChatCompletion) (afagent.Response, error) {
                 InputTokens:       int(u.PromptTokens),
                 CachedInputTokens: int(u.PromptTokensDetails.CachedTokens),
                 OutputTokens:      int(u.CompletionTokens),
+                ReasoningTokens:   int(u.CompletionTokensDetails.ReasoningTokens),
 </span>        }}
         <span class="cov8" title="1">if len(cc.Choices) == 0 </span>{
                 <span class="cov0" title="0">return resp, errors.New("afopenai: the response has no choices")
@@ -27007,7 +27655,7 @@ func apiError(err error) error {
 }
 </pre>
 		
-		<pre class="file" id="file74" style="display: none">package afopenai
+		<pre class="file" id="file77" style="display: none">package afopenai
 
 import (
         "context"
@@ -27072,7 +27720,7 @@ func (m *ResponsesModel) Complete(ctx context.Context, req afagent.Request) (afa
                 <span class="cov0" title="0">c := openai.NewClient(m.Options...)
                 client = &amp;c
 </span>        }
-        <span class="cov8" title="1">if req.OnText == nil &amp;&amp; req.OnReasoning == nil </span>{
+        <span class="cov8" title="1">if !wantsStream(req) </span>{
                 <span class="cov8" title="1">r, err := client.Responses.New(ctx, params)
                 if err != nil </span>{
                         <span class="cov8" title="1">return afagent.Response{}, apiError(err)
@@ -27083,17 +27731,89 @@ func (m *ResponsesModel) Complete(ctx context.Context, req afagent.Request) (afa
         // event that ends the stream.
         <span class="cov8" title="1">stream := client.Responses.NewStreaming(ctx, params)
         defer stream.Close()
-        var final *responses.Response
+        type funcItem struct {
+                callID, name string
+                args         strings.Builder
+</span>        }
+        <span class="cov8" title="1">funcItems := map[string]*funcItem{}
+        var funcOrder []string
+        var partialText strings.Builder
+        buildPartial := func() afagent.Response </span>{
+                <span class="cov8" title="1">var calls []afagent.ToolCall
+                for _, id := range funcOrder </span>{
+                        <span class="cov8" title="1">fi := funcItems[id]
+                        if fi.callID != "" || fi.name != "" || fi.args.Len() &gt; 0 </span>{
+                                <span class="cov8" title="1">calls = append(calls, afagent.ToolCall{ID: fi.callID, Name: fi.name, Arguments: fi.args.String()})
+</span>                        }
+                }
+                <span class="cov8" title="1">if partialText.Len() == 0 &amp;&amp; len(calls) == 0 </span>{
+                        <span class="cov8" title="1">return afagent.Response{}
+</span>                }
+                <span class="cov8" title="1">return afagent.Response{
+                        Message: afagent.Message{
+                                Role:      afagent.Assistant,
+                                Content:   partialText.String(),
+                                ToolCalls: calls,
+                        },
+</span>                }
+        }
+        <span class="cov8" title="1">var final *responses.Response
         for stream.Next() </span>{
                 <span class="cov8" title="1">e := stream.Current()
                 switch e.Type </span>{
                 case "response.output_text.delta":
-                        <span class="cov8" title="1">if req.OnText != nil </span>{
-                                <span class="cov8" title="1">req.OnText(e.AsResponseOutputTextDelta().Delta)
+                        <span class="cov8" title="1">d := e.AsResponseOutputTextDelta().Delta
+                        partialText.WriteString(d)
+                        if req.OnText != nil </span>{
+                                <span class="cov8" title="1">req.OnText(d)
 </span>                        }
                 case "response.reasoning_summary_text.delta":
                         <span class="cov8" title="1">if req.OnReasoning != nil </span>{
                                 <span class="cov8" title="1">req.OnReasoning(e.AsResponseReasoningSummaryTextDelta().Delta)
+</span>                        }
+                case "response.reasoning_summary_text.done":
+                        <span class="cov8" title="1">if req.OnReasoningDone != nil </span>{
+                                <span class="cov8" title="1">req.OnReasoningDone()
+</span>                        }
+                case "response.output_item.added":
+                        <span class="cov8" title="1">added := e.AsResponseOutputItemAdded()
+                        if added.Item.Type == "function_call" </span>{
+                                <span class="cov8" title="1">fc := added.Item.AsFunctionCall()
+                                fi := &amp;funcItem{callID: fc.CallID, name: fc.Name}
+                                if fc.Arguments != "" </span>{
+                                        <span class="cov0" title="0">fi.args.WriteString(fc.Arguments)
+</span>                                }
+                                <span class="cov8" title="1">if _, exists := funcItems[fc.ID]; !exists </span>{
+                                        <span class="cov8" title="1">funcOrder = append(funcOrder, fc.ID)
+</span>                                }
+                                <span class="cov8" title="1">funcItems[fc.ID] = fi</span>
+                        }
+                case "response.function_call_arguments.delta":
+                        <span class="cov8" title="1">d := e.AsResponseFunctionCallArgumentsDelta()
+                        fi := funcItems[d.ItemID]
+                        if fi == nil </span>{
+                                <span class="cov0" title="0">fi = &amp;funcItem{}
+                                funcItems[d.ItemID] = fi
+                                funcOrder = append(funcOrder, d.ItemID)
+</span>                        }
+                        <span class="cov8" title="1">fi.args.WriteString(d.Delta)
+                        if req.OnToolCallDelta != nil </span>{
+                                <span class="cov8" title="1">req.OnToolCallDelta(fi.callID, fi.name, d.Delta)
+</span>                        }
+                case "response.function_call_arguments.done":
+                        <span class="cov8" title="1">d := e.AsResponseFunctionCallArgumentsDone()
+                        fi := funcItems[d.ItemID]
+                        if fi == nil </span>{
+                                <span class="cov0" title="0">fi = &amp;funcItem{}
+                                funcItems[d.ItemID] = fi
+                                funcOrder = append(funcOrder, d.ItemID)
+</span>                        }
+                        <span class="cov8" title="1">if d.Arguments != "" </span>{
+                                <span class="cov8" title="1">fi.args.Reset()
+                                fi.args.WriteString(d.Arguments)
+</span>                        }
+                        <span class="cov8" title="1">if req.OnToolCallDone != nil </span>{
+                                <span class="cov8" title="1">req.OnToolCallDone(fi.callID, fi.name)
 </span>                        }
                 case "response.completed":
                         <span class="cov8" title="1">r := e.AsResponseCompleted().Response
@@ -27105,16 +27825,29 @@ func (m *ResponsesModel) Complete(ctx context.Context, req afagent.Request) (afa
                         <span class="cov8" title="1">r := e.AsResponseFailed().Response
                         final = &amp;r</span>
                 case "error":
-                        <span class="cov8" title="1">return afagent.Response{}, fmt.Errorf("afopenai: stream error: %s", e.AsError().Message)</span>
+                        <span class="cov8" title="1">ev := e.AsError()
+                        return buildPartial(), responsesStreamError(ev.Code, ev.Message)</span>
                 }
         }
         <span class="cov8" title="1">if err := stream.Err(); err != nil </span>{
-                <span class="cov0" title="0">return afagent.Response{}, apiError(err)
+                <span class="cov0" title="0">return buildPartial(), apiError(err)
 </span>        }
         <span class="cov8" title="1">if final == nil </span>{
-                <span class="cov8" title="1">return afagent.Response{}, errors.New("afopenai: the stream ended without a response")
+                <span class="cov8" title="1">return buildPartial(), errors.New("afopenai: the stream ended without a response")
 </span>        }
         <span class="cov8" title="1">return responsesResult(final)</span>
+}
+
+func responsesStreamError(code, msg string) error {
+        <span class="cov8" title="1">err := fmt.Errorf("afopenai: stream error: %s", msg)
+        switch strings.ToLower(strings.TrimSpace(code)) </span>{
+        case "rate_limit_exceeded":
+                <span class="cov8" title="1">return &amp;afagent.ModelError{Status: 429, Err: err}</span>
+        case "server_error", "service_unavailable", "overloaded":
+                <span class="cov8" title="1">return &amp;afagent.ModelError{Status: 503, Err: err}</span>
+        default:
+                <span class="cov0" title="0">return err</span>
+        }
 }
 
 func (m *ResponsesModel) params(req afagent.Request) (responses.ResponseNewParams, error) {
@@ -27295,6 +28028,7 @@ func responsesResult(r *responses.Response) (afagent.Response, error) {
                         InputTokens:       int(r.Usage.InputTokens),
                         CachedInputTokens: int(r.Usage.InputTokensDetails.CachedTokens),
                         OutputTokens:      int(r.Usage.OutputTokens),
+                        ReasoningTokens:   int(r.Usage.OutputTokensDetails.ReasoningTokens),
                 },
 </span>        }
         <span class="cov8" title="1">switch r.Status </span>{
@@ -27349,7 +28083,7 @@ func responsesResult(r *responses.Response) (afagent.Response, error) {
 }
 </pre>
 		
-		<pre class="file" id="file75" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
+		<pre class="file" id="file78" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
 // transcripts, and an inbox of messages waiting for a thread's agent, sent by
 // users or by other agents. Everything an agent run needs survives a restart,
 // so any server can pick a thread up.
@@ -27606,7 +28340,7 @@ func sameStart(msgs, prefix []afagent.Message) bool {
 }
 </pre>
 		
-		<pre class="file" id="file76" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
+		<pre class="file" id="file79" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
 // expects. Run it against an adapter's test database:
 //
 //        func TestStore(t *testing.T) {
@@ -28054,7 +28788,7 @@ func sameJSON(data []byte, want string) bool {
 </span>}
 </pre>
 		
-		<pre class="file" id="file77" style="display: none">package afthread
+		<pre class="file" id="file80" style="display: none">package afthread
 
 import (
         "context"
@@ -28440,7 +29174,7 @@ func (m *Memory) Inbox(owner, id string) []Incoming {
 }
 </pre>
 		
-		<pre class="file" id="file78" style="display: none">package afthread
+		<pre class="file" id="file81" style="display: none">package afthread
 
 import (
         "context"
@@ -28563,7 +29297,7 @@ func (m *Messenger) List(ctx context.Context) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file79" style="display: none">package afthread
+		<pre class="file" id="file82" style="display: none">package afthread
 
 import (
         "context"
@@ -28706,7 +29440,7 @@ func errString(err error) string {
 }
 </pre>
 		
-		<pre class="file" id="file80" style="display: none">package afthread
+		<pre class="file" id="file83" style="display: none">package afthread
 
 import (
         "context"
@@ -29339,7 +30073,7 @@ func clientRunEvent(e RunEvent) (RunEventView, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file81" style="display: none">package afthread
+		<pre class="file" id="file84" style="display: none">package afthread
 
 import (
         "context"
@@ -29578,7 +30312,7 @@ func renew(ctx context.Context, cancel context.CancelCauseFunc, locker Locker, o
 }
 </pre>
 		
-		<pre class="file" id="file82" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file85" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -30007,7 +30741,333 @@ func (e *Error) Error() string { <span class="cov0" title="0">return e.Msg }</sp
 func (e *Error) Unwrap() error { <span class="cov0" title="0">return e.Err }</span>
 </pre>
 		
-		<pre class="file" id="file83" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file86" style="display: none">package aftool
+
+import (
+        "bytes"
+        "encoding/json"
+        "fmt"
+        "maps"
+        "math"
+        "math/big"
+        "slices"
+        "strings"
+)
+
+// MaxSafeNumericBound is the largest numeric bound a tool schema keeps:
+// 2^53-1, the largest integer every JSON parser holds exactly. Providers
+// validate tool parameters and reject requests containing int64 ±2^63 bounds.
+const MaxSafeNumericBound = 1&lt;&lt;53 - 1
+
+var (
+        schemaBoundKeys   = []string{"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"}
+        subschemaKeys     = []string{"items", "additionalItems", "additionalProperties", "contains", "not", "if", "then", "else", "propertyNames", "unevaluatedItems", "unevaluatedProperties"}
+        subschemaListKeys = []string{"items", "prefixItems", "allOf", "anyOf", "oneOf"}
+        subschemaMapKeys  = []string{"properties", "patternProperties", "$defs", "definitions", "dependentSchemas", "dependencies"}
+)
+
+// SanitizeNumericBounds returns a copy of schema with every numeric bound
+// outside ±MaxSafeNumericBound removed from JSON Schema positions, and reports
+// whether anything was removed. Non-schema data keywords (const, enum, default,
+// examples, vendor keys) are never walked or modified, and unchanged nodes are
+// shared without copying.
+func SanitizeNumericBounds(schema map[string]any) (map[string]any, bool) {
+        <span class="cov8" title="1">if schema == nil </span>{
+                <span class="cov0" title="0">return nil, false
+</span>        }
+        <span class="cov8" title="1">var out map[string]any
+        edit := func() map[string]any </span>{
+                <span class="cov8" title="1">if out == nil </span>{
+                        <span class="cov8" title="1">out = maps.Clone(schema)
+</span>                }
+                <span class="cov8" title="1">return out</span>
+        }
+        <span class="cov8" title="1">for _, key := range schemaBoundKeys </span>{
+                <span class="cov8" title="1">if v, ok := schema[key]; ok &amp;&amp; boundOutOfRange(v) </span>{
+                        <span class="cov8" title="1">delete(edit(), key)
+</span>                }
+        }
+        <span class="cov8" title="1">for _, key := range subschemaKeys </span>{
+                <span class="cov8" title="1">if sub, ok := schema[key].(map[string]any); ok </span>{
+                        <span class="cov0" title="0">if next, changed := SanitizeNumericBounds(sub); changed </span>{
+                                <span class="cov0" title="0">edit()[key] = next
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">for _, key := range subschemaListKeys </span>{
+                <span class="cov8" title="1">switch list := schema[key].(type) </span>{
+                case []any:
+                        <span class="cov8" title="1">if next, changed := sanitizeSchemaListBounds(list); changed </span>{
+                                <span class="cov8" title="1">edit()[key] = next
+</span>                        }
+                case []map[string]any:
+                        <span class="cov8" title="1">if next, changed := sanitizeSchemaMapListBounds(list); changed </span>{
+                                <span class="cov8" title="1">edit()[key] = next
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">for _, key := range subschemaMapKeys </span>{
+                <span class="cov8" title="1">named, ok := schema[key].(map[string]any)
+                if !ok </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">var next map[string]any
+                for name, sub := range named </span>{
+                        <span class="cov8" title="1">m, ok := sub.(map[string]any)
+                        if !ok </span>{
+                                <span class="cov0" title="0">continue</span>
+                        }
+                        <span class="cov8" title="1">if cleaned, changed := SanitizeNumericBounds(m); changed </span>{
+                                <span class="cov8" title="1">if next == nil </span>{
+                                        <span class="cov8" title="1">next = maps.Clone(named)
+</span>                                }
+                                <span class="cov8" title="1">next[name] = cleaned</span>
+                        }
+                }
+                <span class="cov8" title="1">if next != nil </span>{
+                        <span class="cov8" title="1">edit()[key] = next
+</span>                }
+        }
+        <span class="cov8" title="1">if out == nil </span>{
+                <span class="cov8" title="1">return schema, false
+</span>        }
+        <span class="cov8" title="1">return out, true</span>
+}
+
+func sanitizeSchemaListBounds(list []any) ([]any, bool) {
+        <span class="cov8" title="1">var out []any
+        for i, item := range list </span>{
+                <span class="cov8" title="1">m, ok := item.(map[string]any)
+                if !ok </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">if next, changed := SanitizeNumericBounds(m); changed </span>{
+                        <span class="cov8" title="1">if out == nil </span>{
+                                <span class="cov8" title="1">out = slices.Clone(list)
+</span>                        }
+                        <span class="cov8" title="1">out[i] = next</span>
+                }
+        }
+        <span class="cov8" title="1">if out == nil </span>{
+                <span class="cov0" title="0">return list, false
+</span>        }
+        <span class="cov8" title="1">return out, true</span>
+}
+
+func sanitizeSchemaMapListBounds(list []map[string]any) ([]map[string]any, bool) {
+        <span class="cov8" title="1">var out []map[string]any
+        for i, m := range list </span>{
+                <span class="cov8" title="1">if next, changed := SanitizeNumericBounds(m); changed </span>{
+                        <span class="cov8" title="1">if out == nil </span>{
+                                <span class="cov8" title="1">out = slices.Clone(list)
+</span>                        }
+                        <span class="cov8" title="1">out[i] = next</span>
+                }
+        }
+        <span class="cov8" title="1">if out == nil </span>{
+                <span class="cov0" title="0">return list, false
+</span>        }
+        <span class="cov8" title="1">return out, true</span>
+}
+
+func boundOutOfRange(v any) bool {
+        <span class="cov8" title="1">switch n := v.(type) </span>{
+        case float64:
+                <span class="cov8" title="1">return math.IsNaN(n) || math.IsInf(n, 0) || math.Abs(n) &gt; MaxSafeNumericBound</span>
+        case float32:
+                <span class="cov0" title="0">f := float64(n)
+                return math.IsNaN(f) || math.IsInf(f, 0) || math.Abs(f) &gt; MaxSafeNumericBound</span>
+        case int:
+                <span class="cov8" title="1">return int64(n) &gt; MaxSafeNumericBound || int64(n) &lt; -MaxSafeNumericBound</span>
+        case int64:
+                <span class="cov8" title="1">return n &gt; MaxSafeNumericBound || n &lt; -MaxSafeNumericBound</span>
+        case uint:
+                <span class="cov0" title="0">return uint64(n) &gt; MaxSafeNumericBound</span>
+        case uint64:
+                <span class="cov0" title="0">return n &gt; MaxSafeNumericBound</span>
+        case json.Number:
+                <span class="cov8" title="1">r, ok := new(big.Rat).SetString(string(n))
+                if !ok </span>{
+                        <span class="cov0" title="0">return true
+</span>                }
+                <span class="cov8" title="1">return new(big.Rat).Abs(r).Cmp(new(big.Rat).SetInt64(MaxSafeNumericBound)) &gt; 0</span>
+        }
+        <span class="cov0" title="0">return false</span>
+}
+
+// SanitizeSchemaJSONBounds removes out-of-range numeric bounds from a raw JSON
+// Schema object. If raw is not a valid JSON object or needs no changes, raw is
+// returned unchanged with false.
+func SanitizeSchemaJSONBounds(raw json.RawMessage) (json.RawMessage, bool) {
+        <span class="cov8" title="1">if len(bytes.TrimSpace(raw)) == 0 </span>{
+                <span class="cov0" title="0">return raw, false
+</span>        }
+        <span class="cov8" title="1">dec := json.NewDecoder(bytes.NewReader(raw))
+        dec.UseNumber()
+        var schema map[string]any
+        if err := dec.Decode(&amp;schema); err != nil || schema == nil </span>{
+                <span class="cov0" title="0">return raw, false
+</span>        }
+        <span class="cov8" title="1">cleaned, changed := SanitizeNumericBounds(schema)
+        if !changed </span>{
+                <span class="cov8" title="1">return raw, false
+</span>        }
+        <span class="cov8" title="1">out, err := json.Marshal(cleaned)
+        if err != nil </span>{
+                <span class="cov0" title="0">return raw, false
+</span>        }
+        <span class="cov8" title="1">return out, true</span>
+}
+
+// SchemaRepair records one rewrite applied to a tool's parameter schema for
+// provider compatibility.
+type SchemaRepair struct {
+        ToolName string
+        Path     string
+        Action   string
+}
+
+// GoogleModelNeedsSchemaCompat reports whether model routes to Google/Gemini,
+// which validates function-declaration schemas more strictly than OpenAI.
+func GoogleModelNeedsSchemaCompat(model string) bool {
+        <span class="cov8" title="1">model = strings.TrimSpace(model)
+        return strings.HasPrefix(model, "google/") ||
+                strings.HasPrefix(model, "google-ai/") ||
+                strings.HasPrefix(model, "models/gemini-") ||
+                strings.HasPrefix(model, "gemini-")
+</span>}
+
+// SanitizeGoogleSchema rewrites schema so Google/Gemini accepts it (dropping
+// `required` nested directly under an array's `items`), returning a deep copy
+// when any repair was applied and the repairs recorded. It never mutates the
+// caller's schema.
+func SanitizeGoogleSchema(toolName string, schema map[string]any) (map[string]any, []SchemaRepair) {
+        <span class="cov8" title="1">if len(schema) == 0 </span>{
+                <span class="cov0" title="0">return schema, nil
+</span>        }
+        <span class="cov8" title="1">copied, ok := copyJSONMap(schema)
+        if !ok </span>{
+                <span class="cov8" title="1">return schema, nil
+</span>        }
+        <span class="cov8" title="1">repairs := dropArrayItemRequired(copied, "$", toolName, false)
+        if len(repairs) == 0 </span>{
+                <span class="cov8" title="1">return schema, nil
+</span>        }
+        <span class="cov8" title="1">return copied, repairs</span>
+}
+
+// GoogleRepairActions returns the distinct repair action names in order of
+// first appearance.
+func GoogleRepairActions(repairs []SchemaRepair) []string {
+        <span class="cov8" title="1">seen := make(map[string]struct{}, len(repairs))
+        actions := make([]string, 0, len(repairs))
+        for _, repair := range repairs </span>{
+                <span class="cov8" title="1">if _, ok := seen[repair.Action]; ok </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">seen[repair.Action] = struct{}{}
+                actions = append(actions, repair.Action)</span>
+        }
+        <span class="cov8" title="1">return actions</span>
+}
+
+func dropArrayItemRequired(schema map[string]any, path, toolName string, inArrayItems bool) []SchemaRepair {
+        <span class="cov8" title="1">var repairs []SchemaRepair
+        if inArrayItems </span>{
+                <span class="cov8" title="1">if _, ok := schema["required"]; ok </span>{
+                        <span class="cov8" title="1">delete(schema, "required")
+                        repairs = append(repairs, SchemaRepair{
+                                ToolName: toolName,
+                                Path:     path + ".required",
+                                Action:   "drop_array_item_required_for_google_compat",
+                        })
+</span>                }
+        }
+        <span class="cov8" title="1">for _, key := range subschemaKeys </span>{
+                <span class="cov8" title="1">if sub, ok := schema[key].(map[string]any); ok </span>{
+                        <span class="cov8" title="1">repairs = append(repairs, dropArrayItemRequired(sub, path+"."+key, toolName, key == "items")...)
+</span>                }
+        }
+        <span class="cov8" title="1">for _, key := range subschemaListKeys </span>{
+                <span class="cov8" title="1">isItems := key == "items" || key == "prefixItems"
+                switch list := schema[key].(type) </span>{
+                case []any:
+                        <span class="cov8" title="1">for idx, elem := range list </span>{
+                                <span class="cov8" title="1">if sub, ok := elem.(map[string]any); ok </span>{
+                                        <span class="cov8" title="1">repairs = append(repairs, dropArrayItemRequired(sub, fmt.Sprintf("%s.%s[%d]", path, key, idx), toolName, isItems)...)
+</span>                                }
+                        }
+                case []map[string]any:
+                        <span class="cov0" title="0">for idx, sub := range list </span>{
+                                <span class="cov0" title="0">repairs = append(repairs, dropArrayItemRequired(sub, fmt.Sprintf("%s.%s[%d]", path, key, idx), toolName, isItems)...)
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">for _, key := range subschemaMapKeys </span>{
+                <span class="cov8" title="1">named, ok := schema[key].(map[string]any)
+                if !ok </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">for _, name := range slices.Sorted(maps.Keys(named)) </span>{
+                        <span class="cov8" title="1">if sub, ok := named[name].(map[string]any); ok </span>{
+                                <span class="cov8" title="1">repairs = append(repairs, dropArrayItemRequired(sub, path+"."+key+"."+name, toolName, false)...)
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">return repairs</span>
+}
+
+func copyJSONMap(in map[string]any) (map[string]any, bool) {
+        <span class="cov8" title="1">out := make(map[string]any, len(in))
+        for key, value := range in </span>{
+                <span class="cov8" title="1">copied, ok := copyJSONValue(value)
+                if !ok </span>{
+                        <span class="cov8" title="1">return nil, false
+</span>                }
+                <span class="cov8" title="1">out[key] = copied</span>
+        }
+        <span class="cov8" title="1">return out, true</span>
+}
+
+func copyJSONValue(value any) (any, bool) {
+        <span class="cov8" title="1">switch typed := value.(type) </span>{
+        case nil, string, bool, float64, float32, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, json.Number:
+                <span class="cov8" title="1">return typed, true</span>
+        case []string:
+                <span class="cov8" title="1">out := make([]string, len(typed))
+                copy(out, typed)
+                return out, true</span>
+        case map[string]string:
+                <span class="cov0" title="0">return maps.Clone(typed), true</span>
+        case []any:
+                <span class="cov8" title="1">out := make([]any, len(typed))
+                for i, value := range typed </span>{
+                        <span class="cov8" title="1">copied, ok := copyJSONValue(value)
+                        if !ok </span>{
+                                <span class="cov0" title="0">return nil, false
+</span>                        }
+                        <span class="cov8" title="1">out[i] = copied</span>
+                }
+                <span class="cov8" title="1">return out, true</span>
+        case []map[string]any:
+                <span class="cov0" title="0">out := make([]map[string]any, len(typed))
+                for i, value := range typed </span>{
+                        <span class="cov0" title="0">copied, ok := copyJSONMap(value)
+                        if !ok </span>{
+                                <span class="cov0" title="0">return nil, false
+</span>                        }
+                        <span class="cov0" title="0">out[i] = copied</span>
+                }
+                <span class="cov0" title="0">return out, true</span>
+        case map[string]any:
+                <span class="cov8" title="1">return copyJSONMap(typed)</span>
+        default:
+                <span class="cov8" title="1">return nil, false</span>
+        }
+}
+</pre>
+		
+		<pre class="file" id="file87" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
