@@ -201,11 +201,11 @@
 				
 				<option value="file72">github.com/omniaura/agentflow/runtime/afcompact/budget.go (100.0%)</option>
 				
-				<option value="file73">github.com/omniaura/agentflow/runtime/afcompact/controller.go (71.1%)</option>
+				<option value="file73">github.com/omniaura/agentflow/runtime/afcompact/controller.go (77.0%)</option>
 				
 				<option value="file74">github.com/omniaura/agentflow/runtime/afcompact/prune.go (93.2%)</option>
 				
-				<option value="file75">github.com/omniaura/agentflow/runtime/afcompact/turn.go (77.3%)</option>
+				<option value="file75">github.com/omniaura/agentflow/runtime/afcompact/turn.go (80.5%)</option>
 				
 				<option value="file76">github.com/omniaura/agentflow/runtime/afcompact/window.go (85.0%)</option>
 				
@@ -26603,7 +26603,9 @@ type ContextConfig struct {
         Emergency EmergencyConfig
         // KeepRounds is the number of recent tool rounds preserved by mid-turn compaction.
         KeepRounds int
-        // EnableCompact enables mid-turn compaction when CheckBudget returns BudgetCompact.
+        // EnableCompact enables mid-turn compaction under context pressure (before
+        // SynthesisForced) so older current-turn tool rounds are cleared or folded
+        // before falling back to forced synthesis or BudgetExceeded.
         EnableCompact bool
         // EnableBudget enables pre-turn context-window budgeting.
         EnableBudget bool
@@ -26693,11 +26695,14 @@ func retainWithLatestUser(
         }
         // If the custom Retain already kept a non-pinned user turn (for example a
         // rewritten or truncated copy of the latest request), do not append a
-        // duplicate copy.
-        <span class="cov8" title="1">for i, m := range base </span>{
-                <span class="cov0" title="0">if i &gt;= pinnedCount &amp;&amp; turnStart(m) </span>{
-                        <span class="cov0" title="0">return base
-</span>                }
+        // duplicate copy. Only apply this positional shortcut when there is a
+        // non-empty pinned prefix; otherwise fall through to the exact-message check.
+        <span class="cov8" title="1">if pinnedCount &gt; 0 </span>{
+                <span class="cov0" title="0">for i, m := range base </span>{
+                        <span class="cov0" title="0">if i &gt;= pinnedCount &amp;&amp; turnStart(m) </span>{
+                                <span class="cov0" title="0">return base
+</span>                        }
+                }
         }
         <span class="cov8" title="1">marshalOne := marshalFn
         if marshalOne == nil </span>{
@@ -26711,7 +26716,7 @@ func retainWithLatestUser(
                 <span class="cov0" title="0">return base
 </span>        }
         <span class="cov8" title="1">for _, m := range base </span>{
-                <span class="cov0" title="0">b, mErr := marshalOne(m)
+                <span class="cov8" title="1">b, mErr := marshalOne(m)
                 if mErr == nil &amp;&amp; string(b) == string(target) </span>{
                         <span class="cov0" title="0">return base
 </span>                }
@@ -26986,6 +26991,9 @@ func (c *Controller) WrapLoop(loop *afagent.Loop) {
 
                 <span class="cov8" title="1">check := c.checkBudget(messages, sysChars, turnTools, omitTools)
 </span>
+                <span class="cov8" title="1">blockingRatio := c.cfg.Proactive.withDefaults().BlockingRatio
+                blockingThreshold := int(float64(check.InputBudgetChars) * blockingRatio)
+</span>
                 // Proactive background/blocking snapshot compaction.
                 <span class="cov8" title="1">if c.cfg.EnableProactive &amp;&amp; c.cfg.Summarizer != nil &amp;&amp; check.InputBudgetChars &gt; 0 </span>{
                         <span class="cov8" title="1">started := time.Now()
@@ -26995,8 +27003,11 @@ func (c *Controller) WrapLoop(loop *afagent.Loop) {
                                 Adapter:   c.adapter,
                                 Config:    c.cfg.Proactive,
                         })
-                        if changed &amp;&amp; stepErr == nil </span>{
-                                <span class="cov0" title="0">messages = next
+                        if stepErr != nil &amp;&amp; ctx.Err() != nil </span>{
+                                <span class="cov0" title="0">return messages, stepErr
+</span>                        }
+                        <span class="cov8" title="1">if changed &amp;&amp; stepErr == nil </span>{
+                                <span class="cov8" title="1">messages = next
                                 c.state.PrefixMarker = c.async.RemapMarker(c.state.PrefixMarker)
                                 c.state.BaseLen = c.async.RemapMarker(c.state.BaseLen)
                                 c.state.ContextCompactions++
@@ -27004,21 +27015,41 @@ func (c *Controller) WrapLoop(loop *afagent.Loop) {
                                 if c.cfg.OnProactiveFold != nil </span>{
                                         <span class="cov0" title="0">c.cfg.OnProactiveFold(turn, time.Since(started))
 </span>                                }
-                                <span class="cov0" title="0">if turnTools, err = resolveTools(ctx, turn, messages); err != nil </span>{
+                                <span class="cov8" title="1">if turnTools, err = resolveTools(ctx, turn, messages); err != nil </span>{
                                         <span class="cov0" title="0">return messages, err
 </span>                                }
-                                <span class="cov0" title="0">check = c.checkBudget(messages, sysChars, turnTools, omitTools)</span>
+                                <span class="cov8" title="1">check = c.checkBudget(messages, sysChars, turnTools, omitTools)
+                                blockingThreshold = int(float64(check.InputBudgetChars) * blockingRatio)</span>
                         }
+                        // Keep working with tools while a background snapshot fold is
+                        // distilling, as long as the full with-tools prompt fits within
+                        // both the input budget and the blocking watermark and synthesis
+                        // was not already forced (even if synthesisOverhead alone would
+                        // report BudgetExceeded for a hypothetical synthesis turn).
+                        <span class="cov8" title="1">withTools := check.MessageChars + check.ToolSchemaChars
+                        if !c.state.SynthesisForced &amp;&amp; c.async.Pending() &amp;&amp; withTools &lt; blockingThreshold &amp;&amp; withTools &lt;= check.InputBudgetChars </span>{
+                                <span class="cov8" title="1">check.Action = BudgetContinue
+                                check.ToolsDisabled = false
+                                check.EstimatedInputChars = withTools
+</span>                        }
                 }
 
-                // Mid-turn compaction of current-turn tool rounds.
-                <span class="cov8" title="1">if c.cfg.EnableCompact &amp;&amp; check.Action == BudgetCompact </span>{
-                        <span class="cov0" title="0">started := time.Now()
+                // Mid-turn compaction of current-turn tool rounds under context
+                // pressure: try compacting older tool rounds before falling through to
+                // forced synthesis or BudgetExceeded. When proactive snapshot folding
+                // is active with a summarizer, defer mid-turn compaction until the
+                // blocking watermark (where check.Action may already be
+                // BudgetForceSynthesis or BudgetExceeded) so the prompt prefix stays
+                // cache-stable while proactive folding handles the 75%-90% band.
+                <span class="cov8" title="1">withToolsChars := check.MessageChars + check.ToolSchemaChars
+                if c.cfg.EnableCompact &amp;&amp; check.Action != BudgetContinue &amp;&amp; !c.state.SynthesisForced &amp;&amp; !c.async.Pending() &amp;&amp;
+                        (!c.cfg.EnableProactive || c.cfg.Summarizer == nil || withToolsChars &gt;= blockingThreshold) </span>{
+                        <span class="cov8" title="1">started := time.Now()
                         keepRounds := c.cfg.KeepRounds
                         if keepRounds &lt;= 0 </span>{
                                 <span class="cov0" title="0">keepRounds = DefaultTurnKeepRounds
 </span>                        }
-                        <span class="cov0" title="0">outcome := RunTurnCompaction(ctx, TurnCompactionInput[afagent.Message]{
+                        <span class="cov8" title="1">outcome := RunTurnCompaction(ctx, TurnCompactionInput[afagent.Message]{
                                 Messages:    messages,
                                 BaseLen:     c.state.BaseLen,
                                 TargetChars: check.CompactTargetChars,
@@ -27366,7 +27397,7 @@ func FoldableEnd(segs []Segment, baseLen, keepRounds int) int {
                 <span class="cov8" title="1">keepRounds = DefaultTurnKeepRounds
 </span>        }
         <span class="cov8" title="1">if len(segs) &lt;= keepRounds </span>{
-                <span class="cov0" title="0">return baseLen
+                <span class="cov8" title="1">return baseLen
 </span>        }
         <span class="cov8" title="1">return segs[len(segs)-keepRounds].Start</span>
 }
@@ -27402,7 +27433,7 @@ func TruncateRunes(s string, n int) string {
         if len(r) &lt;= n </span>{
                 <span class="cov8" title="1">return s
 </span>        }
-        <span class="cov0" title="0">return string(r[:n]) + "…"</span>
+        <span class="cov8" title="1">return string(r[:n]) + "…"</span>
 }
 
 // FoldedTurnContextMessage wraps a mid-turn fold summary in the default
@@ -27491,11 +27522,11 @@ func marshalMessagesJSON[M any](msgs []M, fn func(M) (json.RawMessage, error)) (
         <span class="cov8" title="1">if fn == nil </span>{
                 <span class="cov8" title="1">return json.Marshal(msgs)
 </span>        }
-        <span class="cov0" title="0">parts := make([]json.RawMessage, len(msgs))
+        <span class="cov8" title="1">parts := make([]json.RawMessage, len(msgs))
         for i, m := range msgs </span>{
-                <span class="cov0" title="0">b, err := fn(m)
+                <span class="cov8" title="1">b, err := fn(m)
                 if err != nil </span>{
-                        <span class="cov0" title="0">return nil, err
+                        <span class="cov8" title="1">return nil, err
 </span>                }
                 <span class="cov0" title="0">parts[i] = b</span>
         }
@@ -27643,11 +27674,11 @@ func MessageAdapter(cfg MessageAdapterConfig) Adapter[afagent.Message] {
                 Pinned: func(i int, _ afagent.Message) bool { <span class="cov8" title="1">return i &lt; prefix }</span>,
                 Size:   sizeFn,
                 Boundary: func(m []afagent.Message) int {
-                        <span class="cov0" title="0">end := FoldableEnd(segments(m, prefix), prefix, keepRounds)
+                        <span class="cov8" title="1">end := FoldableEnd(segments(m, prefix), prefix, keepRounds)
                         if end &lt;= prefix </span>{
                                 <span class="cov0" title="0">return 0
 </span>                        }
-                        <span class="cov0" title="0">return end</span>
+                        <span class="cov8" title="1">return end</span>
                 },
                 Retain: func(m []afagent.Message) []afagent.Message {
                         <span class="cov8" title="1">if !cfg.RetainLatestUser </span>{
@@ -27732,7 +27763,7 @@ func RunTurnCompaction[M any](ctx context.Context, in TurnCompactionInput[M]) Tu
 </span>        }
         <span class="cov8" title="1">segs := ad.Segments(in.Messages, in.BaseLen)
         if FoldableEnd(segs, in.BaseLen, keepRounds) &lt;= in.BaseLen </span>{
-                <span class="cov0" title="0">return outcome
+                <span class="cov8" title="1">return outcome
 </span>        }
 
         <span class="cov8" title="1">report(TurnEvent{Phase: PhaseRunning, Stage: StageMicrocompact, CharsBefore: outcome.CharsBefore})
@@ -27897,13 +27928,13 @@ type AsyncCompactor[M any] struct {
 
 // Pending reports whether a background fold job is currently in flight.
 func (a *AsyncCompactor[M]) Pending() bool {
-        <span class="cov0" title="0">return a.pending != nil
+        <span class="cov8" title="1">return a.pending != nil
 </span>}
 
 // Close cancels any in-flight background fold job.
 func (a *AsyncCompactor[M]) Close() {
         <span class="cov8" title="1">if a.pending != nil </span>{
-                <span class="cov0" title="0">a.pending.cancel()
+                <span class="cov8" title="1">a.pending.cancel()
                 a.pending = nil
 </span>        }
 }
@@ -27934,7 +27965,7 @@ func (a *AsyncCompactor[M]) RemapMarker(marker int) int {
 // each message in retained (in order) using marshaled JSON equality.
 func matchRetainedIndices[M any](prefix, retained []M, marshalFn func(M) (json.RawMessage, error)) []int {
         <span class="cov8" title="1">if len(retained) == 0 || len(prefix) == 0 </span>{
-                <span class="cov0" title="0">return nil
+                <span class="cov8" title="1">return nil
 </span>        }
         <span class="cov8" title="1">marshalOne := marshalFn
         if marshalOne == nil </span>{
@@ -28033,7 +28064,7 @@ func (a *AsyncCompactor[M]) Step(ctx context.Context, messages []M, check Budget
                 <span class="cov8" title="1">if end &gt; 0 </span>{
                         <span class="cov8" title="1">raw, err := marshalMessagesJSON(messages[:end], ad.MarshalMessage)
                         if err != nil </span>{
-                                <span class="cov0" title="0">return messages, false, err
+                                <span class="cov8" title="1">return messages, false, err
 </span>                        }
                         <span class="cov8" title="1">transcript := string(raw)
                         _, snapshot := compactor.(SnapshotSummarizer)
@@ -28070,7 +28101,7 @@ func (a *AsyncCompactor[M]) Step(ctx context.Context, messages []M, check Budget
 </span>                        }
                         <span class="cov8" title="1">a.pending, a.attempted, a.lastAttemptTurn = job, true, turn
                         if emit != nil </span>{
-                                <span class="cov0" title="0">emit(TurnEvent{Phase: PhaseRunning, Stage: StageFold, Turn: turn, FoldedMessages: end, CharsBefore: job.chars})
+                                <span class="cov8" title="1">emit(TurnEvent{Phase: PhaseRunning, Stage: StageFold, Turn: turn, FoldedMessages: end, CharsBefore: job.chars})
 </span>                        }
                         <span class="cov8" title="1">go func() </span>{
                                 <span class="cov8" title="1">defer cancel()
@@ -28115,10 +28146,10 @@ func (a *AsyncCompactor[M]) Step(ctx context.Context, messages []M, check Budget
                         }
                 }
         } else {
-                <span class="cov0" title="0">select </span>{
+                <span class="cov8" title="1">select </span>{
                 case result = &lt;-job.done:<span class="cov0" title="0"></span>
                 default:
-                        <span class="cov0" title="0">return messages, false, nil</span>
+                        <span class="cov8" title="1">return messages, false, nil</span>
                 }
         }
         <span class="cov8" title="1">a.pending = nil
@@ -28171,10 +28202,10 @@ func (a *AsyncCompactor[M]) Step(ctx context.Context, messages []M, check Budget
 </span>                        }
                 }
         } else {
-                <span class="cov0" title="0">a.appliedRetainedIdx = nil
+                <span class="cov8" title="1">a.appliedRetainedIdx = nil
 </span>        }
         <span class="cov8" title="1">if emit != nil </span>{
-                <span class="cov0" title="0">emit(TurnEvent{Phase: PhaseCompleted, Stage: StageFold, Turn: job.turn, FoldedMessages: job.end, CharsBefore: job.chars, CharsAfter: replChars, Summary: result.summary})
+                <span class="cov8" title="1">emit(TurnEvent{Phase: PhaseCompleted, Stage: StageFold, Turn: job.turn, FoldedMessages: job.end, CharsBefore: job.chars, CharsAfter: replChars, Summary: result.summary})
 </span>        }
         <span class="cov8" title="1">return replacement, true, nil</span>
 }
@@ -29998,9 +30029,9 @@ func WatchdogFunc(m afagent.Model, firstChunk func(ctx context.Context) time.Dur
                         for </span>{
                                 <span class="cov8" title="1">select </span>{
                                 case &lt;-done:
-                                        <span class="cov8" title="1">return</span>
-                                case &lt;-callCtx.Done():
                                         <span class="cov0" title="0">return</span>
+                                case &lt;-callCtx.Done():
+                                        <span class="cov8" title="1">return</span>
                                 case &lt;-activity:
                                         <span class="cov8" title="1">seen = true
                                         resetTimer(stallTimeout)</span>
