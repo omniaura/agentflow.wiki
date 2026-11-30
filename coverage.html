@@ -217,29 +217,39 @@
 				
 				<option value="file80">github.com/omniaura/agentflow/runtime/afmodel/overflow.go (90.1%)</option>
 				
-				<option value="file81">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (86.8%)</option>
+				<option value="file81">github.com/omniaura/agentflow/runtime/afmodel/transport.go (62.5%)</option>
 				
-				<option value="file82">github.com/omniaura/agentflow/runtime/afopenai/responses.go (87.1%)</option>
+				<option value="file82">github.com/omniaura/agentflow/runtime/afmodel/validation.go (83.8%)</option>
 				
-				<option value="file83">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.2%)</option>
+				<option value="file83">github.com/omniaura/agentflow/runtime/afopenai/afopenai.go (86.8%)</option>
 				
-				<option value="file84">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
+				<option value="file84">github.com/omniaura/agentflow/runtime/afopenai/responses.go (87.1%)</option>
 				
-				<option value="file85">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
+				<option value="file85">github.com/omniaura/agentflow/runtime/afthread/afthread.go (95.2%)</option>
 				
-				<option value="file86">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
+				<option value="file86">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
 				
-				<option value="file87">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
+				<option value="file87">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
 				
-				<option value="file88">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
+				<option value="file88">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
 				
-				<option value="file89">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
+				<option value="file89">github.com/omniaura/agentflow/runtime/afthread/runs.go (80.0%)</option>
 				
-				<option value="file90">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				<option value="file90">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
 				
-				<option value="file91">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
+				<option value="file91">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
 				
-				<option value="file92">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file92">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.6%)</option>
+				
+				<option value="file93">github.com/omniaura/agentflow/runtime/aftool/idf.go (87.4%)</option>
+				
+				<option value="file94">github.com/omniaura/agentflow/runtime/aftool/ledger.go (91.3%)</option>
+				
+				<option value="file95">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
+				
+				<option value="file96">github.com/omniaura/agentflow/runtime/aftool/validate.go (85.5%)</option>
+				
+				<option value="file97">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -30029,9 +30039,9 @@ func WatchdogFunc(m afagent.Model, firstChunk func(ctx context.Context) time.Dur
                         for </span>{
                                 <span class="cov8" title="1">select </span>{
                                 case &lt;-done:
-                                        <span class="cov0" title="0">return</span>
-                                case &lt;-callCtx.Done():
                                         <span class="cov8" title="1">return</span>
+                                case &lt;-callCtx.Done():
+                                        <span class="cov0" title="0">return</span>
                                 case &lt;-activity:
                                         <span class="cov8" title="1">seen = true
                                         resetTimer(stallTimeout)</span>
@@ -30301,7 +30311,902 @@ func isStatusOnly400(msg string) bool {
 }
 </pre>
 		
-		<pre class="file" id="file81" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
+		<pre class="file" id="file81" style="display: none">package afmodel
+
+import (
+        "bytes"
+        "context"
+        "encoding/json"
+        "errors"
+        "fmt"
+        "io"
+        "math"
+        "net"
+        "net/http"
+        "strconv"
+        "strings"
+        "sync/atomic"
+        "time"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+const (
+        // TimeoutMaxTokensShrinkFactor scales down high max_tokens budgets when a
+        // non-streamed or pre-first-token retry fires specifically due to an
+        // upstream timeout (for example runaway reasoning generation).
+        TimeoutMaxTokensShrinkFactor = 0.4
+        // TimeoutMaxTokensFloor is the lower bound for timeout-adaptive max_tokens
+        // shrinking. Callers that originally requested fewer tokens than this floor
+        // keep their original cap unchanged.
+        TimeoutMaxTokensFloor int64 = 1200
+        // QuickDropThreshold separates fast transient network drops (&lt;5s) from
+        // stalled/slow timeouts in retry accounting.
+        QuickDropThreshold = 5 * time.Second
+        // DefaultTransportResetThreshold is the number of consecutive transport
+        // drops on a client before idle HTTP connections are closed and recycled.
+        DefaultTransportResetThreshold = 3
+        // DefaultMaxRetryAfter bounds Retry-After waits so an upstream header
+        // cannot stall a request indefinitely.
+        DefaultMaxRetryAfter = 30 * time.Second
+        // DefaultRetryBaseDelay is the initial backoff delay when Retry-After is
+        // absent.
+        DefaultRetryBaseDelay = 500 * time.Millisecond
+        // DefaultRetryMaxDelay caps exponential backoff when Retry-After is absent.
+        DefaultRetryMaxDelay = 8 * time.Second
+)
+
+const (
+        minReasoningBudgetCap = int64(1024)
+)
+
+// ShrinkMaxTokensOnTimeout reduces a high max_tokens / max_completion_tokens
+// budget by TimeoutMaxTokensShrinkFactor (0.4) with floor TimeoutMaxTokensFloor
+// (1200). The returned cap never exceeds originalCap (when positive) and never
+// shrinks below the floor when the caller's original cap was already at or
+// below the floor.
+func ShrinkMaxTokensOnTimeout(current, originalCap int64) int64 {
+        <span class="cov8" title="1">if current &lt;= 0 </span>{
+                <span class="cov0" title="0">return 0
+</span>        }
+        <span class="cov8" title="1">ceiling := current
+        if originalCap &gt; 0 &amp;&amp; originalCap &lt; ceiling </span>{
+                <span class="cov0" title="0">ceiling = originalCap
+</span>        }
+        <span class="cov8" title="1">if ceiling &lt;= TimeoutMaxTokensFloor </span>{
+                <span class="cov8" title="1">return ceiling
+</span>        }
+        <span class="cov8" title="1">shrunk := int64(float64(current) * TimeoutMaxTokensShrinkFactor)
+        shrunk = max(shrunk, TimeoutMaxTokensFloor)
+        return min(shrunk, ceiling)</span>
+}
+
+// ShrinkJSONPayloadMaxTokens shrinks max_completion_tokens / max_tokens in a
+// JSON LLM request payload after an upstream timeout, also clamping nested
+// OpenRouter reasoning.max_tokens and Anthropic thinking.budget_tokens below
+// the shrunk cap. It returns the updated JSON bytes, the new token cap, the
+// caller's original cap, and whether the payload changed.
+func ShrinkJSONPayloadMaxTokens(body []byte, originalCap int64) ([]byte, int64, int64, bool) {
+        <span class="cov8" title="1">if len(body) == 0 </span>{
+                <span class="cov0" title="0">return body, 0, originalCap, false
+</span>        }
+        <span class="cov8" title="1">var payload map[string]any
+        dec := json.NewDecoder(bytes.NewReader(body))
+        dec.UseNumber()
+        if err := dec.Decode(&amp;payload); err != nil || payload == nil </span>{
+                <span class="cov0" title="0">return body, 0, originalCap, false
+</span>        }
+
+        <span class="cov8" title="1">field := ""
+        var current int64
+        for _, candidate := range []string{"max_completion_tokens", "max_tokens"} </span>{
+                <span class="cov8" title="1">raw, ok := payload[candidate]
+                if !ok </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">if n, valid := jsonPositiveInt64(raw); valid </span>{
+                        <span class="cov8" title="1">field = candidate
+                        current = n
+                        break</span>
+                }
+        }
+        <span class="cov8" title="1">if field == "" || current &lt;= 0 </span>{
+                <span class="cov0" title="0">return body, 0, originalCap, false
+</span>        }
+        <span class="cov8" title="1">if originalCap &lt;= 0 </span>{
+                <span class="cov8" title="1">originalCap = current
+</span>        }
+        <span class="cov8" title="1">next := ShrinkMaxTokensOnTimeout(current, originalCap)
+        if next &lt;= 0 || next &gt;= current </span>{
+                <span class="cov0" title="0">return body, current, originalCap, false
+</span>        }
+        <span class="cov8" title="1">payload[field] = next
+        if field == "max_completion_tokens" </span>{
+                <span class="cov8" title="1">if legacy, hasLegacy := payload["max_tokens"]; hasLegacy </span>{
+                        <span class="cov8" title="1">if legacyCap, valid := jsonPositiveInt64(legacy); valid &amp;&amp; legacyCap &gt; next </span>{
+                                <span class="cov8" title="1">payload["max_tokens"] = next
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">clampNestedReasoningBudget(payload, next)
+</span>
+        <span class="cov8" title="1">updated, err := json.Marshal(payload)
+        if err != nil </span>{
+                <span class="cov0" title="0">return body, current, originalCap, false
+</span>        }
+        <span class="cov8" title="1">return updated, next, originalCap, true</span>
+}
+
+func jsonPositiveInt64(v any) (int64, bool) {
+        <span class="cov8" title="1">switch typed := v.(type) </span>{
+        case json.Number:
+                <span class="cov8" title="1">if i, err := typed.Int64(); err == nil &amp;&amp; i &gt; 0 </span>{
+                        <span class="cov8" title="1">return i, true
+</span>                }
+                <span class="cov0" title="0">if f, err := typed.Float64(); err == nil &amp;&amp; !math.IsNaN(f) &amp;&amp; !math.IsInf(f, 0) &amp;&amp; f &gt;= 1 </span>{
+                        <span class="cov0" title="0">return int64(f), true
+</span>                }
+        case float64:
+                <span class="cov0" title="0">if !math.IsNaN(typed) &amp;&amp; !math.IsInf(typed, 0) &amp;&amp; typed &gt;= 1 </span>{
+                        <span class="cov0" title="0">return int64(typed), true
+</span>                }
+        case int64:
+                <span class="cov0" title="0">if typed &gt; 0 </span>{
+                        <span class="cov0" title="0">return typed, true
+</span>                }
+        case int:
+                <span class="cov0" title="0">if typed &gt; 0 </span>{
+                        <span class="cov0" title="0">return int64(typed), true
+</span>                }
+        }
+        <span class="cov0" title="0">return 0, false</span>
+}
+
+func clampNestedReasoningBudget(payload map[string]any, outputCap int64) {
+        <span class="cov8" title="1">if reasoning, ok := payload["reasoning"].(map[string]any); ok </span>{
+                <span class="cov8" title="1">if raw, exists := reasoning["max_tokens"]; exists </span>{
+                        <span class="cov8" title="1">if budget, valid := jsonPositiveInt64(raw); valid &amp;&amp; budget &gt;= outputCap </span>{
+                                <span class="cov8" title="1">if outputCap &gt; minReasoningBudgetCap </span>{
+                                        <span class="cov8" title="1">reasoning["max_tokens"] = outputCap - 1
+</span>                                } else {
+                                        <span class="cov0" title="0">delete(reasoning, "max_tokens")
+</span>                                }
+                        }
+                }
+        }
+        <span class="cov8" title="1">if thinking, ok := payload["thinking"].(map[string]any); ok </span>{
+                <span class="cov8" title="1">if raw, exists := thinking["budget_tokens"]; exists </span>{
+                        <span class="cov8" title="1">if budget, valid := jsonPositiveInt64(raw); valid &amp;&amp; budget &gt;= outputCap </span>{
+                                <span class="cov8" title="1">if outputCap &gt; minReasoningBudgetCap </span>{
+                                        <span class="cov8" title="1">thinking["budget_tokens"] = outputCap - 1
+</span>                                } else {
+                                        <span class="cov0" title="0">thinking["type"] = "disabled"
+                                        delete(thinking, "budget_tokens")
+</span>                                }
+                        }
+                }
+        }
+}
+
+// ParseRetryAfter parses an HTTP Retry-After header (delta-seconds or
+// HTTP-date) relative to now. Negative or past values clamp to zero.
+func ParseRetryAfter(value string, now time.Time) (time.Duration, bool) {
+        <span class="cov8" title="1">trimmed := strings.TrimSpace(value)
+        if trimmed == "" </span>{
+                <span class="cov0" title="0">return 0, false
+</span>        }
+        <span class="cov8" title="1">if secs, err := strconv.ParseFloat(trimmed, 64); err == nil </span>{
+                <span class="cov8" title="1">if math.IsNaN(secs) || math.IsInf(secs, 0) </span>{
+                        <span class="cov8" title="1">return 0, false
+</span>                }
+                <span class="cov8" title="1">if secs &lt;= 0 </span>{
+                        <span class="cov0" title="0">return 0, true
+</span>                }
+                <span class="cov8" title="1">maxSeconds := float64(math.MaxInt64) / float64(time.Second)
+                if secs &gt;= maxSeconds </span>{
+                        <span class="cov0" title="0">return time.Duration(math.MaxInt64), true
+</span>                }
+                <span class="cov8" title="1">return time.Duration(secs * float64(time.Second)), true</span>
+        }
+        <span class="cov8" title="1">for _, layout := range []string{http.TimeFormat, time.RFC1123Z, time.RFC850, time.ANSIC} </span>{
+                <span class="cov8" title="1">if parsed, err := time.Parse(layout, trimmed); err == nil </span>{
+                        <span class="cov8" title="1">delay := parsed.Sub(now)
+                        if delay &lt; 0 </span>{
+                                <span class="cov0" title="0">return 0, true
+</span>                        }
+                        <span class="cov8" title="1">return delay, true</span>
+                }
+        }
+        <span class="cov0" title="0">return 0, false</span>
+}
+
+// CapRetryDelay bounds delay by maxDelay and verifies it fits within ctx's
+// remaining deadline. It returns ok=false when ctx is already done or waiting
+// would meet or exceed ctx's deadline so callers fail fast instead of sleeping
+// past their own timeout.
+func CapRetryDelay(ctx context.Context, delay, maxDelay time.Duration) (time.Duration, bool) {
+        <span class="cov0" title="0">return capRetryDelayAt(ctx, delay, maxDelay, time.Now())
+</span>}
+
+func capRetryDelayAt(ctx context.Context, delay, maxDelay time.Duration, now time.Time) (time.Duration, bool) {
+        <span class="cov8" title="1">if ctx != nil &amp;&amp; ctx.Err() != nil </span>{
+                <span class="cov0" title="0">return 0, false
+</span>        }
+        <span class="cov8" title="1">if delay &lt; 0 </span>{
+                <span class="cov0" title="0">delay = 0
+</span>        }
+        <span class="cov8" title="1">if maxDelay &gt; 0 &amp;&amp; delay &gt; maxDelay </span>{
+                <span class="cov0" title="0">delay = maxDelay
+</span>        }
+        <span class="cov8" title="1">if ctx != nil </span>{
+                <span class="cov8" title="1">if deadline, hasDeadline := ctx.Deadline(); hasDeadline </span>{
+                        <span class="cov8" title="1">remaining := deadline.Sub(now)
+                        if remaining &lt;= 0 || delay &gt;= remaining </span>{
+                                <span class="cov8" title="1">return 0, false
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">return delay, true</span>
+}
+
+// IsUpstreamTimeout reports whether an HTTP attempt or model call failed due
+// to an upstream timeout (HTTP 408/504/524 on resp or wrapped *afagent.ModelError
+// / StatusCode() error, ErrFirstChunkTimeout, ErrStreamStall, net.Error timeout,
+// or context.DeadlineExceeded).
+func IsUpstreamTimeout(resp *http.Response, err error) bool {
+        <span class="cov8" title="1">if resp != nil &amp;&amp; isTimeoutStatus(resp.StatusCode) </span>{
+                <span class="cov8" title="1">return true
+</span>        }
+        <span class="cov8" title="1">if err == nil </span>{
+                <span class="cov8" title="1">return false
+</span>        }
+        <span class="cov8" title="1">if errors.Is(err, ErrFirstChunkTimeout) || errors.Is(err, ErrStreamStall) || errors.Is(err, context.DeadlineExceeded) </span>{
+                <span class="cov0" title="0">return true
+</span>        }
+        <span class="cov8" title="1">var me *afagent.ModelError
+        if errors.As(err, &amp;me) &amp;&amp; me != nil &amp;&amp; isTimeoutStatus(me.Status) </span>{
+                <span class="cov8" title="1">return true
+</span>        }
+        <span class="cov8" title="1">var statusErr interface{ StatusCode() int }
+        if errors.As(err, &amp;statusErr) &amp;&amp; isTimeoutStatus(statusErr.StatusCode()) </span>{
+                <span class="cov0" title="0">return true
+</span>        }
+        <span class="cov8" title="1">var netErr net.Error
+        return errors.As(err, &amp;netErr) &amp;&amp; netErr.Timeout()</span>
+}
+
+func isTimeoutStatus(code int) bool {
+        <span class="cov8" title="1">switch code </span>{
+        case http.StatusRequestTimeout, http.StatusGatewayTimeout, 524:
+                <span class="cov8" title="1">return true</span>
+        default:
+                <span class="cov8" title="1">return false</span>
+        }
+}
+
+// IsRetryableStatus reports whether an upstream HTTP status code is eligible
+// for transport-level retry before any streamed response body is read.
+func IsRetryableStatus(statusCode int) bool {
+        <span class="cov8" title="1">switch statusCode </span>{
+        case http.StatusRequestTimeout,
+                http.StatusTooManyRequests,
+                http.StatusInternalServerError,
+                http.StatusBadGateway,
+                http.StatusServiceUnavailable,
+                http.StatusGatewayTimeout,
+                524,
+                statusOverloaded:
+                <span class="cov8" title="1">return true</span>
+        default:
+                <span class="cov8" title="1">return false</span>
+        }
+}
+
+// ResilientTransportConfig configures ResilientTransport. AttemptTimeout bounds
+// only the time waiting for response headers from send; once headers arrive,
+// its timer is disarmed so streaming response bodies are never truncated
+// mid-stream.
+type ResilientTransportConfig struct {
+        Now                           func() time.Time
+        Sleep                         func(context.Context, time.Duration) error
+        OnTransportReset              func()
+        OnMaxTokensShrunk             func(ctx context.Context, originalCap, newCap int64, statusCode, attempt int)
+        CloseIdle                     func()
+        AttemptTimeout                time.Duration
+        BaseDelay                     time.Duration
+        MaxDelay                      time.Duration
+        MaxRetryAfter                 time.Duration
+        QuickDropThreshold            time.Duration
+        MaxRetries                    int
+        MaxQuickRetries               int
+        TransportResetThreshold       int
+        DisableTimeoutMaxTokensShrink bool
+}
+
+// ResilientTransport wraps an http.RoundTripper with:
+//   - automatic idle-connection recycling (CloseIdleConnections) after N
+//     consecutive transport-level drops (default 3);
+//   - optional context-aware retries with Retry-After support on 429/503
+//     (capped to MaxRetryAfter and the request context deadline);
+//   - separate accounting for quick transient drops (&lt;5s) vs stalled timeouts;
+//   - timeout-adaptive max_tokens shrinking (× 0.4, floor 1200) on upstream
+//     timeout retries.
+type ResilientTransport struct {
+        base             http.RoundTripper
+        cfg              ResilientTransportConfig
+        recycleCount     atomic.Int64
+        consecutiveDrops atomic.Int64
+}
+
+// NewResilientTransport wraps base with the given resilience configuration.
+// Passing nil base defaults to http.DefaultTransport.
+func NewResilientTransport(base http.RoundTripper, cfg ResilientTransportConfig) *ResilientTransport {
+        <span class="cov8" title="1">if base == nil </span>{
+                <span class="cov0" title="0">base = http.DefaultTransport
+</span>        }
+        <span class="cov8" title="1">return &amp;ResilientTransport{
+                base: base,
+                cfg:  normalizeResilientConfig(cfg),
+</span>        }
+}
+
+// NewConnectionHealingTransport wraps base with zero hidden retries while
+// tracking consecutive transport drops and calling CloseIdleConnections after
+// DefaultTransportResetThreshold (3) consecutive failures.
+func NewConnectionHealingTransport(base http.RoundTripper) *ResilientTransport {
+        <span class="cov0" title="0">return NewResilientTransport(base, ResilientTransportConfig{
+                MaxRetries:              0,
+                MaxQuickRetries:         0,
+                TransportResetThreshold: DefaultTransportResetThreshold,
+        })
+</span>}
+
+// NewResilientHTTPClient clones base (or a copy of http.DefaultClient when nil)
+// and wraps its Transport with NewResilientTransport.
+func NewResilientHTTPClient(base *http.Client, cfg ResilientTransportConfig) *http.Client {
+        <span class="cov0" title="0">if base == nil </span>{
+                <span class="cov0" title="0">base = http.DefaultClient
+</span>        }
+        <span class="cov0" title="0">cloned := *base
+        cloned.Transport = NewResilientTransport(base.Transport, cfg)
+        return &amp;cloned</span>
+}
+
+func normalizeResilientConfig(cfg ResilientTransportConfig) ResilientTransportConfig {
+        <span class="cov8" title="1">if cfg.TransportResetThreshold &lt;= 0 </span>{
+                <span class="cov8" title="1">cfg.TransportResetThreshold = DefaultTransportResetThreshold
+</span>        }
+        <span class="cov8" title="1">if cfg.QuickDropThreshold &lt;= 0 </span>{
+                <span class="cov8" title="1">cfg.QuickDropThreshold = QuickDropThreshold
+</span>        }
+        <span class="cov8" title="1">if cfg.BaseDelay &lt;= 0 </span>{
+                <span class="cov8" title="1">cfg.BaseDelay = DefaultRetryBaseDelay
+</span>        }
+        <span class="cov8" title="1">if cfg.MaxDelay &lt;= 0 </span>{
+                <span class="cov8" title="1">cfg.MaxDelay = DefaultRetryMaxDelay
+</span>        }
+        <span class="cov8" title="1">if cfg.MaxRetryAfter &lt;= 0 </span>{
+                <span class="cov8" title="1">cfg.MaxRetryAfter = DefaultMaxRetryAfter
+</span>        }
+        <span class="cov8" title="1">if cfg.Now == nil </span>{
+                <span class="cov8" title="1">cfg.Now = time.Now
+</span>        }
+        <span class="cov8" title="1">if cfg.Sleep == nil </span>{
+                <span class="cov8" title="1">cfg.Sleep = sleepWithContext
+</span>        }
+        <span class="cov8" title="1">return cfg</span>
+}
+
+// Unwrap returns the underlying http.RoundTripper.
+func (t *ResilientTransport) Unwrap() http.RoundTripper {
+        <span class="cov0" title="0">if t == nil </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov0" title="0">return t.base</span>
+}
+
+// ConsecutiveDrops returns the current consecutive transport-drop count.
+func (t *ResilientTransport) ConsecutiveDrops() int64 {
+        <span class="cov0" title="0">if t == nil </span>{
+                <span class="cov0" title="0">return 0
+</span>        }
+        <span class="cov0" title="0">return t.consecutiveDrops.Load()</span>
+}
+
+// RecycleCount returns how many times idle connections were recycled after
+// hitting TransportResetThreshold consecutive transport drops.
+func (t *ResilientTransport) RecycleCount() int64 {
+        <span class="cov8" title="1">if t == nil </span>{
+                <span class="cov0" title="0">return 0
+</span>        }
+        <span class="cov8" title="1">return t.recycleCount.Load()</span>
+}
+
+// CloseIdleConnections forwards idle connection cleanup to the wrapped
+// transport (if it supports CloseIdleConnections) and any configured hook.
+func (t *ResilientTransport) CloseIdleConnections() {
+        <span class="cov8" title="1">if t == nil </span>{
+                <span class="cov0" title="0">return
+</span>        }
+        <span class="cov8" title="1">closeIdleTransport(t.base)
+        if t.cfg.CloseIdle != nil </span>{
+                <span class="cov0" title="0">t.cfg.CloseIdle()
+</span>        }
+}
+
+// RoundTrip implements http.RoundTripper.
+func (t *ResilientTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+        <span class="cov8" title="1">return t.Execute(req, t.base.RoundTrip)
+</span>}
+
+// Execute runs req through send using this transport's retry, timeout-shrink,
+// and connection-recycling policy. SDK middleware wrappers can call Execute
+// directly with their next callback.
+func (t *ResilientTransport) Execute(req *http.Request, send func(*http.Request) (*http.Response, error)) (*http.Response, error) {
+        <span class="cov8" title="1">parentCtx := req.Context()
+        retriesEnabled := t.cfg.MaxRetries &gt; 0 || t.cfg.MaxQuickRetries &gt; 0
+</span>
+        <span class="cov8" title="1">var bodyBytes []byte
+        replayable := req.Body == nil
+        if retriesEnabled &amp;&amp; req.Body != nil &amp;&amp; req.GetBody != nil </span>{
+                <span class="cov8" title="1">rc, err := req.GetBody()
+                if err == nil </span>{
+                        <span class="cov8" title="1">readBytes, readErr := io.ReadAll(rc)
+                        _ = rc.Close()
+                        if readErr == nil </span>{
+                                <span class="cov8" title="1">bodyBytes = readBytes
+                                replayable = true
+</span>                        }
+                }
+        }
+
+        <span class="cov8" title="1">origBodyOwned := req.Body != nil
+        closeOrigBody := func() </span>{
+                <span class="cov8" title="1">if origBodyOwned &amp;&amp; req.Body != nil </span>{
+                        <span class="cov8" title="1">origBodyOwned = false
+                        _ = req.Body.Close()
+</span>                }
+        }
+
+        <span class="cov8" title="1">var originalMaxTokens int64
+        fullRetries := 0
+        quickRetries := 0
+</span>
+        <span class="cov8" title="1">for attempt := 0; ; attempt++ </span>{
+                <span class="cov8" title="1">if parentCtx.Err() != nil </span>{
+                        <span class="cov8" title="1">closeOrigBody()
+                        return nil, parentCtx.Err()
+</span>                }
+
+                <span class="cov8" title="1">attemptCtx := parentCtx
+                var attemptCancel context.CancelFunc
+                var attemptTimer *time.Timer
+                var headersReceived atomic.Bool
+                if t.cfg.AttemptTimeout &gt; 0 </span>{
+                        <span class="cov0" title="0">var cancelCause context.CancelCauseFunc
+                        attemptCtx, cancelCause = context.WithCancelCause(parentCtx)
+                        attemptCancel = func() </span>{ <span class="cov0" title="0">cancelCause(nil) }</span>
+                        <span class="cov0" title="0">attemptTimer = time.AfterFunc(t.cfg.AttemptTimeout, func() </span>{
+                                <span class="cov0" title="0">if headersReceived.CompareAndSwap(false, true) </span>{
+                                        <span class="cov0" title="0">cancelCause(context.DeadlineExceeded)
+</span>                                }
+                        })
+                }
+
+                <span class="cov8" title="1">attemptReq := req.Clone(attemptCtx)
+                if replayable &amp;&amp; bodyBytes != nil </span>{
+                        <span class="cov8" title="1">snap := bodyBytes
+                        attemptReq.Body = io.NopCloser(bytes.NewReader(snap))
+                        attemptReq.ContentLength = int64(len(snap))
+                        attemptReq.GetBody = func() (io.ReadCloser, error) </span>{
+                                <span class="cov0" title="0">return io.NopCloser(bytes.NewReader(snap)), nil
+</span>                        }
+                        <span class="cov8" title="1">closeOrigBody()</span>
+                } else {
+                        // Ownership of req.Body transfers to send per http.RoundTripper contract.
+                        <span class="cov8" title="1">origBodyOwned = false
+</span>                }
+
+                <span class="cov8" title="1">started := t.cfg.Now()
+                resp, err := send(attemptReq)
+                elapsed := max(t.cfg.Now().Sub(started), 0)
+                attemptTimedOut := false
+                if attemptTimer != nil </span>{
+                        <span class="cov0" title="0">if headersReceived.CompareAndSwap(false, true) </span>{
+                                <span class="cov0" title="0">attemptTimer.Stop()
+</span>                        } else {
+                                <span class="cov0" title="0">attemptTimer.Stop()
+                                attemptTimedOut = true
+</span>                        }
+                }
+                <span class="cov8" title="1">if err == nil &amp;&amp; attemptTimedOut </span>{
+                        <span class="cov0" title="0">if attemptCancel != nil </span>{
+                                <span class="cov0" title="0">attemptCancel()
+                                attemptCancel = nil
+</span>                        }
+                        <span class="cov0" title="0">if resp != nil </span>{
+                                <span class="cov0" title="0">if resp.Body != nil </span>{
+                                        <span class="cov0" title="0">_ = resp.Body.Close()
+</span>                                }
+                                <span class="cov0" title="0">resp = nil</span>
+                        }
+                        <span class="cov0" title="0">err = context.DeadlineExceeded</span>
+                } else <span class="cov8" title="1">if err != nil &amp;&amp; attemptTimedOut &amp;&amp; parentCtx.Err() == nil &amp;&amp; !IsUpstreamTimeout(nil, err) </span>{
+                        <span class="cov0" title="0">err = fmt.Errorf("%w: %w", context.DeadlineExceeded, err)
+</span>                }
+
+                <span class="cov8" title="1">if err != nil </span>{
+                        <span class="cov8" title="1">if attemptCancel != nil </span>{
+                                <span class="cov0" title="0">attemptCancel()
+</span>                        }
+                        <span class="cov8" title="1">if parentCtx.Err() != nil </span>{
+                                <span class="cov0" title="0">return nil, parentCtx.Err()
+</span>                        }
+                        <span class="cov8" title="1">t.recordTransportDrop()
+                        if !retriesEnabled || !replayable </span>{
+                                <span class="cov8" title="1">return nil, err
+</span>                        }
+                        <span class="cov0" title="0">isTimeout := IsUpstreamTimeout(nil, err)
+                        isQuickDrop := !isTimeout &amp;&amp; elapsed &lt; t.cfg.QuickDropThreshold
+                        delay, canRetry := t.consumeRetryBudget(parentCtx, nil, isQuickDrop, &amp;fullRetries, &amp;quickRetries)
+                        if !canRetry </span>{
+                                <span class="cov0" title="0">return nil, err
+</span>                        }
+                        <span class="cov0" title="0">if isTimeout &amp;&amp; !t.cfg.DisableTimeoutMaxTokensShrink &amp;&amp; len(bodyBytes) &gt; 0 </span>{
+                                <span class="cov0" title="0">if shrunk, newCap, origCap, changed := ShrinkJSONPayloadMaxTokens(bodyBytes, originalMaxTokens); changed </span>{
+                                        <span class="cov0" title="0">bodyBytes = shrunk
+                                        originalMaxTokens = origCap
+                                        if t.cfg.OnMaxTokensShrunk != nil </span>{
+                                                <span class="cov0" title="0">t.cfg.OnMaxTokensShrunk(parentCtx, origCap, newCap, 0, attempt+1)
+</span>                                        }
+                                }
+                        }
+                        <span class="cov0" title="0">if sleepErr := t.cfg.Sleep(parentCtx, delay); sleepErr != nil </span>{
+                                <span class="cov0" title="0">return nil, sleepErr
+</span>                        }
+                        <span class="cov0" title="0">continue</span>
+                }
+
+                <span class="cov8" title="1">t.consecutiveDrops.Store(0)
+</span>
+                <span class="cov8" title="1">if !retriesEnabled || !replayable || resp == nil || !IsRetryableStatus(resp.StatusCode) </span>{
+                        <span class="cov8" title="1">if attemptCancel != nil </span>{
+                                <span class="cov0" title="0">if resp != nil &amp;&amp; resp.Body != nil </span>{
+                                        <span class="cov0" title="0">resp.Body = &amp;cancelOnCloseReadCloser{ReadCloser: resp.Body, cancel: attemptCancel}
+</span>                                } else {
+                                        <span class="cov0" title="0">attemptCancel()
+</span>                                }
+                        }
+                        <span class="cov8" title="1">return resp, nil</span>
+                }
+
+                <span class="cov8" title="1">if resp.Header.Get("x-should-retry") == "false" </span>{
+                        <span class="cov0" title="0">if attemptCancel != nil </span>{
+                                <span class="cov0" title="0">if resp.Body != nil </span>{
+                                        <span class="cov0" title="0">resp.Body = &amp;cancelOnCloseReadCloser{ReadCloser: resp.Body, cancel: attemptCancel}
+</span>                                } else {
+                                        <span class="cov0" title="0">attemptCancel()
+</span>                                }
+                        }
+                        <span class="cov0" title="0">return resp, nil</span>
+                }
+
+                <span class="cov8" title="1">isTimeout := IsUpstreamTimeout(resp, nil)
+                delay, canRetry := t.consumeRetryBudget(parentCtx, resp, false, &amp;fullRetries, &amp;quickRetries)
+                if !canRetry </span>{
+                        <span class="cov0" title="0">if attemptCancel != nil </span>{
+                                <span class="cov0" title="0">if resp.Body != nil </span>{
+                                        <span class="cov0" title="0">resp.Body = &amp;cancelOnCloseReadCloser{ReadCloser: resp.Body, cancel: attemptCancel}
+</span>                                } else {
+                                        <span class="cov0" title="0">attemptCancel()
+</span>                                }
+                        }
+                        <span class="cov0" title="0">return resp, nil</span>
+                }
+
+                <span class="cov8" title="1">statusCode := resp.StatusCode
+                if attemptCancel != nil </span>{
+                        <span class="cov0" title="0">attemptCancel()
+</span>                }
+                <span class="cov8" title="1">if resp.Body != nil </span>{
+                        <span class="cov8" title="1">_ = resp.Body.Close()
+</span>                }
+
+                <span class="cov8" title="1">if isTimeout &amp;&amp; !t.cfg.DisableTimeoutMaxTokensShrink &amp;&amp; len(bodyBytes) &gt; 0 </span>{
+                        <span class="cov8" title="1">if shrunk, newCap, origCap, changed := ShrinkJSONPayloadMaxTokens(bodyBytes, originalMaxTokens); changed </span>{
+                                <span class="cov8" title="1">bodyBytes = shrunk
+                                originalMaxTokens = origCap
+                                if t.cfg.OnMaxTokensShrunk != nil </span>{
+                                        <span class="cov8" title="1">t.cfg.OnMaxTokensShrunk(parentCtx, origCap, newCap, statusCode, attempt+1)
+</span>                                }
+                        }
+                }
+
+                <span class="cov8" title="1">if sleepErr := t.cfg.Sleep(parentCtx, delay); sleepErr != nil </span>{
+                        <span class="cov0" title="0">return nil, sleepErr
+</span>                }
+        }
+}
+
+func (t *ResilientTransport) consumeRetryBudget(
+        ctx context.Context,
+        resp *http.Response,
+        isQuickDrop bool,
+        fullRetries *int,
+        quickRetries *int,
+) (time.Duration, bool) {
+        <span class="cov8" title="1">usedQuick := false
+        if isQuickDrop </span>{
+                <span class="cov0" title="0">if *quickRetries &gt;= t.cfg.MaxQuickRetries </span>{
+                        <span class="cov0" title="0">return 0, false
+</span>                }
+                <span class="cov0" title="0">*quickRetries++
+                usedQuick = true</span>
+        } else <span class="cov8" title="1">if *fullRetries &lt; t.cfg.MaxRetries </span>{
+                <span class="cov8" title="1">*fullRetries++
+</span>        } else {
+                <span class="cov0" title="0">return 0, false
+</span>        }
+
+        <span class="cov8" title="1">now := t.cfg.Now()
+        if resp != nil </span>{
+                <span class="cov8" title="1">if raw := resp.Header.Get("Retry-After"); raw != "" </span>{
+                        <span class="cov0" title="0">if raDelay, ok := ParseRetryAfter(raw, now); ok </span>{
+                                <span class="cov0" title="0">return capRetryDelayAt(ctx, raDelay, t.cfg.MaxRetryAfter, now)
+</span>                        }
+                }
+        }
+
+        <span class="cov8" title="1">var rawDelay time.Duration
+        if usedQuick </span>{
+                <span class="cov0" title="0">rawDelay = max(min(t.cfg.BaseDelay/2, 250*time.Millisecond), 0)
+</span>        } else {
+                <span class="cov8" title="1">shift := max(0, *fullRetries-1)
+                rawDelay = t.cfg.BaseDelay
+                for range shift </span>{
+                        <span class="cov0" title="0">if rawDelay &gt;= t.cfg.MaxDelay </span>{
+                                <span class="cov0" title="0">rawDelay = t.cfg.MaxDelay
+                                break</span>
+                        }
+                        <span class="cov0" title="0">rawDelay *= 2</span>
+                }
+                <span class="cov8" title="1">rawDelay = min(rawDelay, t.cfg.MaxDelay)</span>
+        }
+        <span class="cov8" title="1">return capRetryDelayAt(ctx, rawDelay, t.cfg.MaxDelay, now)</span>
+}
+
+func (t *ResilientTransport) recordTransportDrop() bool {
+        <span class="cov8" title="1">threshold := int64(t.cfg.TransportResetThreshold)
+        if threshold &lt;= 0 </span>{
+                <span class="cov0" title="0">threshold = DefaultTransportResetThreshold
+</span>        }
+        <span class="cov8" title="1">for </span>{
+                <span class="cov8" title="1">cur := t.consecutiveDrops.Load()
+                next := cur + 1
+                if next &gt;= threshold </span>{
+                        <span class="cov8" title="1">if t.consecutiveDrops.CompareAndSwap(cur, 0) </span>{
+                                <span class="cov8" title="1">t.recycleCount.Add(1)
+                                t.CloseIdleConnections()
+                                if t.cfg.OnTransportReset != nil </span>{
+                                        <span class="cov8" title="1">t.cfg.OnTransportReset()
+</span>                                }
+                                <span class="cov8" title="1">return true</span>
+                        }
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">if t.consecutiveDrops.CompareAndSwap(cur, next) </span>{
+                        <span class="cov8" title="1">return false
+</span>                }
+        }
+}
+
+func closeIdleTransport(rt http.RoundTripper) {
+        <span class="cov8" title="1">type idleCloser interface {
+                CloseIdleConnections()
+</span>        }
+        <span class="cov8" title="1">type unwrapper interface {
+                Unwrap() http.RoundTripper
+</span>        }
+        <span class="cov8" title="1">for current := rt; current != nil; </span>{
+                <span class="cov8" title="1">if closer, ok := current.(idleCloser); ok </span>{
+                        <span class="cov8" title="1">closer.CloseIdleConnections()
+                        return
+</span>                }
+                <span class="cov0" title="0">if wrapped, ok := current.(unwrapper); ok </span>{
+                        <span class="cov0" title="0">next := wrapped.Unwrap()
+                        if next == current </span>{
+                                <span class="cov0" title="0">return
+</span>                        }
+                        <span class="cov0" title="0">current = next
+                        continue</span>
+                }
+                <span class="cov0" title="0">return</span>
+        }
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+        <span class="cov0" title="0">if d &lt;= 0 </span>{
+                <span class="cov0" title="0">return ctx.Err()
+</span>        }
+        <span class="cov0" title="0">timer := time.NewTimer(d)
+        defer timer.Stop()
+        select </span>{
+        case &lt;-timer.C:
+                <span class="cov0" title="0">return nil</span>
+        case &lt;-ctx.Done():
+                <span class="cov0" title="0">return ctx.Err()</span>
+        }
+}
+
+type cancelOnCloseReadCloser struct {
+        io.ReadCloser
+        cancel context.CancelFunc
+}
+
+func (c *cancelOnCloseReadCloser) Close() error {
+        <span class="cov0" title="0">err := c.ReadCloser.Close()
+        if c.cancel != nil </span>{
+                <span class="cov0" title="0">c.cancel()
+</span>        }
+        <span class="cov0" title="0">return err</span>
+}
+</pre>
+		
+		<pre class="file" id="file82" style="display: none">package afmodel
+
+import (
+        "encoding/json"
+        "errors"
+        "net/http"
+        "regexp"
+        "strings"
+        "unicode"
+
+        "github.com/omniaura/agentflow/runtime/afagent"
+)
+
+const (
+        // DefaultMaxToolValidationRecoveries is the recommended cap on
+        // provider-side tool_use_failed self-correction retries per turn.
+        DefaultMaxToolValidationRecoveries = 2
+
+        maxValidationReasonChars = 240
+)
+
+var functionDeclarationPathPattern = regexp.MustCompile(`(?i)function_declarations\s*\[`)
+
+// IsToolCallValidationError detects upstream HTTP 400/422 rejections caused by
+// the model emitting a tool call that failed the provider's argument/schema
+// validator (for example Groq/Cerebras/OpenRouter "tool_use_failed" or
+// "tool call validation failed"). Context-window rejections and server-side
+// tool-definition errors (such as function_declarations[...]) are excluded.
+func IsToolCallValidationError(err error) (string, bool) {
+        <span class="cov8" title="1">if err == nil </span>{
+                <span class="cov0" title="0">return "", false
+</span>        }
+
+        <span class="cov8" title="1">var me *afagent.ModelError
+        if errors.As(err, &amp;me) &amp;&amp; (me == nil || me.Err == nil) </span>{
+                <span class="cov8" title="1">return "", false
+</span>        }
+        <span class="cov8" title="1">if IsContextOverflow(err) </span>{
+                <span class="cov8" title="1">return "", false
+</span>        }
+
+        <span class="cov8" title="1">status := 0
+        rawJSON := ""
+        code := ""
+        msg := ""
+</span>
+        <span class="cov8" title="1">if me != nil </span>{
+                <span class="cov8" title="1">status = me.Status
+                msg = me.Err.Error()
+</span>        }
+        <span class="cov8" title="1">if status == 0 </span>{
+                <span class="cov0" title="0">var statusErr interface{ StatusCode() int }
+                if errors.As(err, &amp;statusErr) </span>{
+                        <span class="cov0" title="0">status = statusErr.StatusCode()
+</span>                }
+        }
+        <span class="cov8" title="1">if status != http.StatusBadRequest &amp;&amp; status != http.StatusUnprocessableEntity </span>{
+                <span class="cov8" title="1">return "", false
+</span>        }
+
+        <span class="cov8" title="1">var rj rawJSONProviderError
+        if errors.As(err, &amp;rj) </span>{
+                <span class="cov8" title="1">rawJSON = rj.RawJSON()
+</span>        }
+        <span class="cov8" title="1">if rawJSON != "" </span>{
+                <span class="cov8" title="1">c, m := parseProviderValidationEnvelope(rawJSON)
+                if c != "" </span>{
+                        <span class="cov8" title="1">code = c
+</span>                }
+                <span class="cov8" title="1">if m != "" </span>{
+                        <span class="cov8" title="1">msg = m
+</span>                }
+        }
+        <span class="cov8" title="1">if msg == "" </span>{
+                <span class="cov0" title="0">msg = err.Error()
+</span>        }
+
+        <span class="cov8" title="1">combined := code + " " + msg + " " + rawJSON
+        if functionDeclarationPathPattern.MatchString(combined) </span>{
+                <span class="cov8" title="1">return "", false
+</span>        }
+        <span class="cov8" title="1">lower := strings.ToLower(combined)
+        matched := strings.EqualFold(strings.TrimSpace(code), "tool_use_failed") ||
+                strings.Contains(lower, "tool call validation failed") ||
+                strings.Contains(lower, "failed to validate tool call") ||
+                strings.Contains(lower, `"tool_use_failed"`)
+        if !matched </span>{
+                <span class="cov0" title="0">return "", false
+</span>        }
+        <span class="cov8" title="1">reason := sanitizeValidationReason(msg)
+        if reason == "" </span>{
+                <span class="cov0" title="0">reason = "provider rejected tool call arguments against the tool schema"
+</span>        }
+        <span class="cov8" title="1">return reason, true</span>
+}
+
+func parseProviderValidationEnvelope(raw string) (code, message string) {
+        <span class="cov8" title="1">var env struct {
+                Code    json.RawMessage `json:"code"`
+                Message string          `json:"message"`
+                Error   json.RawMessage `json:"error"`
+</span>        }
+        <span class="cov8" title="1">if json.Unmarshal([]byte(raw), &amp;env) != nil </span>{
+                <span class="cov0" title="0">return "", ""
+</span>        }
+        <span class="cov8" title="1">if len(env.Error) &gt; 0 &amp;&amp; len(env.Code) == 0 &amp;&amp; env.Message == "" </span>{
+                <span class="cov8" title="1">nested := env.Error
+                if json.Unmarshal(nested, &amp;env) != nil </span>{
+                        <span class="cov0" title="0">return "", ""
+</span>                }
+        }
+        <span class="cov8" title="1">var c string
+        if json.Unmarshal(env.Code, &amp;c) == nil </span>{
+                <span class="cov8" title="1">code = c
+</span>        }
+        <span class="cov8" title="1">return code, env.Message</span>
+}
+
+func sanitizeValidationReason(raw string) string {
+        <span class="cov8" title="1">trimmed := strings.TrimSpace(raw)
+        if trimmed == "" </span>{
+                <span class="cov0" title="0">return ""
+</span>        }
+        <span class="cov8" title="1">var b strings.Builder
+        b.Grow(min(len(trimmed), maxValidationReasonChars))
+        lastSpace := false
+        for _, r := range trimmed </span>{
+                <span class="cov8" title="1">if b.Len() &gt;= maxValidationReasonChars </span>{
+                        <span class="cov0" title="0">break</span>
+                }
+                <span class="cov8" title="1">if unicode.IsControl(r) || unicode.IsSpace(r) </span>{
+                        <span class="cov8" title="1">if !lastSpace &amp;&amp; b.Len() &gt; 0 </span>{
+                                <span class="cov8" title="1">b.WriteByte(' ')
+                                lastSpace = true
+</span>                        }
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">b.WriteRune(r)
+                lastSpace = false</span>
+        }
+        <span class="cov8" title="1">return strings.TrimSpace(b.String())</span>
+}
+
+// ToolCallValidationFeedbackPrompt builds the corrective user prompt fed back
+// into an agent loop after IsToolCallValidationError matches.
+func ToolCallValidationFeedbackPrompt(reason string) string {
+        <span class="cov8" title="1">reason = sanitizeValidationReason(reason)
+        if reason == "" </span>{
+                <span class="cov0" title="0">reason = "provider rejected tool call arguments against the tool schema"
+</span>        }
+        <span class="cov8" title="1">return "Your previous tool call was rejected by the tool schema validator (" + reason + "). Retry with a strict, valid JSON object whose fields match the tool's declared parameter schema (no NaN/Infinity tokens or missing required fields), or answer directly if no tool call is needed."</span>
+}
+</pre>
+		
+		<pre class="file" id="file83" style="display: none">// Package afopenai runs agentflow agents on OpenAI's Chat Completions API,
 // or any gateway that speaks it, through the official OpenAI Go SDK. Model
 // implements afagent.Model:
 //
@@ -30679,7 +31584,7 @@ func apiError(err error) error {
 }
 </pre>
 		
-		<pre class="file" id="file82" style="display: none">package afopenai
+		<pre class="file" id="file84" style="display: none">package afopenai
 
 import (
         "context"
@@ -31107,7 +32012,7 @@ func responsesResult(r *responses.Response) (afagent.Response, error) {
 }
 </pre>
 		
-		<pre class="file" id="file83" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
+		<pre class="file" id="file85" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
 // transcripts, and an inbox of messages waiting for a thread's agent, sent by
 // users or by other agents. Everything an agent run needs survives a restart,
 // so any server can pick a thread up.
@@ -31364,7 +32269,7 @@ func sameStart(msgs, prefix []afagent.Message) bool {
 }
 </pre>
 		
-		<pre class="file" id="file84" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
+		<pre class="file" id="file86" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
 // expects. Run it against an adapter's test database:
 //
 //        func TestStore(t *testing.T) {
@@ -31812,7 +32717,7 @@ func sameJSON(data []byte, want string) bool {
 </span>}
 </pre>
 		
-		<pre class="file" id="file85" style="display: none">package afthread
+		<pre class="file" id="file87" style="display: none">package afthread
 
 import (
         "context"
@@ -32198,7 +33103,7 @@ func (m *Memory) Inbox(owner, id string) []Incoming {
 }
 </pre>
 		
-		<pre class="file" id="file86" style="display: none">package afthread
+		<pre class="file" id="file88" style="display: none">package afthread
 
 import (
         "context"
@@ -32321,7 +33226,7 @@ func (m *Messenger) List(ctx context.Context) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file87" style="display: none">package afthread
+		<pre class="file" id="file89" style="display: none">package afthread
 
 import (
         "context"
@@ -32464,7 +33369,7 @@ func errString(err error) string {
 }
 </pre>
 		
-		<pre class="file" id="file88" style="display: none">package afthread
+		<pre class="file" id="file90" style="display: none">package afthread
 
 import (
         "context"
@@ -33097,7 +34002,7 @@ func clientRunEvent(e RunEvent) (RunEventView, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file89" style="display: none">package afthread
+		<pre class="file" id="file91" style="display: none">package afthread
 
 import (
         "context"
@@ -33336,7 +34241,7 @@ func renew(ctx context.Context, cancel context.CancelCauseFunc, locker Locker, o
 }
 </pre>
 		
-		<pre class="file" id="file90" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file92" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -33765,7 +34670,1504 @@ func (e *Error) Error() string { <span class="cov0" title="0">return e.Msg }</sp
 func (e *Error) Unwrap() error { <span class="cov0" title="0">return e.Err }</span>
 </pre>
 		
-		<pre class="file" id="file91" style="display: none">package aftool
+		<pre class="file" id="file93" style="display: none">package aftool
+
+import (
+        "container/list"
+        "crypto/sha256"
+        "encoding/binary"
+        "math"
+        "sort"
+        "strings"
+        "sync"
+        "unicode"
+)
+
+const (
+        // DefaultIDFIndexCacheSize is the bounded LRU capacity of the shared
+        // compiled IDF index cache. Steady-state agent turns reuse the same tool
+        // catalogs across requests, so hashing (name, description) avoids
+        // rebuilding the inverted index on every turn.
+        DefaultIDFIndexCacheSize = 128
+        // DefaultPruneThreshold is the tool-count threshold above which app-aware
+        // catalog pruning engages. Smaller toolsets pass through untouched for
+        // prompt-cache prefix stability.
+        DefaultPruneThreshold = 48
+        // DefaultNamedFamilyCap caps how many tools any single explicitly mentioned
+        // external app family can contribute (ranked by IDF cosine).
+        DefaultNamedFamilyCap = 12
+        // DefaultSafeHarborTopK is the number of highest-IDF tools recovered from
+        // the entire excluded catalog so indirect asks without an explicit app name
+        // still expose the matching tool.
+        DefaultSafeHarborTopK = 3
+)
+
+// IDFDoc is one indexable tool document (name + description).
+type IDFDoc struct {
+        Name        string
+        Description string
+}
+
+// IDFScore is one ranked match returned by IDFIndex.Search.
+type IDFScore struct {
+        Name  string
+        Index int
+        Score float64
+}
+
+// IDFIndex is an immutable, zero-LLM IDF-weighted inverted index over tool
+// names and descriptions.
+//
+// Each distinct stemmed token t receives weight:
+//
+//        weight(t) = (log(1 + N / (1 + df[t])))^2
+//
+// and queries are scored by cosine similarity against unit-normalized document
+// vectors. Safe for concurrent reads without locking.
+type IDFIndex struct {
+        postings      map[string][]int
+        weights       map[string]float64
+        docs          []IDFDoc
+        docNamesLower []string
+        docNorms      []float64
+        hash          [32]byte
+}
+
+// HashIDFDocs computes a canonical SHA-256 digest of docs' (Name, Description)
+// pairs using length-prefixed framing so adjacent fields can never collide.
+func HashIDFDocs(docs []IDFDoc) [32]byte {
+        <span class="cov8" title="1">h := sha256.New()
+        var lenBuf [8]byte
+        binary.LittleEndian.PutUint64(lenBuf[:], uint64(len(docs)))
+        _, _ = h.Write(lenBuf[:])
+        for _, doc := range docs </span>{
+                <span class="cov8" title="1">binary.LittleEndian.PutUint64(lenBuf[:], uint64(len(doc.Name)))
+                _, _ = h.Write(lenBuf[:])
+                _, _ = h.Write([]byte(doc.Name))
+                binary.LittleEndian.PutUint64(lenBuf[:], uint64(len(doc.Description)))
+                _, _ = h.Write(lenBuf[:])
+                _, _ = h.Write([]byte(doc.Description))
+</span>        }
+        <span class="cov8" title="1">var sum [32]byte
+        h.Sum(sum[:0])
+        return sum</span>
+}
+
+// BuildIDFIndex compiles an IDF-weighted inverted index for docs.
+func BuildIDFIndex(docs []IDFDoc) *IDFIndex {
+        <span class="cov8" title="1">return buildIDFIndexWithHash(docs, HashIDFDocs(docs))
+</span>}
+
+func buildIDFIndexWithHash(docs []IDFDoc, hash [32]byte) *IDFIndex {
+        <span class="cov8" title="1">n := len(docs)
+        idx := &amp;IDFIndex{
+                docs:          append([]IDFDoc(nil), docs...),
+                docNamesLower: make([]string, n),
+                docNorms:      make([]float64, n),
+                postings:      make(map[string][]int, n*4),
+                weights:       make(map[string]float64, n*4),
+                hash:          hash,
+</span>        }
+        <span class="cov8" title="1">if n == 0 </span>{
+                <span class="cov0" title="0">return idx
+</span>        }
+
+        <span class="cov8" title="1">docTokens := make([][]string, n)
+        for i, doc := range docs </span>{
+                <span class="cov8" title="1">idx.docNamesLower[i] = strings.ToLower(strings.TrimSpace(doc.Name))
+                toks := uniqueIDFTokens(doc.Name + " " + doc.Description)
+                docTokens[i] = toks
+                for _, tok := range toks </span>{
+                        <span class="cov8" title="1">idx.postings[tok] = append(idx.postings[tok], i)
+</span>                }
+        }
+
+        <span class="cov8" title="1">nf := float64(n)
+        for tok, postings := range idx.postings </span>{
+                <span class="cov8" title="1">idf := math.Log(1.0 + nf/(1.0+float64(len(postings))))
+                idx.weights[tok] = idf * idf
+</span>        }
+
+        <span class="cov8" title="1">for i, toks := range docTokens </span>{
+                <span class="cov8" title="1">var normSq float64
+                for _, tok := range toks </span>{
+                        <span class="cov8" title="1">w := idx.weights[tok]
+                        normSq += w * w
+</span>                }
+                <span class="cov8" title="1">if normSq &gt; 0 </span>{
+                        <span class="cov8" title="1">idx.docNorms[i] = math.Sqrt(normSq)
+</span>                }
+        }
+        <span class="cov8" title="1">return idx</span>
+}
+
+// Len reports the number of indexed documents.
+func (idx *IDFIndex) Len() int {
+        <span class="cov8" title="1">if idx == nil </span>{
+                <span class="cov0" title="0">return 0
+</span>        }
+        <span class="cov8" title="1">return len(idx.docs)</span>
+}
+
+// Hash returns the canonical SHA-256 digest of the indexed documents.
+func (idx *IDFIndex) Hash() [32]byte {
+        <span class="cov0" title="0">if idx == nil </span>{
+                <span class="cov0" title="0">return [32]byte{}
+</span>        }
+        <span class="cov0" title="0">return idx.hash</span>
+}
+
+// ScoreAll computes cosine-normalized IDF similarity in [0, 1] between query
+// and every document in the index.
+func (idx *IDFIndex) ScoreAll(query string) []float64 {
+        <span class="cov8" title="1">if idx == nil || len(idx.docs) == 0 </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov8" title="1">scores := make([]float64, len(idx.docs))
+        qTokens := uniqueIDFTokens(query)
+        if len(qTokens) == 0 </span>{
+                <span class="cov8" title="1">return scores
+</span>        }
+
+        <span class="cov8" title="1">var qNormSq float64
+        matched := false
+        for _, tok := range qTokens </span>{
+                <span class="cov8" title="1">w, ok := idx.weights[tok]
+                if !ok || w &lt;= 0 </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">w2 := w * w
+                qNormSq += w2
+                for _, docIdx := range idx.postings[tok] </span>{
+                        <span class="cov8" title="1">scores[docIdx] += w2
+                        matched = true
+</span>                }
+        }
+        <span class="cov8" title="1">if !matched || qNormSq == 0 </span>{
+                <span class="cov0" title="0">return scores
+</span>        }
+
+        <span class="cov8" title="1">qNorm := math.Sqrt(qNormSq)
+        for i, dot := range scores </span>{
+                <span class="cov8" title="1">if dot == 0 </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">if norm := idx.docNorms[i]; norm &gt; 0 </span>{
+                        <span class="cov8" title="1">scores[i] = dot / (qNorm * norm)
+</span>                } else {
+                        <span class="cov0" title="0">scores[i] = 0
+</span>                }
+        }
+        <span class="cov8" title="1">return scores</span>
+}
+
+// Search returns up to k documents ranked by IDF cosine similarity with exact
+// case-insensitive name matches pinned at top and deterministic tie-breaking.
+func (idx *IDFIndex) Search(query string, k int) []IDFScore {
+        <span class="cov8" title="1">if idx == nil || len(idx.docs) == 0 </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov8" title="1">if k &lt;= 0 </span>{
+                <span class="cov0" title="0">k = 12
+</span>        }
+        <span class="cov8" title="1">cleanQuery := strings.ToLower(strings.Trim(strings.TrimSpace(query), "`\"'"))
+        if cleanQuery == "" </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+
+        <span class="cov8" title="1">scores := idx.ScoreAll(query)
+        type candidate struct {
+                name  string
+                score float64
+                index int
+                exact bool
+</span>        }
+        <span class="cov8" title="1">candidates := make([]candidate, 0, min(k, len(idx.docs)))
+        for i, doc := range idx.docs </span>{
+                <span class="cov8" title="1">exact := idx.docNamesLower[i] == cleanQuery
+                if !exact &amp;&amp; scores[i] &lt;= 0 </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">candidates = append(candidates, candidate{
+                        name:  doc.Name,
+                        score: scores[i],
+                        index: i,
+                        exact: exact,
+                })</span>
+        }
+        <span class="cov8" title="1">sort.SliceStable(candidates, func(i, j int) bool </span>{
+                <span class="cov8" title="1">if candidates[i].exact != candidates[j].exact </span>{
+                        <span class="cov0" title="0">return candidates[i].exact
+</span>                }
+                <span class="cov8" title="1">if candidates[i].score != candidates[j].score </span>{
+                        <span class="cov8" title="1">return candidates[i].score &gt; candidates[j].score
+</span>                }
+                <span class="cov0" title="0">if candidates[i].name != candidates[j].name </span>{
+                        <span class="cov0" title="0">return candidates[i].name &lt; candidates[j].name
+</span>                }
+                <span class="cov0" title="0">return candidates[i].index &lt; candidates[j].index</span>
+        })
+
+        <span class="cov8" title="1">limit := min(k, len(candidates))
+        out := make([]IDFScore, limit)
+        for i := range limit </span>{
+                <span class="cov8" title="1">out[i] = IDFScore{
+                        Name:  candidates[i].name,
+                        Index: candidates[i].index,
+                        Score: candidates[i].score,
+</span>                }
+        }
+        <span class="cov8" title="1">return out</span>
+}
+
+// IDFIndexCache is a bounded thread-safe LRU cache of compiled IDFIndexes
+// keyed by the SHA-256 digest of (name, description) entries.
+type IDFIndexCache struct {
+        ll      *list.List
+        entries map[[32]byte]*list.Element
+        maxSize int
+        mu      sync.Mutex
+}
+
+type idfCacheEntry struct {
+        idx  *IDFIndex
+        hash [32]byte
+}
+
+// NewIDFIndexCache creates a bounded LRU cache holding up to maxEntries
+// compiled indexes. Non-positive values fall back to DefaultIDFIndexCacheSize.
+func NewIDFIndexCache(maxEntries int) *IDFIndexCache {
+        <span class="cov8" title="1">if maxEntries &lt;= 0 </span>{
+                <span class="cov0" title="0">maxEntries = DefaultIDFIndexCacheSize
+</span>        }
+        <span class="cov8" title="1">return &amp;IDFIndexCache{
+                ll:      list.New(),
+                entries: make(map[[32]byte]*list.Element, maxEntries),
+                maxSize: maxEntries,
+</span>        }
+}
+
+// Len returns the number of cached indexes.
+func (c *IDFIndexCache) Len() int {
+        <span class="cov8" title="1">if c == nil </span>{
+                <span class="cov0" title="0">return 0
+</span>        }
+        <span class="cov8" title="1">c.mu.Lock()
+        defer c.mu.Unlock()
+        if c.ll == nil </span>{
+                <span class="cov8" title="1">return 0
+</span>        }
+        <span class="cov8" title="1">return c.ll.Len()</span>
+}
+
+func (c *IDFIndexCache) initLocked() {
+        <span class="cov8" title="1">if c.maxSize &lt;= 0 </span>{
+                <span class="cov8" title="1">c.maxSize = DefaultIDFIndexCacheSize
+</span>        }
+        <span class="cov8" title="1">if c.ll == nil </span>{
+                <span class="cov8" title="1">c.ll = list.New()
+</span>        }
+        <span class="cov8" title="1">if c.entries == nil </span>{
+                <span class="cov8" title="1">c.entries = make(map[[32]byte]*list.Element, c.maxSize)
+</span>        }
+}
+
+// GetOrBuild returns the cached IDFIndex for docs if present, or compiles,
+// caches, and returns a new one. Zero-value caches initialize lazily with
+// DefaultIDFIndexCacheSize.
+func (c *IDFIndexCache) GetOrBuild(docs []IDFDoc) *IDFIndex {
+        <span class="cov8" title="1">hash := HashIDFDocs(docs)
+        if c == nil </span>{
+                <span class="cov0" title="0">return buildIDFIndexWithHash(docs, hash)
+</span>        }
+
+        <span class="cov8" title="1">c.mu.Lock()
+        if c.ll != nil </span>{
+                <span class="cov8" title="1">if elem, ok := c.entries[hash]; ok </span>{
+                        <span class="cov8" title="1">c.ll.MoveToFront(elem)
+                        idx := elem.Value.(*idfCacheEntry).idx
+                        c.mu.Unlock()
+                        return idx
+</span>                }
+        }
+        <span class="cov8" title="1">c.mu.Unlock()
+</span>
+        <span class="cov8" title="1">built := buildIDFIndexWithHash(docs, hash)
+</span>
+        <span class="cov8" title="1">c.mu.Lock()
+        defer c.mu.Unlock()
+        c.initLocked()
+        if elem, ok := c.entries[hash]; ok </span>{
+                <span class="cov8" title="1">c.ll.MoveToFront(elem)
+                return elem.Value.(*idfCacheEntry).idx
+</span>        }
+        <span class="cov8" title="1">elem := c.ll.PushFront(&amp;idfCacheEntry{idx: built, hash: hash})
+        c.entries[hash] = elem
+        for c.ll.Len() &gt; c.maxSize </span>{
+                <span class="cov8" title="1">oldest := c.ll.Back()
+                if oldest == nil </span>{
+                        <span class="cov0" title="0">break</span>
+                }
+                <span class="cov8" title="1">c.ll.Remove(oldest)
+                delete(c.entries, oldest.Value.(*idfCacheEntry).hash)</span>
+        }
+        <span class="cov8" title="1">return built</span>
+}
+
+var defaultIDFIndexCache = NewIDFIndexCache(DefaultIDFIndexCacheSize)
+
+// CachedIDFIndex returns a compiled IDFIndex for docs from the process-wide
+// bounded SHA-256 LRU cache.
+func CachedIDFIndex(docs []IDFDoc) *IDFIndex {
+        <span class="cov8" title="1">return defaultIDFIndexCache.GetOrBuild(docs)
+</span>}
+
+// ExternalApp identifies an external app/toolkit inferred from a tool's name
+// or description framing.
+type ExternalApp struct {
+        Key      string
+        Aliases  []string
+        External bool
+}
+
+// PruneConfig configures zero-LLM app-aware tool catalog pruning with a global
+// TF-IDF safe harbor.
+type PruneConfig struct {
+        Query          string
+        MentionedSlugs []string
+        UsedNames      map[string]bool
+        // Threshold is the minimum catalog size before pruning activates (default
+        // DefaultPruneThreshold = 48).
+        Threshold int
+        // NamedFamilyCap caps tools kept per mentioned external app family
+        // (default DefaultNamedFamilyCap = 12).
+        NamedFamilyCap int
+        // SafeHarborTopK keeps the top K highest-IDF excluded tools across the
+        // whole catalog (default DefaultSafeHarborTopK = 3). Set negative to
+        // disable safe harbor.
+        SafeHarborTopK int
+        // Keep marks core/built-in tools that are always retained and exempt from
+        // external-app inference.
+        Keep func(index int, doc IDFDoc) bool
+        // InferApp optionally overrides default external-app inference. Returning
+        // (app, true) classifies the tool as belonging to app; returning (_, false)
+        // retains the tool unconditionally (fail-open).
+        InferApp func(index int, doc IDFDoc) (ExternalApp, bool)
+}
+
+// PruneResult describes the kept tool indices (in original slice order) and
+// pruning diagnostics returned by PruneCatalog.
+type PruneResult struct {
+        KeepIndices     []int
+        MentionedApps   []string
+        SafeHarborTools []string
+        BeforeCount     int
+        AfterCount      int
+        Pruned          bool
+}
+
+// PruneCatalog trims a large tool catalog (&gt;Threshold) without an LLM call:
+//   - Always retains tools where cfg.Keep returns true, tools already used in
+//     cfg.UsedNames, and any tool with no external-app signal (fail-open).
+//   - Hides external apps not mentioned in cfg.Query or cfg.MentionedSlugs.
+//   - Caps each mentioned external app family at NamedFamilyCap by IDF cosine
+//     similarity (counting already-used tools toward the family cap).
+//   - Unions in SafeHarborTopK highest-IDF tools from the entire excluded set
+//     so indirect asks without an explicit app name still surface the matching
+//     tool.
+//   - Preserves original slice order for prompt-cache prefix stability.
+func PruneCatalog(docs []IDFDoc, cfg PruneConfig) PruneResult {
+        <span class="cov8" title="1">before := len(docs)
+        allIndices := func() []int </span>{
+                <span class="cov8" title="1">out := make([]int, before)
+                for i := range before </span>{
+                        <span class="cov8" title="1">out[i] = i
+</span>                }
+                <span class="cov8" title="1">return out</span>
+        }
+        <span class="cov8" title="1">threshold := cfg.Threshold
+        if threshold &lt;= 0 </span>{
+                <span class="cov8" title="1">threshold = DefaultPruneThreshold
+</span>        }
+        <span class="cov8" title="1">if before &lt;= threshold </span>{
+                <span class="cov8" title="1">return PruneResult{
+                        KeepIndices: allIndices(),
+                        BeforeCount: before,
+                        AfterCount:  before,
+</span>                }
+        }
+        <span class="cov8" title="1">query := strings.TrimSpace(cfg.Query)
+        explicitSlugs := make(map[string]struct{}, len(cfg.MentionedSlugs)*2)
+        for _, slug := range cfg.MentionedSlugs </span>{
+                <span class="cov8" title="1">if norm := NormalizeMentionText(slug); norm != "" </span>{
+                        <span class="cov8" title="1">explicitSlugs[norm] = struct{}{}
+                        explicitSlugs[strings.ReplaceAll(norm, " ", "")] = struct{}{}
+</span>                }
+        }
+        <span class="cov8" title="1">if query == "" &amp;&amp; len(explicitSlugs) == 0 </span>{
+                <span class="cov8" title="1">return PruneResult{
+                        KeepIndices: allIndices(),
+                        BeforeCount: before,
+                        AfterCount:  before,
+</span>                }
+        }
+
+        <span class="cov8" title="1">familyCap := cfg.NamedFamilyCap
+        if familyCap &lt;= 0 </span>{
+                <span class="cov8" title="1">familyCap = DefaultNamedFamilyCap
+</span>        }
+        <span class="cov8" title="1">safeHarborK := cfg.SafeHarborTopK
+        if safeHarborK == 0 </span>{
+                <span class="cov8" title="1">safeHarborK = DefaultSafeHarborTopK
+</span>        } else <span class="cov0" title="0">if safeHarborK &lt; 0 </span>{
+                <span class="cov0" title="0">safeHarborK = 0
+</span>        }
+
+        <span class="cov8" title="1">infer := cfg.InferApp
+        if infer == nil </span>{
+                <span class="cov8" title="1">infer = func(_ int, doc IDFDoc) (ExternalApp, bool) </span>{
+                        <span class="cov8" title="1">return InferExternalApp(doc.Name, doc.Description)
+</span>                }
+        }
+
+        <span class="cov8" title="1">inferred := make([]ExternalApp, before)
+        appAliases := make(map[string]map[string]struct{})
+        for i, doc := range docs </span>{
+                <span class="cov8" title="1">if cfg.Keep != nil &amp;&amp; cfg.Keep(i, doc) </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">if app, ok := infer(i, doc); ok &amp;&amp; app.External &amp;&amp; app.Key != "" </span>{
+                        <span class="cov8" title="1">inferred[i] = app
+                        if appAliases[app.Key] == nil </span>{
+                                <span class="cov8" title="1">appAliases[app.Key] = make(map[string]struct{}, len(app.Aliases)+2)
+</span>                        }
+                        <span class="cov8" title="1">for _, alias := range BuildAppAliases(app.Key) </span>{
+                                <span class="cov8" title="1">appAliases[app.Key][alias] = struct{}{}
+</span>                        }
+                        <span class="cov8" title="1">for _, alias := range app.Aliases </span>{
+                                <span class="cov8" title="1">if alias != "" </span>{
+                                        <span class="cov8" title="1">appAliases[app.Key][alias] = struct{}{}
+</span>                                }
+                        }
+                }
+        }
+        <span class="cov8" title="1">if len(appAliases) == 0 </span>{
+                <span class="cov0" title="0">return PruneResult{
+                        KeepIndices: allIndices(),
+                        BeforeCount: before,
+                        AfterCount:  before,
+</span>                }
+        }
+
+        <span class="cov8" title="1">idx := CachedIDFIndex(docs)
+        idfScores := idx.ScoreAll(query)
+</span>
+        <span class="cov8" title="1">normQuery := " " + NormalizeMentionText(query) + " "
+</span>
+        <span class="cov8" title="1">mentionedAppSet := make(map[string]bool)
+        var mentionedApps []string
+        for appKey, aliases := range appAliases </span>{
+                <span class="cov8" title="1">if AppIsMentioned(normQuery, explicitSlugs, aliases) </span>{
+                        <span class="cov8" title="1">mentionedAppSet[appKey] = true
+                        mentionedApps = append(mentionedApps, appKey)
+</span>                }
+        }
+        <span class="cov8" title="1">sort.Strings(mentionedApps)
+</span>
+        <span class="cov8" title="1">keep := make([]bool, before)
+        mentionedUsedCount := make(map[string]int, len(mentionedAppSet))
+        mentionedCandidates := make(map[string][]int, len(mentionedAppSet))
+</span>
+        <span class="cov8" title="1">for i, doc := range docs </span>{
+                <span class="cov8" title="1">app := inferred[i]
+                if !app.External || (cfg.Keep != nil &amp;&amp; cfg.Keep(i, doc)) </span>{
+                        <span class="cov8" title="1">keep[i] = true
+                        continue</span>
+                }
+                <span class="cov8" title="1">if cfg.UsedNames[doc.Name] </span>{
+                        <span class="cov8" title="1">keep[i] = true
+                        if mentionedAppSet[app.Key] </span>{
+                                <span class="cov0" title="0">mentionedUsedCount[app.Key]++
+</span>                        }
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">if mentionedAppSet[app.Key] </span>{
+                        <span class="cov8" title="1">mentionedCandidates[app.Key] = append(mentionedCandidates[app.Key], i)
+</span>                }
+        }
+
+        <span class="cov8" title="1">for _, appKey := range mentionedApps </span>{
+                <span class="cov8" title="1">cands := mentionedCandidates[appKey]
+                if len(cands) == 0 </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">remaining := familyCap - mentionedUsedCount[appKey]
+                if remaining &lt;= 0 </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">sort.SliceStable(cands, func(a, b int) bool </span>{
+                        <span class="cov8" title="1">ia, ib := cands[a], cands[b]
+                        if idfScores[ia] != idfScores[ib] </span>{
+                                <span class="cov8" title="1">return idfScores[ia] &gt; idfScores[ib]
+</span>                        }
+                        <span class="cov8" title="1">if docs[ia].Name != docs[ib].Name </span>{
+                                <span class="cov8" title="1">return docs[ia].Name &lt; docs[ib].Name
+</span>                        }
+                        <span class="cov0" title="0">return ia &lt; ib</span>
+                })
+                <span class="cov8" title="1">limit := min(remaining, len(cands))
+                for _, toolIdx := range cands[:limit] </span>{
+                        <span class="cov8" title="1">keep[toolIdx] = true
+</span>                }
+        }
+
+        <span class="cov8" title="1">var safeHarborTools []string
+        if safeHarborK &gt; 0 </span>{
+                <span class="cov8" title="1">var excluded []int
+                for i := range docs </span>{
+                        <span class="cov8" title="1">if !keep[i] &amp;&amp; idfScores[i] &gt; 0 </span>{
+                                <span class="cov8" title="1">excluded = append(excluded, i)
+</span>                        }
+                }
+                <span class="cov8" title="1">sort.SliceStable(excluded, func(a, b int) bool </span>{
+                        <span class="cov8" title="1">ia, ib := excluded[a], excluded[b]
+                        if idfScores[ia] != idfScores[ib] </span>{
+                                <span class="cov8" title="1">return idfScores[ia] &gt; idfScores[ib]
+</span>                        }
+                        <span class="cov8" title="1">if docs[ia].Name != docs[ib].Name </span>{
+                                <span class="cov8" title="1">return docs[ia].Name &lt; docs[ib].Name
+</span>                        }
+                        <span class="cov0" title="0">return ia &lt; ib</span>
+                })
+                <span class="cov8" title="1">safeLimit := min(safeHarborK, len(excluded))
+                safeHarborTools = make([]string, 0, safeLimit)
+                for _, toolIdx := range excluded[:safeLimit] </span>{
+                        <span class="cov8" title="1">keep[toolIdx] = true
+                        safeHarborTools = append(safeHarborTools, docs[toolIdx].Name)
+</span>                }
+        }
+
+        <span class="cov8" title="1">keepIndices := make([]int, 0, before)
+        for i := range docs </span>{
+                <span class="cov8" title="1">if keep[i] </span>{
+                        <span class="cov8" title="1">keepIndices = append(keepIndices, i)
+</span>                }
+        }
+        <span class="cov8" title="1">return PruneResult{
+                KeepIndices:     keepIndices,
+                MentionedApps:   mentionedApps,
+                SafeHarborTools: safeHarborTools,
+                BeforeCount:     before,
+                AfterCount:      len(keepIndices),
+                Pruned:          len(keepIndices) &lt; before,
+</span>        }
+}
+
+// InferExternalApp derives an external app/toolkit family key and match aliases
+// from common MCP/connector naming conventions ("server__tool",
+// "GITHUB_CREATE_ISSUE") and description framing ("[Linear] ...",
+// "Google Calendar: ..."). Tools with no external signal return ok=false so
+// core/built-in tools fail open.
+func InferExternalApp(name, desc string) (ExternalApp, bool) {
+        <span class="cov8" title="1">if name == "" </span>{
+                <span class="cov0" title="0">return ExternalApp{}, false
+</span>        }
+
+        <span class="cov8" title="1">if idx := strings.Index(name, "__"); idx &gt; 0 </span>{
+                <span class="cov8" title="1">prefix := name[:idx]
+                key := normalizeAppSlug(prefix)
+                aliases := BuildAppAliases(prefix)
+                if tag := extractBracketTag(desc); tag != "" </span>{
+                        <span class="cov8" title="1">aliases = appendUniqueAliases(aliases, BuildAppAliases(tag)...)
+</span>                } else <span class="cov8" title="1">if frame := extractColonAppFrame(desc); frame != "" </span>{
+                        <span class="cov8" title="1">aliases = appendUniqueAliases(aliases, BuildAppAliases(frame)...)
+</span>                }
+                <span class="cov8" title="1">return ExternalApp{Key: key, Aliases: aliases, External: true}, true</span>
+        }
+
+        <span class="cov8" title="1">if prefix, ok := uppercaseToolkitPrefix(name); ok </span>{
+                <span class="cov8" title="1">key := normalizeAppSlug(prefix)
+                aliases := BuildAppAliases(prefix)
+                if tag := extractBracketTag(desc); tag != "" </span>{
+                        <span class="cov8" title="1">aliases = appendUniqueAliases(aliases, BuildAppAliases(tag)...)
+</span>                } else <span class="cov0" title="0">if frame := extractColonAppFrame(desc); frame != "" </span>{
+                        <span class="cov0" title="0">aliases = appendUniqueAliases(aliases, BuildAppAliases(frame)...)
+</span>                }
+                <span class="cov8" title="1">return ExternalApp{Key: key, Aliases: aliases, External: true}, true</span>
+        }
+
+        <span class="cov8" title="1">if tag := extractBracketTag(desc); tag != "" </span>{
+                <span class="cov0" title="0">return ExternalApp{
+                        Key:      normalizeAppSlug(tag),
+                        Aliases:  BuildAppAliases(tag),
+                        External: true,
+                }, true
+</span>        }
+        <span class="cov8" title="1">if frame := extractColonAppFrame(desc); frame != "" </span>{
+                <span class="cov8" title="1">return ExternalApp{
+                        Key:      normalizeAppSlug(frame),
+                        Aliases:  BuildAppAliases(frame),
+                        External: true,
+                }, true
+</span>        }
+        <span class="cov8" title="1">return ExternalApp{}, false</span>
+}
+
+// NormalizeMentionText lowercases s and collapses non-alphanumeric runs to
+// single spaces for word-boundary app-name matching.
+func NormalizeMentionText(s string) string {
+        <span class="cov8" title="1">var b strings.Builder
+        b.Grow(len(s))
+        lastSpace := true
+        for _, r := range strings.ToLower(s) </span>{
+                <span class="cov8" title="1">if unicode.IsLetter(r) || unicode.IsDigit(r) </span>{
+                        <span class="cov8" title="1">b.WriteRune(r)
+                        lastSpace = false
+</span>                } else <span class="cov8" title="1">if !lastSpace </span>{
+                        <span class="cov8" title="1">b.WriteByte(' ')
+                        lastSpace = true
+</span>                }
+        }
+        <span class="cov8" title="1">return strings.TrimSpace(b.String())</span>
+}
+
+// BuildAppAliases returns normalized phrase and compact (no-space) aliases for
+// raw.
+func BuildAppAliases(raw string) []string {
+        <span class="cov8" title="1">norm := NormalizeMentionText(raw)
+        if norm == "" </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov8" title="1">aliases := []string{norm}
+        compact := strings.ReplaceAll(norm, " ", "")
+        if compact != norm &amp;&amp; len(compact) &gt;= 2 </span>{
+                <span class="cov8" title="1">aliases = append(aliases, compact)
+</span>        }
+        <span class="cov8" title="1">return aliases</span>
+}
+
+// AppIsMentioned reports whether any alias matches explicitSlugs or appears on
+// word boundaries inside normQuery (which must have leading and trailing
+// spaces). Free-text query matching requires normalized aliases of at least 2
+// characters to avoid false positives on single-letter English words (for
+// example "a" or "i"); single-character app slugs (for example "x") still
+// match when supplied explicitly in explicitSlugs.
+func AppIsMentioned(normQuery string, explicitSlugs map[string]struct{}, aliases map[string]struct{}) bool {
+        <span class="cov8" title="1">for alias := range aliases </span>{
+                <span class="cov8" title="1">norm := NormalizeMentionText(alias)
+                if norm == "" </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">if _, ok := explicitSlugs[norm]; ok </span>{
+                        <span class="cov8" title="1">return true
+</span>                }
+                <span class="cov8" title="1">compact := strings.ReplaceAll(norm, " ", "")
+                if _, ok := explicitSlugs[compact]; ok </span>{
+                        <span class="cov0" title="0">return true
+</span>                }
+                <span class="cov8" title="1">if len(norm) &gt;= 2 &amp;&amp; strings.Contains(normQuery, " "+norm+" ") </span>{
+                        <span class="cov8" title="1">return true
+</span>                }
+        }
+        <span class="cov8" title="1">return false</span>
+}
+
+func uppercaseToolkitPrefix(name string) (string, bool) {
+        <span class="cov8" title="1">idx := strings.IndexByte(name, '_')
+        if idx &lt; 2 || idx &gt;= len(name)-1 </span>{
+                <span class="cov0" title="0">return "", false
+</span>        }
+        <span class="cov8" title="1">prefix := name[:idx]
+        hasUpper := false
+        for _, r := range prefix </span>{
+                <span class="cov8" title="1">switch </span>{
+                case r &gt;= 'A' &amp;&amp; r &lt;= 'Z':
+                        <span class="cov8" title="1">hasUpper = true</span>
+                case r &gt;= '0' &amp;&amp; r &lt;= '9':<span class="cov0" title="0"></span>
+                default:
+                        <span class="cov8" title="1">return "", false</span>
+                }
+        }
+        <span class="cov8" title="1">if !hasUpper </span>{
+                <span class="cov0" title="0">return "", false
+</span>        }
+        <span class="cov8" title="1">return prefix, true</span>
+}
+
+func extractBracketTag(desc string) string {
+        <span class="cov8" title="1">trimmed := strings.TrimSpace(desc)
+        if !strings.HasPrefix(trimmed, "[") </span>{
+                <span class="cov8" title="1">return ""
+</span>        }
+        <span class="cov8" title="1">end := strings.Index(trimmed, "] ")
+        if end &lt;= 1 || end &gt; 40 </span>{
+                <span class="cov0" title="0">return ""
+</span>        }
+        <span class="cov8" title="1">tag := strings.TrimSpace(trimmed[1:end])
+        if tag == "" || len(strings.Fields(tag)) &gt; 4 </span>{
+                <span class="cov0" title="0">return ""
+</span>        }
+        <span class="cov8" title="1">return tag</span>
+}
+
+func isGenericColonLeadWord(word string) bool {
+        <span class="cov8" title="1">switch word </span>{
+        case "note", "warning", "important", "tip", "example", "examples",
+                "usage", "default", "returns", "deprecated", "caution", "hint",
+                "summary", "action":
+                <span class="cov8" title="1">return true</span>
+        }
+        <span class="cov8" title="1">return false</span>
+}
+
+func extractColonAppFrame(desc string) string {
+        <span class="cov8" title="1">trimmed := strings.TrimSpace(desc)
+        colon := strings.Index(trimmed, ": ")
+        if colon &lt; 2 || colon &gt; 32 </span>{
+                <span class="cov8" title="1">return ""
+</span>        }
+        <span class="cov8" title="1">candidate := strings.TrimSpace(trimmed[:colon])
+        if candidate == "" || strings.ContainsAny(candidate, "\n\r()[]\"'") </span>{
+                <span class="cov0" title="0">return ""
+</span>        }
+        <span class="cov8" title="1">words := strings.Fields(candidate)
+        if len(words) == 0 || len(words) &gt; 3 </span>{
+                <span class="cov0" title="0">return ""
+</span>        }
+        <span class="cov8" title="1">if len(words) == 1 &amp;&amp; isGenericColonLeadWord(strings.ToLower(words[0])) </span>{
+                <span class="cov8" title="1">return ""
+</span>        }
+        <span class="cov8" title="1">for _, w := range words </span>{
+                <span class="cov8" title="1">runes := []rune(w)
+                if len(runes) == 0 || (!unicode.IsUpper(runes[0]) &amp;&amp; !unicode.IsDigit(runes[0])) </span>{
+                        <span class="cov0" title="0">return ""
+</span>                }
+        }
+        <span class="cov8" title="1">return candidate</span>
+}
+
+func normalizeAppSlug(raw string) string {
+        <span class="cov8" title="1">return strings.ReplaceAll(NormalizeMentionText(raw), " ", "_")
+</span>}
+
+func appendUniqueAliases(base []string, extra ...string) []string {
+        <span class="cov8" title="1">seen := make(map[string]struct{}, len(base)+len(extra))
+        out := make([]string, 0, len(base)+len(extra))
+        for _, a := range base </span>{
+                <span class="cov8" title="1">if a == "" </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">if _, dup := seen[a]; !dup </span>{
+                        <span class="cov8" title="1">seen[a] = struct{}{}
+                        out = append(out, a)
+</span>                }
+        }
+        <span class="cov8" title="1">for _, a := range extra </span>{
+                <span class="cov8" title="1">if a == "" </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">if _, dup := seen[a]; !dup </span>{
+                        <span class="cov8" title="1">seen[a] = struct{}{}
+                        out = append(out, a)
+</span>                }
+        }
+        <span class="cov8" title="1">return out</span>
+}
+
+func uniqueIDFTokens(text string) []string {
+        <span class="cov8" title="1">raw := splitIDFTokens(text)
+        if len(raw) == 0 </span>{
+                <span class="cov8" title="1">return nil
+</span>        }
+        <span class="cov8" title="1">seen := make(map[string]struct{}, len(raw))
+        out := make([]string, 0, len(raw))
+        for _, tok := range raw </span>{
+                <span class="cov8" title="1">if _, stop := idfStopwords[tok]; stop </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">stemmed := stemIDFToken(tok)
+                if stemmed == "" </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">if _, stop := idfStopwords[stemmed]; stop </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">if _, dup := seen[stemmed]; dup </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">seen[stemmed] = struct{}{}
+                out = append(out, stemmed)</span>
+        }
+        <span class="cov8" title="1">return out</span>
+}
+
+func splitIDFTokens(text string) []string {
+        <span class="cov8" title="1">var tokens []string
+        runes := []rune(text)
+        n := len(runes)
+        start := -1
+</span>
+        <span class="cov8" title="1">flush := func(end int) </span>{
+                <span class="cov8" title="1">if start &gt;= 0 &amp;&amp; end &gt; start </span>{
+                        <span class="cov8" title="1">tokens = append(tokens, strings.ToLower(string(runes[start:end])))
+</span>                }
+                <span class="cov8" title="1">start = -1</span>
+        }
+
+        <span class="cov8" title="1">for i := range n </span>{
+                <span class="cov8" title="1">r := runes[i]
+                if !unicode.IsLetter(r) &amp;&amp; !unicode.IsDigit(r) </span>{
+                        <span class="cov8" title="1">flush(i)
+                        continue</span>
+                }
+                <span class="cov8" title="1">if start == -1 </span>{
+                        <span class="cov8" title="1">start = i
+                        continue</span>
+                }
+                <span class="cov8" title="1">prev := runes[i-1]
+                if unicode.IsUpper(r) &amp;&amp; (unicode.IsLower(prev) || unicode.IsDigit(prev)) </span>{
+                        <span class="cov8" title="1">flush(i)
+                        start = i
+                        continue</span>
+                }
+                <span class="cov8" title="1">if unicode.IsUpper(r) &amp;&amp; unicode.IsUpper(prev) &amp;&amp; i+1 &lt; n &amp;&amp; unicode.IsLower(runes[i+1]) </span>{
+                        <span class="cov0" title="0">flush(i)
+                        start = i
+                        continue</span>
+                }
+        }
+        <span class="cov8" title="1">flush(n)
+        return tokens</span>
+}
+
+func stemIDFToken(tok string) string {
+        <span class="cov8" title="1">n := len(tok)
+        if n &lt;= 3 </span>{
+                <span class="cov8" title="1">return tok
+</span>        }
+        <span class="cov8" title="1">var stem string
+        switch </span>{
+        case n &gt; 5 &amp;&amp; strings.HasSuffix(tok, "ing"):
+                <span class="cov8" title="1">stem = trimDoubledConsonant(tok[:n-3])</span>
+        case n &gt; 4 &amp;&amp; strings.HasSuffix(tok, "ied"):
+                <span class="cov0" title="0">stem = tok[:n-3] + "y"</span>
+        case n &gt; 4 &amp;&amp; strings.HasSuffix(tok, "ed"):
+                <span class="cov0" title="0">stem = trimDoubledConsonant(tok[:n-2])</span>
+        case n &gt; 4 &amp;&amp; strings.HasSuffix(tok, "ies"):
+                <span class="cov8" title="1">stem = tok[:n-3] + "y"</span>
+        case n &gt; 4 &amp;&amp; (strings.HasSuffix(tok, "shes") ||
+                strings.HasSuffix(tok, "ches") ||
+                strings.HasSuffix(tok, "sses") ||
+                strings.HasSuffix(tok, "xes") ||
+                strings.HasSuffix(tok, "zes")):
+                <span class="cov0" title="0">stem = tok[:n-2]</span>
+        case strings.HasSuffix(tok, "s") &amp;&amp;
+                !strings.HasSuffix(tok, "ss") &amp;&amp;
+                !strings.HasSuffix(tok, "us") &amp;&amp;
+                !strings.HasSuffix(tok, "is"):
+                <span class="cov8" title="1">stem = tok[:n-1]</span>
+        default:
+                <span class="cov8" title="1">stem = tok</span>
+        }
+        // Strip one trailing "e" so -ing and plural/-s forms share a stem
+        // (e.g. "creating"/"creates" -&gt; "creat", "issuing"/"issues" -&gt; "issu").
+        <span class="cov8" title="1">if len(stem) &gt; 3 &amp;&amp; strings.HasSuffix(stem, "e") </span>{
+                <span class="cov8" title="1">return stem[:len(stem)-1]
+</span>        }
+        <span class="cov8" title="1">return stem</span>
+}
+
+func trimDoubledConsonant(s string) string {
+        <span class="cov8" title="1">n := len(s)
+        if n &lt; 3 </span>{
+                <span class="cov0" title="0">return s
+</span>        }
+        <span class="cov8" title="1">last := s[n-1]
+        if last &lt; 'a' || last &gt; 'z' || last != s[n-2] </span>{
+                <span class="cov8" title="1">return s
+</span>        }
+        <span class="cov0" title="0">switch last </span>{
+        case 'a', 'e', 'i', 'o', 'u', 'l', 's', 'z':
+                <span class="cov0" title="0">return s</span>
+        }
+        <span class="cov0" title="0">return s[:n-1]</span>
+}
+
+var idfStopwords = map[string]struct{}{
+        "a": {}, "about": {}, "above": {}, "after": {}, "again": {}, "all": {},
+        "also": {}, "am": {}, "an": {}, "and": {}, "any": {}, "are": {}, "as": {},
+        "at": {}, "be": {}, "been": {}, "before": {}, "being": {}, "below": {},
+        "both": {}, "but": {}, "by": {}, "can": {}, "could": {}, "did": {},
+        "do": {}, "does": {}, "down": {}, "during": {}, "each": {}, "else": {},
+        "few": {}, "for": {}, "from": {}, "further": {}, "had": {}, "has": {},
+        "have": {}, "he": {}, "her": {}, "here": {}, "him": {}, "his": {},
+        "how": {}, "i": {}, "if": {}, "in": {}, "into": {}, "is": {}, "it": {},
+        "its": {}, "just": {}, "may": {}, "me": {}, "might": {}, "more": {},
+        "most": {}, "my": {}, "no": {}, "not": {}, "of": {}, "off": {}, "on": {},
+        "once": {}, "only": {}, "or": {}, "other": {}, "our": {}, "out": {},
+        "over": {}, "own": {}, "s": {}, "same": {}, "she": {}, "should": {},
+        "so": {}, "some": {}, "such": {}, "t": {}, "than": {}, "that": {},
+        "the": {}, "their": {}, "them": {}, "then": {}, "there": {}, "these": {},
+        "they": {}, "this": {}, "those": {}, "through": {}, "to": {}, "too": {},
+        "under": {}, "up": {}, "very": {}, "was": {}, "we": {}, "were": {},
+        "what": {}, "when": {}, "where": {}, "which": {}, "who": {}, "will": {},
+        "with": {}, "would": {}, "you": {}, "your": {},
+}
+</pre>
+		
+		<pre class="file" id="file94" style="display: none">package aftool
+
+import (
+        "context"
+        "crypto/tls"
+        "crypto/x509"
+        "encoding/json"
+        "errors"
+        "io"
+        "net"
+        "net/http"
+        "strings"
+        "sync"
+        "syscall"
+)
+
+// DeliveryState tracks the five per-turn delivery outcomes for a canonical
+// (toolName, canonicalJSON(arguments)) call identity.
+type DeliveryState string
+
+const (
+        // StateCompleted means the tool ran and completed normally.
+        StateCompleted DeliveryState = "completed"
+        // StateDeliveryUnknown means the request may have reached the remote
+        // service before a timeout, connection drop, or 5xx error; mutating calls
+        // must not be silently retried.
+        StateDeliveryUnknown DeliveryState = "delivery_unknown"
+        // StateDeliveredFailed means the remote service received the call and
+        // reported an error (for example HTTP 4xx or an application error).
+        StateDeliveredFailed DeliveryState = "delivered_failed"
+        // StateNotDelivered means the call failed locally before bytes reached the
+        // remote service (for example invalid JSON arguments or dial/DNS failure).
+        StateNotDelivered DeliveryState = "not_delivered"
+        // StateBlocked means execution was withheld before dispatch (for example
+        // by a revocation policy or pending approval gate).
+        StateBlocked DeliveryState = "blocked"
+)
+
+// Ledger is a concurrency-safe, per-turn mutation-aware tool idempotency
+// ledger shared across all rounds (and concurrent tool goroutines) within one
+// agent turn.
+//
+// Invariants:
+//   - Changes increments monotonically whenever a non-read tool finishes with
+//     StateCompleted or StateDeliveryUnknown.
+//   - Non-read calls that already completed or ended with StateDeliveryUnknown
+//     are blocked with an explicit non-fatal guidance note and arm a one-shot
+//     override valid only in a later round (after NextRound). Sending the
+//     identical call in a subsequent round executes once via that override so
+//     intentional user-requested repeats still work, while concurrent duplicate
+//     calls within the same round can never consume each other's override.
+//   - Concurrent duplicate non-read calls in the same batch are blocked while
+//     the first call is still in flight (without arming the one-shot override).
+//   - Read calls that completed with no intervening mutation
+//     (readAfter[key] == changes) and no in-flight write are deduplicated with
+//     a clear note; once any non-read increments changes, subsequent identical
+//     reads execute fresh.
+type Ledger struct {
+        mu         sync.Mutex
+        round      int
+        changes    int
+        sent       map[string]DeliveryState
+        writeSent  map[string]DeliveryState
+        readAfter  map[string]int
+        notedRound map[string]int
+        inFlight   map[string]int
+}
+
+// NewLedger returns an empty per-turn tool idempotency Ledger starting at
+// round 1.
+func NewLedger() *Ledger {
+        <span class="cov8" title="1">return &amp;Ledger{
+                round:      1,
+                sent:       make(map[string]DeliveryState),
+                writeSent:  make(map[string]DeliveryState),
+                readAfter:  make(map[string]int),
+                notedRound: make(map[string]int),
+                inFlight:   make(map[string]int),
+</span>        }
+}
+
+// NextRound advances the ledger's round counter before a new model-emitted
+// tool batch begins. One-shot repeat-write overrides armed in an earlier round
+// become usable only after NextRound so concurrent duplicates inside one batch
+// cannot consume each other's override before the model sees the guidance note.
+//
+// Precondition: callers must invoke NextRound only at batch boundaries after
+// every Begin call for the preceding batch has started (for example in
+// afagent.Loop.BeforeTools).
+func (l *Ledger) NextRound() {
+        <span class="cov8" title="1">if l == nil </span>{
+                <span class="cov0" title="0">return
+</span>        }
+        <span class="cov8" title="1">l.mu.Lock()
+        l.round++
+        l.mu.Unlock()</span>
+}
+
+// Reservation captures the state acquired when a tool call enters Ledger.Begin
+// so Finish can release in-flight slots and bind read cache entries to the
+// mutation counter observed before the read began.
+type Reservation struct {
+        Key          string
+        Note         string
+        IsRead       bool
+        Blocked      bool
+        startChanges int
+        inFlightHeld bool
+}
+
+// CanonicalJSON normalizes a JSON argument payload into a deterministic
+// compact string with lexicographically sorted object keys at every nesting
+// level, preserving exact numeric tokens via json.Number. Empty or whitespace
+// inputs normalize to "{}". Malformed JSON falls back to the trimmed raw input.
+func CanonicalJSON(arguments string) string {
+        <span class="cov8" title="1">trimmed := strings.TrimSpace(arguments)
+        if trimmed == "" </span>{
+                <span class="cov8" title="1">return "{}"
+</span>        }
+        <span class="cov8" title="1">dec := json.NewDecoder(strings.NewReader(trimmed))
+        dec.UseNumber()
+        var parsed any
+        if err := dec.Decode(&amp;parsed); err != nil </span>{
+                <span class="cov0" title="0">return trimmed
+</span>        }
+        <span class="cov8" title="1">var trailing any
+        if err := dec.Decode(&amp;trailing); err != io.EOF </span>{
+                <span class="cov8" title="1">return trimmed
+</span>        }
+        <span class="cov8" title="1">encoded, err := json.Marshal(parsed)
+        if err != nil </span>{
+                <span class="cov0" title="0">return trimmed
+</span>        }
+        <span class="cov8" title="1">return string(encoded)</span>
+}
+
+// CallKey returns the canonical ledger identity for a tool call.
+func CallKey(toolName, arguments string) string {
+        <span class="cov8" title="1">return toolName + "\x00" + CanonicalJSON(arguments)
+</span>}
+
+// Begin checks whether a tool call should proceed or be blocked by the ledger,
+// reserving an in-flight slot for non-read calls.
+func (l *Ledger) Begin(toolName, arguments string, isRead bool) Reservation {
+        <span class="cov8" title="1">if l == nil </span>{
+                <span class="cov0" title="0">return Reservation{IsRead: isRead}
+</span>        }
+        <span class="cov8" title="1">key := CallKey(toolName, arguments)
+</span>
+        <span class="cov8" title="1">l.mu.Lock()
+        defer l.mu.Unlock()
+</span>
+        <span class="cov8" title="1">if !isRead </span>{
+                <span class="cov8" title="1">if l.inFlight[key] &gt; 0 </span>{
+                        <span class="cov8" title="1">return Reservation{
+                                Key:     key,
+                                IsRead:  false,
+                                Blocked: true,
+                                Note:    "Blocked duplicate " + toolName + " call: an identical call with the same arguments is already executing in this turn. Wait for its result instead of firing it twice.",
+</span>                        }
+                }
+                <span class="cov8" title="1">if prev, ok := l.writeSent[key]; ok &amp;&amp; (prev == StateCompleted || prev == StateDeliveryUnknown) </span>{
+                        <span class="cov8" title="1">if armedRound, armed := l.notedRound[key]; armed &amp;&amp; armedRound &lt; l.round </span>{
+                                <span class="cov8" title="1">delete(l.notedRound, key)
+                                l.inFlight[key]++
+                                return Reservation{
+                                        Key:          key,
+                                        IsRead:       false,
+                                        startChanges: l.changes,
+                                        inFlightHeld: true,
+</span>                                }
+                        }
+                        <span class="cov8" title="1">if _, armed := l.notedRound[key]; !armed </span>{
+                                <span class="cov8" title="1">l.notedRound[key] = l.round
+</span>                        }
+                        <span class="cov8" title="1">return Reservation{
+                                Key:     key,
+                                IsRead:  false,
+                                Blocked: true,
+                                Note:    duplicateWriteNote(toolName, prev),
+</span>                        }
+                }
+                <span class="cov8" title="1">l.inFlight[key]++
+                return Reservation{
+                        Key:          key,
+                        IsRead:       false,
+                        startChanges: l.changes,
+                        inFlightHeld: true,
+</span>                }
+        }
+
+        <span class="cov8" title="1">if lastChanges, hasRead := l.readAfter[key]; hasRead &amp;&amp; lastChanges == l.changes &amp;&amp; len(l.inFlight) == 0 </span>{
+                <span class="cov8" title="1">return Reservation{
+                        Key:     key,
+                        IsRead:  true,
+                        Blocked: true,
+                        Note:    "Skipped duplicate read of " + toolName + ": this exact read call already completed earlier in this turn with no intervening state changes. Reuse the earlier tool result instead of repeating the same read.",
+</span>                }
+        }
+
+        <span class="cov8" title="1">return Reservation{
+                Key:          key,
+                IsRead:       true,
+                startChanges: l.changes,
+</span>        }
+}
+
+// Finish records the delivery outcome of a reserved call, updating Changes for
+// non-read completions/unknown outcomes and readAfter for cacheable reads.
+func (l *Ledger) Finish(res Reservation, state DeliveryState, cacheableRead bool) {
+        <span class="cov8" title="1">if l == nil || res.Blocked || res.Key == "" </span>{
+                <span class="cov0" title="0">return
+</span>        }
+
+        <span class="cov8" title="1">l.mu.Lock()
+        defer l.mu.Unlock()
+</span>
+        <span class="cov8" title="1">if res.inFlightHeld </span>{
+                <span class="cov8" title="1">if count := l.inFlight[res.Key]; count &lt;= 1 </span>{
+                        <span class="cov8" title="1">delete(l.inFlight, res.Key)
+</span>                } else {
+                        <span class="cov0" title="0">l.inFlight[res.Key] = count - 1
+</span>                }
+        }
+
+        <span class="cov8" title="1">switch state </span>{
+        case StateCompleted, StateDeliveryUnknown:
+                <span class="cov8" title="1">if !res.IsRead </span>{
+                        <span class="cov8" title="1">l.writeSent[res.Key] = state
+                        l.sent[res.Key] = state
+                        delete(l.notedRound, res.Key)
+                        l.changes++
+</span>                } else {
+                        <span class="cov8" title="1">if prev, ok := l.writeSent[res.Key]; !ok || (prev != StateCompleted &amp;&amp; prev != StateDeliveryUnknown) </span>{
+                                <span class="cov8" title="1">l.sent[res.Key] = state
+</span>                        }
+                        <span class="cov8" title="1">if state == StateCompleted &amp;&amp; res.startChanges == l.changes </span>{
+                                <span class="cov8" title="1">if cacheableRead </span>{
+                                        <span class="cov8" title="1">l.readAfter[res.Key] = res.startChanges
+</span>                                } else {
+                                        <span class="cov8" title="1">delete(l.readAfter, res.Key)
+</span>                                }
+                        }
+                }
+        case StateDeliveredFailed, StateNotDelivered, StateBlocked:
+                // Never downgrade an earlier completed or delivery_unknown record if a
+                // later intentional override attempt failed before completing.
+                <span class="cov8" title="1">if !res.IsRead </span>{
+                        <span class="cov8" title="1">if prev, ok := l.writeSent[res.Key]; !ok || (prev != StateCompleted &amp;&amp; prev != StateDeliveryUnknown) </span>{
+                                <span class="cov8" title="1">l.writeSent[res.Key] = state
+</span>                        }
+                }
+                <span class="cov8" title="1">if prev, ok := l.sent[res.Key]; !ok || (prev != StateCompleted &amp;&amp; prev != StateDeliveryUnknown) </span>{
+                        <span class="cov8" title="1">l.sent[res.Key] = state
+</span>                }
+        }
+}
+
+// RecordOutcome records a pre-dispatch rejection (StateNotDelivered or
+// StateBlocked) without acquiring an in-flight slot and without incrementing
+// Changes. Earlier StateCompleted or StateDeliveryUnknown records for the same
+// key are never downgraded.
+func (l *Ledger) RecordOutcome(toolName, arguments string, state DeliveryState) {
+        <span class="cov8" title="1">if l == nil || toolName == "" </span>{
+                <span class="cov0" title="0">return
+</span>        }
+        <span class="cov8" title="1">if state != StateNotDelivered &amp;&amp; state != StateBlocked </span>{
+                <span class="cov0" title="0">return
+</span>        }
+        <span class="cov8" title="1">key := CallKey(toolName, arguments)
+        l.mu.Lock()
+        defer l.mu.Unlock()
+        if prev, ok := l.sent[key]; !ok || (prev != StateCompleted &amp;&amp; prev != StateDeliveryUnknown) </span>{
+                <span class="cov0" title="0">l.sent[key] = state
+</span>        }
+}
+
+// RecordBlocked records that a tool call was blocked before execution without
+// incrementing Changes or downgrading an earlier completed or delivery_unknown
+// outcome.
+func (l *Ledger) RecordBlocked(toolName, arguments string) {
+        <span class="cov8" title="1">l.RecordOutcome(toolName, arguments, StateBlocked)
+</span>}
+
+// Changes returns the current monotonic mutation counter.
+func (l *Ledger) Changes() int {
+        <span class="cov8" title="1">if l == nil </span>{
+                <span class="cov0" title="0">return 0
+</span>        }
+        <span class="cov8" title="1">l.mu.Lock()
+        defer l.mu.Unlock()
+        return l.changes</span>
+}
+
+// State returns the last recorded delivery state for a canonical call key.
+func (l *Ledger) State(toolName, arguments string) (DeliveryState, bool) {
+        <span class="cov8" title="1">if l == nil </span>{
+                <span class="cov0" title="0">return "", false
+</span>        }
+        <span class="cov8" title="1">key := CallKey(toolName, arguments)
+        l.mu.Lock()
+        defer l.mu.Unlock()
+        state, ok := l.sent[key]
+        return state, ok</span>
+}
+
+func duplicateWriteNote(toolName string, prev DeliveryState) string {
+        <span class="cov8" title="1">if prev == StateDeliveryUnknown </span>{
+                <span class="cov8" title="1">return "Blocked repeat of " + toolName + ": this exact call was already sent earlier in this turn and its delivery outcome is unknown (it may have already taken effect on the remote service). Verify the current state or inform the user before retrying; send the identical call once more only if an intentional repeat is explicitly required."
+</span>        }
+        <span class="cov8" title="1">return "Blocked repeat of " + toolName + ": this exact call already completed earlier in this turn. Do not repeat side-effecting calls unless the user explicitly asked for a duplicate; send the identical call once more only if an intentional repeat is explicitly required."</span>
+}
+
+// ClassifyError maps a Go execution error to a DeliveryState, separating
+// pre-send dial/connect/argument failures (StateNotDelivered, safe to retry)
+// from post-send timeouts, connection drops, and 5xx responses
+// (StateDeliveryUnknown, never silently retried on writes).
+func ClassifyError(err error) DeliveryState {
+        <span class="cov8" title="1">if err == nil </span>{
+                <span class="cov8" title="1">return StateCompleted
+</span>        }
+
+        <span class="cov8" title="1">var unknown interface {
+                error
+                OutcomeUnknown() bool
+</span>        }
+        <span class="cov8" title="1">if errors.As(err, &amp;unknown) &amp;&amp; unknown.OutcomeUnknown() </span>{
+                <span class="cov8" title="1">return StateDeliveryUnknown
+</span>        }
+
+        <span class="cov8" title="1">var invalidArgs *InvalidArgumentsError
+        if errors.As(err, &amp;invalidArgs) </span>{
+                <span class="cov8" title="1">return StateNotDelivered
+</span>        }
+        <span class="cov8" title="1">var argsErr *ArgsError
+        if errors.As(err, &amp;argsErr) </span>{
+                <span class="cov8" title="1">if argsErr != nil &amp;&amp; argsErr.What == "output" </span>{
+                        <span class="cov8" title="1">return StateDeliveredFailed
+</span>                }
+                <span class="cov8" title="1">return StateNotDelivered</span>
+        }
+
+        <span class="cov8" title="1">var reported interface {
+                error
+                ToolReported() bool
+</span>        }
+        <span class="cov8" title="1">if errors.As(err, &amp;reported) &amp;&amp; reported.ToolReported() </span>{
+                <span class="cov8" title="1">return StateDeliveredFailed
+</span>        }
+
+        <span class="cov8" title="1">var statusErr interface {
+                error
+                StatusCode() int
+</span>        }
+        <span class="cov8" title="1">if errors.As(err, &amp;statusErr) </span>{
+                <span class="cov8" title="1">if code := statusErr.StatusCode(); code &gt;= http.StatusInternalServerError &amp;&amp; code != http.StatusNotImplemented </span>{
+                        <span class="cov8" title="1">return StateDeliveryUnknown
+</span>                }
+                <span class="cov8" title="1">if statusErr.StatusCode() &gt; 0 </span>{
+                        <span class="cov8" title="1">return StateDeliveredFailed
+</span>                }
+        }
+
+        <span class="cov8" title="1">var dnsErr *net.DNSError
+        if errors.As(err, &amp;dnsErr) </span>{
+                <span class="cov8" title="1">return StateNotDelivered
+</span>        }
+        <span class="cov8" title="1">var addrErr *net.AddrError
+        if errors.As(err, &amp;addrErr) </span>{
+                <span class="cov8" title="1">return StateNotDelivered
+</span>        }
+        <span class="cov8" title="1">var opErr *net.OpError
+        if errors.As(err, &amp;opErr) </span>{
+                <span class="cov8" title="1">if opErr.Op == "dial" ||
+                        errors.Is(opErr, syscall.ECONNREFUSED) ||
+                        errors.Is(opErr, syscall.EHOSTUNREACH) ||
+                        errors.Is(opErr, syscall.ENETUNREACH) ||
+                        errors.Is(opErr, syscall.EADDRNOTAVAIL) </span>{
+                        <span class="cov8" title="1">return StateNotDelivered
+</span>                }
+                <span class="cov8" title="1">return StateDeliveryUnknown</span>
+        }
+        <span class="cov8" title="1">if errors.Is(err, syscall.ECONNREFUSED) ||
+                errors.Is(err, syscall.EHOSTUNREACH) ||
+                errors.Is(err, syscall.ENETUNREACH) ||
+                errors.Is(err, syscall.EADDRNOTAVAIL) </span>{
+                <span class="cov8" title="1">return StateNotDelivered
+</span>        }
+        <span class="cov8" title="1">var tlsRecordErr tls.RecordHeaderError
+        if errors.As(err, &amp;tlsRecordErr) </span>{
+                <span class="cov8" title="1">return StateNotDelivered
+</span>        }
+        <span class="cov8" title="1">var unknownAuthErr x509.UnknownAuthorityError
+        if errors.As(err, &amp;unknownAuthErr) </span>{
+                <span class="cov8" title="1">return StateNotDelivered
+</span>        }
+        <span class="cov8" title="1">var hostnameErr x509.HostnameError
+        if errors.As(err, &amp;hostnameErr) </span>{
+                <span class="cov0" title="0">return StateNotDelivered
+</span>        }
+        <span class="cov8" title="1">var certInvalidErr x509.CertificateInvalidError
+        if errors.As(err, &amp;certInvalidErr) </span>{
+                <span class="cov0" title="0">return StateNotDelivered
+</span>        }
+
+        <span class="cov8" title="1">if errors.Is(err, context.DeadlineExceeded) ||
+                errors.Is(err, context.Canceled) ||
+                errors.Is(err, io.EOF) ||
+                errors.Is(err, io.ErrUnexpectedEOF) ||
+                errors.Is(err, syscall.ECONNRESET) ||
+                errors.Is(err, syscall.EPIPE) ||
+                errors.Is(err, syscall.ETIMEDOUT) </span>{
+                <span class="cov8" title="1">return StateDeliveryUnknown
+</span>        }
+        <span class="cov8" title="1">var netErr net.Error
+        if errors.As(err, &amp;netErr) &amp;&amp; netErr.Timeout() </span>{
+                <span class="cov8" title="1">return StateDeliveryUnknown
+</span>        }
+
+        <span class="cov8" title="1">return StateDeliveredFailed</span>
+}
+
+// ClassifyErrorText derives a DeliveryState from a tool result error message
+// string when the error was returned inline in a tool response payload.
+func ClassifyErrorText(msg string) DeliveryState {
+        <span class="cov8" title="1">lower := strings.ToLower(msg)
+        if strings.Contains(lower, "connection refused") ||
+                strings.Contains(lower, "dial tcp") ||
+                strings.Contains(lower, "no such host") ||
+                strings.Contains(lower, "network is unreachable") ||
+                strings.Contains(lower, "host is unreachable") ||
+                strings.Contains(lower, "invalid tool arguments") ||
+                strings.Contains(lower, "were cut off before they were complete") ||
+                strings.Contains(lower, "nan or infinity") </span>{
+                <span class="cov8" title="1">return StateNotDelivered
+</span>        }
+        <span class="cov8" title="1">if strings.Contains(lower, "outcome unknown") ||
+                strings.Contains(lower, "outcome is unknown") ||
+                strings.Contains(lower, "context deadline exceeded") ||
+                strings.Contains(lower, "i/o timeout") ||
+                strings.Contains(lower, "timed out") ||
+                strings.Contains(lower, "bad gateway") ||
+                strings.Contains(lower, "service unavailable") ||
+                strings.Contains(lower, "gateway timeout") ||
+                hasInlineDeliveryUnknownHTTPStatus(lower) ||
+                strings.Contains(lower, "unexpected eof") </span>{
+                <span class="cov8" title="1">return StateDeliveryUnknown
+</span>        }
+        <span class="cov8" title="1">return StateDeliveredFailed</span>
+}
+
+// hasInlineDeliveryUnknownHTTPStatus reports whether lower contains "status N"
+// where N is a complete HTTP 5xx code other than 501 Not Implemented (matching
+// ClassifyError's StatusCode rule without matching longer numeric codes such as
+// "status 5001").
+func hasInlineDeliveryUnknownHTTPStatus(lower string) bool {
+        <span class="cov8" title="1">const prefix = "status "
+        for start := 0; start &lt; len(lower); </span>{
+                <span class="cov8" title="1">idx := strings.Index(lower[start:], prefix)
+                if idx &lt; 0 </span>{
+                        <span class="cov8" title="1">return false
+</span>                }
+                <span class="cov8" title="1">pos := start + idx + len(prefix)
+                numStart := pos
+                for pos &lt; len(lower) &amp;&amp; lower[pos] &gt;= '0' &amp;&amp; lower[pos] &lt;= '9' </span>{
+                        <span class="cov8" title="1">pos++
+</span>                }
+                <span class="cov8" title="1">if pos-numStart == 3 </span>{
+                        <span class="cov8" title="1">code := int(lower[numStart]-'0')*100 + int(lower[numStart+1]-'0')*10 + int(lower[numStart+2]-'0')
+                        if code &gt;= http.StatusInternalServerError &amp;&amp; code &lt; 600 &amp;&amp; code != http.StatusNotImplemented </span>{
+                                <span class="cov8" title="1">return true
+</span>                        }
+                }
+                <span class="cov8" title="1">start = max(pos, numStart+1)</span>
+        }
+        <span class="cov8" title="1">return false</span>
+}
+
+// ResultErrorMessage extracts an inline error message from a JSON tool result
+// object whose "error" field is a non-empty string, true, non-empty object, or
+// non-empty array.
+func ResultErrorMessage(output string) (string, bool) {
+        <span class="cov8" title="1">out := strings.TrimSpace(output)
+        if !strings.HasPrefix(out, "{") </span>{
+                <span class="cov0" title="0">return "", false
+</span>        }
+        <span class="cov8" title="1">var env struct {
+                Message json.RawMessage `json:"message"`
+                Error   json.RawMessage `json:"error"`
+</span>        }
+        <span class="cov8" title="1">if err := json.Unmarshal([]byte(out), &amp;env); err != nil || len(env.Error) == 0 </span>{
+                <span class="cov8" title="1">return "", false
+</span>        }
+        <span class="cov8" title="1">var topMsg string
+        if len(env.Message) &gt; 0 </span>{
+                <span class="cov8" title="1">_ = json.Unmarshal(env.Message, &amp;topMsg)
+</span>        }
+        <span class="cov8" title="1">var errStr string
+        if json.Unmarshal(env.Error, &amp;errStr) == nil &amp;&amp; errStr != "" </span>{
+                <span class="cov8" title="1">return errStr, true
+</span>        }
+        <span class="cov8" title="1">var errBool bool
+        if json.Unmarshal(env.Error, &amp;errBool) == nil &amp;&amp; errBool </span>{
+                <span class="cov0" title="0">return topMsg, true
+</span>        }
+        <span class="cov8" title="1">errorJSON := strings.TrimSpace(string(env.Error))
+        var errObj map[string]json.RawMessage
+        if json.Unmarshal(env.Error, &amp;errObj) == nil &amp;&amp; len(errObj) &gt; 0 </span>{
+                <span class="cov8" title="1">msg := topMsg
+                if msg == "" </span>{
+                        <span class="cov8" title="1">if rawNested, ok := errObj["message"]; ok </span>{
+                                <span class="cov8" title="1">_ = json.Unmarshal(rawNested, &amp;msg)
+</span>                        }
+                }
+                <span class="cov8" title="1">if msg == "" </span>{
+                        <span class="cov8" title="1">msg = "tool reported an error: " + errorJSON
+</span>                }
+                <span class="cov8" title="1">return msg, true</span>
+        }
+        <span class="cov8" title="1">var errArr []json.RawMessage
+        if json.Unmarshal(env.Error, &amp;errArr) == nil &amp;&amp; len(errArr) &gt; 0 </span>{
+                <span class="cov8" title="1">if topMsg == "" </span>{
+                        <span class="cov8" title="1">return "tool reported an error: " + errorJSON, true
+</span>                }
+                <span class="cov0" title="0">return topMsg, true</span>
+        }
+        <span class="cov8" title="1">return "", false</span>
+}
+
+// IsInProgressJSON reports whether a JSON tool result indicates an active
+// in-progress operation whose status may legitimately be polled again without
+// an intervening write.
+func IsInProgressJSON(output string) bool {
+        <span class="cov8" title="1">out := strings.TrimSpace(output)
+        if !strings.HasPrefix(out, "{") </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="1">var env struct {
+                Status string `json:"status"`
+</span>        }
+        <span class="cov8" title="1">if err := json.Unmarshal([]byte(out), &amp;env); err != nil </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="1">switch strings.ToLower(strings.TrimSpace(env.Status)) </span>{
+        case "queued", "pending", "running", "in_progress", "processing", "awaiting_approval", "awaiting_confirmation":
+                <span class="cov8" title="1">return true</span>
+        default:
+                <span class="cov8" title="1">return false</span>
+        }
+}
+</pre>
+		
+		<pre class="file" id="file95" style="display: none">package aftool
 
 import (
         "bytes"
@@ -34091,7 +36493,200 @@ func copyJSONValue(value any) (any, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file92" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file96" style="display: none">package aftool
+
+import (
+        "encoding/json"
+        "errors"
+        "io"
+        "strings"
+        "unicode/utf8"
+)
+
+const (
+        // ReasonMalformedJSON indicates syntactically invalid or truncated JSON arguments.
+        ReasonMalformedJSON = "malformed_json"
+        // ReasonNonFiniteNumber indicates bare NaN or +/-Infinity tokens outside JSON strings.
+        ReasonNonFiniteNumber = "non_finite_number"
+        // ReasonNotJSONObject indicates valid JSON whose top-level value is not an object.
+        ReasonNotJSONObject = "not_json_object"
+        // ReasonTrailingData indicates extra tokens after the top-level JSON object.
+        ReasonTrailingData = "trailing_data"
+
+        defaultIncompleteToolArgsMessage = "The tool arguments were cut off before they were complete JSON, so the tool was not run. Call it again with shorter or complete arguments."
+        defaultMalformedToolArgsMessage  = "invalid tool arguments: malformed JSON, so the tool was not run. Call it again with a single valid JSON object matching the tool schema."
+)
+
+// InvalidArgumentsError reports a pre-dispatch tool-argument validation
+// failure. Because validation runs before any upstream tool is invoked, it
+// classifies as StateNotDelivered in Ledger and never increments Changes.
+type InvalidArgumentsError struct {
+        Reason  string
+        Message string
+}
+
+func (e *InvalidArgumentsError) Error() string {
+        <span class="cov0" title="0">if e == nil || e.Message == "" </span>{
+                <span class="cov0" title="0">return "invalid tool arguments"
+</span>        }
+        <span class="cov0" title="0">return e.Message</span>
+}
+
+// ValidateJSONObjectArgs verifies that arguments (after normalizing empty or
+// RFC 8259 whitespace-only arguments to "{}") is valid UTF-8 and a single
+// strict RFC 8259 JSON object without malformed syntax, trailing data, or bare
+// NaN/Infinity tokens outside string literals. Any error returned is an
+// *InvalidArgumentsError.
+func ValidateJSONObjectArgs(arguments string) error {
+        <span class="cov8" title="1">if !utf8.ValidString(arguments) </span>{
+                <span class="cov8" title="1">return &amp;InvalidArgumentsError{
+                        Reason:  ReasonMalformedJSON,
+                        Message: defaultMalformedToolArgsMessage,
+</span>                }
+        }
+        <span class="cov8" title="1">raw := arguments
+        if isJSONWhitespaceOnly(raw) </span>{
+                <span class="cov8" title="1">raw = "{}"
+</span>        }
+        <span class="cov8" title="1">dec := json.NewDecoder(strings.NewReader(raw))
+        dec.UseNumber()
+</span>
+        <span class="cov8" title="1">var value any
+        if err := dec.Decode(&amp;value); err != nil </span>{
+                <span class="cov8" title="1">if ContainsBareNonFiniteToken(raw) </span>{
+                        <span class="cov8" title="1">return &amp;InvalidArgumentsError{
+                                Reason:  ReasonNonFiniteNumber,
+                                Message: "invalid tool arguments: non-standard JSON token (NaN or Infinity) is not allowed, so the tool was not run. Call it again with valid finite JSON numbers or null.",
+</span>                        }
+                }
+                <span class="cov8" title="1">if isTruncatedJSONError(err) </span>{
+                        <span class="cov8" title="1">return &amp;InvalidArgumentsError{
+                                Reason:  ReasonMalformedJSON,
+                                Message: defaultIncompleteToolArgsMessage,
+</span>                        }
+                }
+                <span class="cov8" title="1">return &amp;InvalidArgumentsError{
+                        Reason:  ReasonMalformedJSON,
+                        Message: defaultMalformedToolArgsMessage,
+</span>                }
+        }
+
+        <span class="cov8" title="1">var trailing any
+        if err := dec.Decode(&amp;trailing); err != io.EOF </span>{
+                <span class="cov8" title="1">return &amp;InvalidArgumentsError{
+                        Reason:  ReasonTrailingData,
+                        Message: "invalid tool arguments: unexpected trailing data after JSON object, so the tool was not run. Call it again with a single valid JSON object.",
+</span>                }
+        }
+
+        <span class="cov8" title="1">if _, isObject := value.(map[string]any); !isObject </span>{
+                <span class="cov8" title="1">return &amp;InvalidArgumentsError{
+                        Reason:  ReasonNotJSONObject,
+                        Message: "invalid tool arguments: expected a JSON object, got " + jsonValueKind(value) + ", so the tool was not run. Call it again with a JSON object matching the tool schema.",
+</span>                }
+        }
+        <span class="cov8" title="1">return nil</span>
+}
+
+func isJSONWhitespaceOnly(s string) bool {
+        <span class="cov8" title="1">for i := 0; i &lt; len(s); i++ </span>{
+                <span class="cov8" title="1">switch s[i] </span>{
+                case ' ', '\t', '\n', '\r':<span class="cov8" title="1"></span>
+                default:
+                        <span class="cov8" title="1">return false</span>
+                }
+        }
+        <span class="cov8" title="1">return true</span>
+}
+
+func isTruncatedJSONError(err error) bool {
+        <span class="cov8" title="1">if err == nil </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="1">return errors.Is(err, io.EOF) ||
+                errors.Is(err, io.ErrUnexpectedEOF) ||
+                strings.Contains(err.Error(), "unexpected end of JSON input")</span>
+}
+
+func jsonValueKind(value any) string {
+        <span class="cov8" title="1">switch value.(type) </span>{
+        case nil:
+                <span class="cov8" title="1">return "null"</span>
+        case []any:
+                <span class="cov8" title="1">return "array"</span>
+        case string:
+                <span class="cov8" title="1">return "string"</span>
+        case bool:
+                <span class="cov8" title="1">return "boolean"</span>
+        case json.Number, float64:
+                <span class="cov8" title="1">return "number"</span>
+        default:
+                <span class="cov0" title="0">return "non-object value"</span>
+        }
+}
+
+// ContainsBareNonFiniteToken reports whether raw contains an unquoted bare NaN
+// or Infinity token (including +/- prefixes) outside JSON string literals.
+func ContainsBareNonFiniteToken(raw string) bool {
+        <span class="cov8" title="1">inString := false
+        escaped := false
+        for i := 0; i &lt; len(raw); i++ </span>{
+                <span class="cov8" title="1">ch := raw[i]
+                if inString </span>{
+                        <span class="cov8" title="1">if escaped </span>{
+                                <span class="cov0" title="0">escaped = false
+                                continue</span>
+                        }
+                        <span class="cov8" title="1">if ch == '\\' </span>{
+                                <span class="cov0" title="0">escaped = true
+                                continue</span>
+                        }
+                        <span class="cov8" title="1">if ch == '"' </span>{
+                                <span class="cov8" title="1">inString = false
+</span>                        }
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">if ch == '"' </span>{
+                        <span class="cov8" title="1">inString = true
+                        continue</span>
+                }
+                <span class="cov8" title="1">if !isJSONTokenBoundaryBefore(raw, i) </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">for _, tok := range []string{"-Infinity", "+Infinity", "Infinity", "-NaN", "+NaN", "NaN"} </span>{
+                        <span class="cov8" title="1">if strings.HasPrefix(raw[i:], tok) &amp;&amp; isJSONTokenBoundaryAfter(raw, i+len(tok)) </span>{
+                                <span class="cov8" title="1">return true
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">return false</span>
+}
+
+func isJSONTokenBoundaryBefore(s string, idx int) bool {
+        <span class="cov8" title="1">if idx &lt;= 0 </span>{
+                <span class="cov8" title="1">return true
+</span>        }
+        <span class="cov8" title="1">return isJSONDelimiterByte(s[idx-1])</span>
+}
+
+func isJSONTokenBoundaryAfter(s string, idx int) bool {
+        <span class="cov8" title="1">if idx &gt;= len(s) </span>{
+                <span class="cov0" title="0">return true
+</span>        }
+        <span class="cov8" title="1">return isJSONDelimiterByte(s[idx])</span>
+}
+
+func isJSONDelimiterByte(b byte) bool {
+        <span class="cov8" title="1">switch b </span>{
+        case ' ', '\t', '\n', '\r', ':', ',', '[', ']', '{', '}', '"':
+                <span class="cov8" title="1">return true</span>
+        default:
+                <span class="cov8" title="1">return false</span>
+        }
+}
+</pre>
+		
+		<pre class="file" id="file97" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
