@@ -231,37 +231,39 @@
 				
 				<option value="file87">github.com/omniaura/agentflow/runtime/afopenai/responses.go (87.1%)</option>
 				
-				<option value="file88">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.7%)</option>
+				<option value="file88">github.com/omniaura/agentflow/runtime/afrouter/router.go (83.3%)</option>
 				
-				<option value="file89">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
+				<option value="file89">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.7%)</option>
 				
-				<option value="file90">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
+				<option value="file90">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
 				
-				<option value="file91">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
+				<option value="file91">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
 				
-				<option value="file92">github.com/omniaura/agentflow/runtime/afthread/runs.go (84.0%)</option>
+				<option value="file92">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
 				
-				<option value="file93">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
+				<option value="file93">github.com/omniaura/agentflow/runtime/afthread/runs.go (84.0%)</option>
 				
-				<option value="file94">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
+				<option value="file94">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
 				
-				<option value="file95">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.7%)</option>
+				<option value="file95">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
 				
-				<option value="file96">github.com/omniaura/agentflow/runtime/aftool/idf.go (87.0%)</option>
+				<option value="file96">github.com/omniaura/agentflow/runtime/aftool/aftool.go (89.7%)</option>
 				
-				<option value="file97">github.com/omniaura/agentflow/runtime/aftool/ledger.go (91.3%)</option>
+				<option value="file97">github.com/omniaura/agentflow/runtime/aftool/idf.go (87.0%)</option>
 				
-				<option value="file98">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
+				<option value="file98">github.com/omniaura/agentflow/runtime/aftool/ledger.go (91.3%)</option>
 				
-				<option value="file99">github.com/omniaura/agentflow/runtime/aftool/validate.go (85.5%)</option>
+				<option value="file99">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
 				
-				<option value="file100">github.com/omniaura/agentflow/runtime/afvfs/afvfs.go (93.4%)</option>
+				<option value="file100">github.com/omniaura/agentflow/runtime/aftool/validate.go (85.5%)</option>
 				
-				<option value="file101">github.com/omniaura/agentflow/runtime/afvfs/tools.go (95.4%)</option>
+				<option value="file101">github.com/omniaura/agentflow/runtime/afvfs/afvfs.go (93.4%)</option>
 				
-				<option value="file102">github.com/omniaura/agentflow/runtime/afvfs/view.go (91.8%)</option>
+				<option value="file102">github.com/omniaura/agentflow/runtime/afvfs/tools.go (95.4%)</option>
 				
-				<option value="file103">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file103">github.com/omniaura/agentflow/runtime/afvfs/view.go (91.8%)</option>
+				
+				<option value="file104">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -33277,9 +33279,9 @@ func WatchdogFunc(m afagent.Model, firstChunk func(ctx context.Context) time.Dur
                         for </span>{
                                 <span class="cov8" title="1">select </span>{
                                 case &lt;-done:
-                                        <span class="cov8" title="1">return</span>
-                                case &lt;-callCtx.Done():
                                         <span class="cov0" title="0">return</span>
+                                case &lt;-callCtx.Done():
+                                        <span class="cov8" title="1">return</span>
                                 case &lt;-activity:
                                         <span class="cov8" title="1">seen = true
                                         resetTimer(stallTimeout)</span>
@@ -35250,7 +35252,556 @@ func responsesResult(r *responses.Response) (afagent.Response, error) {
 }
 </pre>
 		
-		<pre class="file" id="file88" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
+		<pre class="file" id="file88" style="display: none">// Package afrouter standardizes multi-implementation service routing for
+// AgentFlow applications and Ditto services.
+//
+// Any service backed by a Go interface T with multiple interchangeable
+// implementations (LLM providers, web search, residential proxies, sandboxes,
+// speech/TTS, etc.) registers its concrete implementations on a Router[T].
+// Ordering and enable/disable rules can be controlled dynamically at runtime
+// via OrderResolver (e.g. a Backroom/Postgres control plane or MCP tool), while
+// Router[T] handles circuit breaking, failover, health telemetry, and
+// operational event emission (Slack alerts, workflow webhooks).
+package afrouter
+
+import (
+        "context"
+        "errors"
+        "fmt"
+        "slices"
+        "strings"
+        "sync"
+        "time"
+        "unicode/utf8"
+)
+
+// ErrNoAvailableProvider is returned when no enabled, registered provider is
+// available to serve a request.
+var ErrNoAvailableProvider = errors.New("afrouter: no available provider for service")
+
+// EventType identifies lifecycle and failure events emitted by a Router.
+type EventType string
+
+const (
+        EventFailure       EventType = "provider.failure"
+        EventFailover      EventType = "provider.failover"
+        EventCircuitOpened EventType = "provider.circuit_opened"
+        EventRecovered     EventType = "provider.recovered"
+        EventRouteChanged  EventType = "provider.route_changed"
+)
+
+// HealthStatus summarizes the live runtime health of a provider.
+type HealthStatus string
+
+const (
+        HealthHealthy  HealthStatus = "healthy"
+        HealthDegraded HealthStatus = "degraded"
+        HealthTripped  HealthStatus = "tripped"
+        HealthDisabled HealthStatus = "disabled"
+)
+
+const (
+        defaultFailureThreshold = 3
+        defaultCircuitCooldown  = 60 * time.Second
+)
+
+// ProviderRule describes the externally controlled ordering and enabled state
+// of one provider implementation.
+type ProviderRule struct {
+        ID          string `json:"id"`
+        DisplayName string `json:"displayName,omitempty"`
+        Rank        int32  `json:"rank"`
+        Enabled     bool   `json:"enabled"`
+}
+
+// ProviderHealth reports in-process health and circuit breaker state.
+type ProviderHealth struct {
+        LastFailureAt       time.Time    `json:"lastFailureAt,omitzero"`
+        LastSuccessAt       time.Time    `json:"lastSuccessAt,omitzero"`
+        CircuitOpenUntil    time.Time    `json:"circuitOpenUntil,omitzero"`
+        ProviderID          string       `json:"providerId"`
+        Status              HealthStatus `json:"status"`
+        LastError           string       `json:"lastError,omitempty"`
+        TotalSuccesses      int64        `json:"totalSuccesses"`
+        TotalFailures       int64        `json:"totalFailures"`
+        ConsecutiveFailures int          `json:"consecutiveFailures"`
+}
+
+// Event is an operational signal emitted on failure, failover, circuit state
+// changes, recovery, or control-plane route updates.
+type Event struct {
+        OccurredAt time.Time       `json:"occurredAt"`
+        Health     *ProviderHealth `json:"health,omitempty"`
+        Type       EventType       `json:"event"`
+        ServiceID  string          `json:"service"`
+        ProviderID string          `json:"provider,omitempty"`
+        FailoverTo string          `json:"failoverTo,omitempty"`
+        Operation  string          `json:"operation,omitempty"`
+        Reason     string          `json:"reason,omitempty"`
+        Error      string          `json:"error,omitempty"`
+}
+
+// OrderResolver supplies live provider ordering for serviceID. Returning nil
+// signals "no opinion" so the router falls back to registration order.
+type OrderResolver interface {
+        OrderedProviders(ctx context.Context, serviceID string) []ProviderRule
+}
+
+// EventEmitter receives operational router events without blocking callers.
+type EventEmitter interface {
+        Emit(ctx context.Context, ev Event)
+}
+
+// Entry pairs a registered provider ID with its concrete implementation.
+type Entry[T any] struct {
+        Impl        T
+        ID          string
+        DisplayName string
+}
+
+// Option configures a Router[T].
+type Option[T any] func(*Router[T])
+
+// WithDescription attaches operator-facing documentation for this routed service.
+func WithDescription[T any](desc string) Option[T] {
+        <span class="cov0" title="0">return func(r *Router[T]) </span>{ <span class="cov0" title="0">r.description = strings.TrimSpace(desc) }</span>
+}
+
+// WithOrderResolver wires a live control-plane order resolver.
+func WithOrderResolver[T any](resolver OrderResolver) Option[T] {
+        <span class="cov8" title="1">return func(r *Router[T]) </span>{ <span class="cov8" title="1">r.resolver = resolver }</span>
+}
+
+// WithEventEmitter attaches an operational event sink (webhooks, Slack, workflows).
+func WithEventEmitter[T any](emitter EventEmitter) Option[T] {
+        <span class="cov8" title="1">return func(r *Router[T]) </span>{ <span class="cov8" title="1">r.emitter = emitter }</span>
+}
+
+// WithFailureThreshold sets consecutive failures required to open a circuit.
+func WithFailureThreshold[T any](n int) Option[T] {
+        <span class="cov8" title="1">return func(r *Router[T]) </span>{
+                <span class="cov8" title="1">if n &gt; 0 </span>{
+                        <span class="cov8" title="1">r.failureThreshold = n
+</span>                }
+        }
+}
+
+// WithCircuitCooldown sets how long an open circuit stays bypassed before a probe.
+func WithCircuitCooldown[T any](d time.Duration) Option[T] {
+        <span class="cov8" title="1">return func(r *Router[T]) </span>{
+                <span class="cov8" title="1">if d &gt; 0 </span>{
+                        <span class="cov8" title="1">r.circuitCooldown = d
+</span>                }
+        }
+}
+
+// WithRetryableClassifier decides whether an error triggers failover to the next provider.
+func WithRetryableClassifier[T any](fn func(error) bool) Option[T] {
+        <span class="cov0" title="0">return func(r *Router[T]) </span>{
+                <span class="cov0" title="0">if fn != nil </span>{
+                        <span class="cov0" title="0">r.shouldFailover = fn
+</span>                }
+        }
+}
+
+// WithClock overrides time.Now (for tests).
+func WithClock[T any](fn func() time.Time) Option[T] {
+        <span class="cov8" title="1">return func(r *Router[T]) </span>{
+                <span class="cov8" title="1">if fn != nil </span>{
+                        <span class="cov8" title="1">r.now = fn
+</span>                }
+        }
+}
+
+type healthRecord struct {
+        lastFailureAt       time.Time
+        lastSuccessAt       time.Time
+        circuitOpenUntil    time.Time
+        lastError           string
+        totalSuccesses      int64
+        totalFailures       int64
+        consecutiveFailures int
+}
+
+// Router routes calls across multiple concrete implementations of interface T.
+type Router[T any] struct {
+        resolver         OrderResolver
+        emitter          EventEmitter
+        shouldFailover   func(error) bool
+        now              func() time.Time
+        entries          map[string]Entry[T]
+        health           map[string]*healthRecord
+        serviceID        string
+        displayName      string
+        description      string
+        order            []string
+        lastRoute        []string
+        failureThreshold int
+        circuitCooldown  time.Duration
+        mu               sync.RWMutex
+        hasLastRoute     bool
+}
+
+// New creates a Router for one logical service.
+func New[T any](serviceID, displayName string, opts ...Option[T]) *Router[T] {
+        <span class="cov8" title="1">id := strings.TrimSpace(serviceID)
+        name := strings.TrimSpace(displayName)
+        if name == "" </span>{
+                <span class="cov0" title="0">name = id
+</span>        }
+        <span class="cov8" title="1">r := &amp;Router[T]{
+                serviceID:        id,
+                displayName:      name,
+                entries:          make(map[string]Entry[T]),
+                health:           make(map[string]*healthRecord),
+                failureThreshold: defaultFailureThreshold,
+                circuitCooldown:  defaultCircuitCooldown,
+                shouldFailover: func(err error) bool </span>{
+                        <span class="cov8" title="1">return err != nil &amp;&amp; !errors.Is(err, context.Canceled)
+</span>                },
+                now: time.Now,
+        }
+        <span class="cov8" title="1">for _, opt := range opts </span>{
+                <span class="cov8" title="1">if opt != nil </span>{
+                        <span class="cov8" title="1">opt(r)
+</span>                }
+        }
+        <span class="cov8" title="1">return r</span>
+}
+
+// Register adds a concrete provider implementation in default registration order.
+func (r *Router[T]) Register(id, displayName string, impl T) *Router[T] {
+        <span class="cov8" title="1">key := strings.ToLower(strings.TrimSpace(id))
+        if key == "" </span>{
+                <span class="cov0" title="0">return r
+</span>        }
+        <span class="cov8" title="1">name := strings.TrimSpace(displayName)
+        if name == "" </span>{
+                <span class="cov0" title="0">name = key
+</span>        }
+        <span class="cov8" title="1">r.mu.Lock()
+        defer r.mu.Unlock()
+        if _, exists := r.entries[key]; !exists </span>{
+                <span class="cov8" title="1">r.order = append(r.order, key)
+                r.health[key] = &amp;healthRecord{}
+</span>        }
+        <span class="cov8" title="1">r.entries[key] = Entry[T]{ID: key, DisplayName: name, Impl: impl}
+        return r</span>
+}
+
+// RegisteredIDs returns all wired provider IDs in default registration order.
+func (r *Router[T]) RegisteredIDs() []string {
+        <span class="cov0" title="0">r.mu.RLock()
+        defer r.mu.RUnlock()
+        return slices.Clone(r.order)
+</span>}
+
+// Effective returns enabled, wired providers in control-plane order, bypassing
+// open circuits when healthy alternatives exist.
+func (r *Router[T]) Effective(ctx context.Context) []Entry[T] {
+        <span class="cov8" title="1">orderedIDs := r.resolvedEnabledIDs(ctx)
+        now := r.now()
+</span>
+        <span class="cov8" title="1">r.mu.RLock()
+        defer r.mu.RUnlock()
+        healthy := make([]Entry[T], 0, len(orderedIDs))
+        var (
+                bestTripped     Entry[T]
+                bestTrippedTime time.Time
+                hasTripped      bool
+        )
+        for _, id := range orderedIDs </span>{
+                <span class="cov8" title="1">entry, ok := r.entries[id]
+                if !ok </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov8" title="1">if h := r.health[id]; h != nil &amp;&amp; now.Before(h.circuitOpenUntil) </span>{
+                        <span class="cov8" title="1">if !hasTripped || h.circuitOpenUntil.Before(bestTrippedTime) </span>{
+                                <span class="cov8" title="1">bestTripped = entry
+                                bestTrippedTime = h.circuitOpenUntil
+                                hasTripped = true
+</span>                        }
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">healthy = append(healthy, entry)</span>
+        }
+        <span class="cov8" title="1">if len(healthy) &gt; 0 </span>{
+                <span class="cov8" title="1">return healthy
+</span>        }
+        <span class="cov8" title="1">if hasTripped </span>{
+                <span class="cov8" title="1">return []Entry[T]{bestTripped}
+</span>        }
+        <span class="cov0" title="0">return nil</span>
+}
+
+// EffectiveIDs returns Effective(ctx) provider IDs.
+func (r *Router[T]) EffectiveIDs(ctx context.Context) []string {
+        <span class="cov8" title="1">entries := r.Effective(ctx)
+        ids := make([]string, len(entries))
+        for i, e := range entries </span>{
+                <span class="cov8" title="1">ids[i] = e.ID
+</span>        }
+        <span class="cov8" title="1">return ids</span>
+}
+
+// Primary returns the first effective provider.
+func (r *Router[T]) Primary(ctx context.Context) (Entry[T], bool) {
+        <span class="cov0" title="0">entries := r.Effective(ctx)
+        if len(entries) == 0 </span>{
+                <span class="cov0" title="0">return Entry[T]{}, false
+</span>        }
+        <span class="cov0" title="0">return entries[0], true</span>
+}
+
+// Call executes fn across Effective(ctx) with failover, circuit breaking, and
+// operational event emission.
+func (r *Router[T]) Call(ctx context.Context, operation string, fn func(ctx context.Context, entry Entry[T]) error) (string, error) {
+        <span class="cov8" title="1">candidates := r.Effective(ctx)
+        if len(candidates) == 0 </span>{
+                <span class="cov0" title="0">return "", fmt.Errorf("%w: %s", ErrNoAvailableProvider, r.serviceID)
+</span>        }
+        <span class="cov8" title="1">var firstFailed string
+        var lastErr error
+        for i, entry := range candidates </span>{
+                <span class="cov8" title="1">err := fn(ctx, entry)
+                if err == nil </span>{
+                        <span class="cov8" title="1">r.RecordSuccess(ctx, entry.ID)
+                        if firstFailed != "" </span>{
+                                <span class="cov8" title="1">r.emit(ctx, Event{
+                                        Type:       EventFailover,
+                                        ServiceID:  r.serviceID,
+                                        ProviderID: firstFailed,
+                                        FailoverTo: entry.ID,
+                                        Operation:  operation,
+                                        Error:      truncateErr(lastErr),
+                                        OccurredAt: r.now(),
+                                })
+</span>                        }
+                        <span class="cov8" title="1">return entry.ID, nil</span>
+                }
+                <span class="cov8" title="1">lastErr = err
+                if ctx.Err() != nil </span>{
+                        <span class="cov8" title="1">return entry.ID, err
+</span>                }
+                <span class="cov8" title="1">r.RecordFailure(ctx, entry.ID, operation, err)
+                if firstFailed == "" </span>{
+                        <span class="cov8" title="1">firstFailed = entry.ID
+</span>                }
+                <span class="cov8" title="1">if !r.shouldFailover(err) || i == len(candidates)-1 || ctx.Err() != nil </span>{
+                        <span class="cov0" title="0">return entry.ID, err
+</span>                }
+        }
+        <span class="cov0" title="0">return "", lastErr</span>
+}
+
+// RecordSuccess updates success stats and emits EventRecovered after failures.
+func (r *Router[T]) RecordSuccess(ctx context.Context, providerID string) {
+        <span class="cov8" title="1">key := strings.ToLower(strings.TrimSpace(providerID))
+        enabled := slices.Contains(r.resolvedEnabledIDs(ctx), key)
+        now := r.now()
+        r.mu.Lock()
+        h, ok := r.health[key]
+        if !ok </span>{
+                <span class="cov0" title="0">r.mu.Unlock()
+                return
+</span>        }
+        <span class="cov8" title="1">wasUnhealthy := h.consecutiveFailures &gt; 0 || now.Before(h.circuitOpenUntil)
+        h.totalSuccesses++
+        h.consecutiveFailures = 0
+        h.lastSuccessAt = now
+        h.lastError = ""
+        h.circuitOpenUntil = time.Time{}
+        snap := toHealth(key, h, enabled, now)
+        r.mu.Unlock()
+</span>
+        <span class="cov8" title="1">if wasUnhealthy </span>{
+                <span class="cov8" title="1">r.emit(ctx, Event{
+                        Type:       EventRecovered,
+                        ServiceID:  r.serviceID,
+                        ProviderID: key,
+                        Health:     &amp;snap,
+                        OccurredAt: now,
+                })
+</span>        }
+}
+
+// RecordFailure records a failure, trips the circuit at failureThreshold, and emits events.
+func (r *Router[T]) RecordFailure(ctx context.Context, providerID, operation string, err error) {
+        <span class="cov8" title="1">key := strings.ToLower(strings.TrimSpace(providerID))
+        enabled := slices.Contains(r.resolvedEnabledIDs(ctx), key)
+        now := r.now()
+        errText := truncateErr(err)
+</span>
+        <span class="cov8" title="1">r.mu.Lock()
+        h, ok := r.health[key]
+        if !ok </span>{
+                <span class="cov0" title="0">r.mu.Unlock()
+                return
+</span>        }
+        <span class="cov8" title="1">wasOpen := now.Before(h.circuitOpenUntil)
+        h.totalFailures++
+        h.consecutiveFailures++
+        h.lastFailureAt = now
+        h.lastError = errText
+        opened := false
+        if h.consecutiveFailures &gt;= r.failureThreshold </span>{
+                <span class="cov8" title="1">h.circuitOpenUntil = now.Add(r.circuitCooldown)
+                opened = !wasOpen
+</span>        }
+        <span class="cov8" title="1">snap := toHealth(key, h, enabled, now)
+        r.mu.Unlock()
+</span>
+        <span class="cov8" title="1">r.emit(ctx, Event{
+                Type:       EventFailure,
+                ServiceID:  r.serviceID,
+                ProviderID: key,
+                Operation:  operation,
+                Error:      errText,
+                Health:     &amp;snap,
+                OccurredAt: now,
+        })
+        if opened </span>{
+                <span class="cov8" title="1">r.emit(ctx, Event{
+                        Type:       EventCircuitOpened,
+                        ServiceID:  r.serviceID,
+                        ProviderID: key,
+                        Operation:  operation,
+                        Error:      errText,
+                        Health:     &amp;snap,
+                        OccurredAt: now,
+                })
+</span>        }
+}
+
+// ResetHealth clears failure counters and closes an open circuit for providerID.
+func (r *Router[T]) ResetHealth(providerID string) bool {
+        <span class="cov0" title="0">key := strings.ToLower(strings.TrimSpace(providerID))
+        r.mu.Lock()
+        defer r.mu.Unlock()
+        h, ok := r.health[key]
+        if !ok </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov0" title="0">h.consecutiveFailures = 0
+        h.lastError = ""
+        h.circuitOpenUntil = time.Time{}
+        return true</span>
+}
+
+// HealthSnapshots returns live health telemetry for every registered provider.
+func (r *Router[T]) HealthSnapshots(ctx context.Context) []ProviderHealth {
+        <span class="cov8" title="1">enabled := make(map[string]bool)
+        for _, id := range r.resolvedEnabledIDs(ctx) </span>{
+                <span class="cov8" title="1">enabled[id] = true
+</span>        }
+        <span class="cov8" title="1">now := r.now()
+        r.mu.RLock()
+        defer r.mu.RUnlock()
+        out := make([]ProviderHealth, 0, len(r.order))
+        for _, id := range r.order </span>{
+                <span class="cov8" title="1">out = append(out, toHealth(id, r.health[id], enabled[id], now))
+</span>        }
+        <span class="cov8" title="1">return out</span>
+}
+
+func (r *Router[T]) resolvedEnabledIDs(ctx context.Context) []string {
+        <span class="cov8" title="1">r.mu.RLock()
+        resolver := r.resolver
+        fallback := slices.Clone(r.order)
+        r.mu.RUnlock()
+</span>
+        <span class="cov8" title="1">ids := fallback
+        if resolver != nil </span>{
+                <span class="cov8" title="1">if rules := resolver.OrderedProviders(ctx, r.serviceID); rules != nil </span>{
+                        <span class="cov8" title="1">ids = make([]string, 0, len(rules))
+                        seen := make(map[string]struct{}, len(rules))
+                        for _, rule := range rules </span>{
+                                <span class="cov8" title="1">if rule.Enabled </span>{
+                                        <span class="cov8" title="1">id := strings.ToLower(strings.TrimSpace(rule.ID))
+                                        if _, dup := seen[id]; dup </span>{
+                                                <span class="cov0" title="0">continue</span>
+                                        }
+                                        <span class="cov8" title="1">seen[id] = struct{}{}
+                                        ids = append(ids, id)</span>
+                                }
+                        }
+                }
+        }
+
+        <span class="cov8" title="1">routeChanged := false
+        r.mu.Lock()
+        if !r.hasLastRoute </span>{
+                <span class="cov8" title="1">r.hasLastRoute = true
+                r.lastRoute = slices.Clone(ids)
+</span>        } else <span class="cov8" title="1">if !slices.Equal(r.lastRoute, ids) </span>{
+                <span class="cov8" title="1">r.lastRoute = slices.Clone(ids)
+                routeChanged = true
+</span>        }
+        <span class="cov8" title="1">r.mu.Unlock()
+</span>
+        <span class="cov8" title="1">if routeChanged </span>{
+                <span class="cov8" title="1">r.emit(ctx, Event{
+                        Type:       EventRouteChanged,
+                        ServiceID:  r.serviceID,
+                        Reason:     "effective provider route updated",
+                        OccurredAt: r.now(),
+                })
+</span>        }
+        <span class="cov8" title="1">return ids</span>
+}
+
+func (r *Router[T]) emit(ctx context.Context, ev Event) {
+        <span class="cov8" title="1">r.mu.RLock()
+        emitter := r.emitter
+        r.mu.RUnlock()
+        if emitter != nil </span>{
+                <span class="cov8" title="1">emitter.Emit(ctx, ev)
+</span>        }
+}
+
+func toHealth(id string, h *healthRecord, enabled bool, now time.Time) ProviderHealth {
+        <span class="cov8" title="1">snap := ProviderHealth{ProviderID: id, Status: HealthHealthy}
+        if h != nil </span>{
+                <span class="cov8" title="1">snap.TotalSuccesses = h.totalSuccesses
+                snap.TotalFailures = h.totalFailures
+                snap.ConsecutiveFailures = h.consecutiveFailures
+                snap.LastError = h.lastError
+                snap.LastFailureAt = h.lastFailureAt
+                snap.LastSuccessAt = h.lastSuccessAt
+                if now.Before(h.circuitOpenUntil) </span>{
+                        <span class="cov8" title="1">snap.CircuitOpenUntil = h.circuitOpenUntil
+</span>                }
+        }
+        <span class="cov8" title="1">switch </span>{
+        case !enabled:
+                <span class="cov8" title="1">snap.Status = HealthDisabled</span>
+        case !snap.CircuitOpenUntil.IsZero():
+                <span class="cov8" title="1">snap.Status = HealthTripped</span>
+        case snap.ConsecutiveFailures &gt; 0:
+                <span class="cov8" title="1">snap.Status = HealthDegraded</span>
+        default:
+                <span class="cov8" title="1">snap.Status = HealthHealthy</span>
+        }
+        <span class="cov8" title="1">return snap</span>
+}
+
+func truncateErr(err error) string {
+        <span class="cov8" title="1">if err == nil </span>{
+                <span class="cov0" title="0">return ""
+</span>        }
+        <span class="cov8" title="1">s := strings.TrimSpace(err.Error())
+        if len(s) &lt;= 240 </span>{
+                <span class="cov8" title="1">return s
+</span>        }
+        <span class="cov8" title="1">cut := 240
+        for cut &gt; 0 &amp;&amp; !utf8.RuneStart(s[cut]) </span>{
+                <span class="cov8" title="1">cut--
+</span>        }
+        <span class="cov8" title="1">return s[:cut]</span>
+}
+</pre>
+		
+		<pre class="file" id="file89" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
 // transcripts, and an inbox of messages waiting for a thread's agent, sent by
 // users or by other agents. Everything an agent run needs survives a restart,
 // so any server can pick a thread up.
@@ -35542,7 +36093,7 @@ func answerPending(msgs []afagent.Message, runErr error) []afagent.Message {
 }
 </pre>
 		
-		<pre class="file" id="file89" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
+		<pre class="file" id="file90" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
 // expects. Run it against an adapter's test database:
 //
 //        func TestStore(t *testing.T) {
@@ -35990,7 +36541,7 @@ func sameJSON(data []byte, want string) bool {
 </span>}
 </pre>
 		
-		<pre class="file" id="file90" style="display: none">package afthread
+		<pre class="file" id="file91" style="display: none">package afthread
 
 import (
         "context"
@@ -36376,7 +36927,7 @@ func (m *Memory) Inbox(owner, id string) []Incoming {
 }
 </pre>
 		
-		<pre class="file" id="file91" style="display: none">package afthread
+		<pre class="file" id="file92" style="display: none">package afthread
 
 import (
         "context"
@@ -36499,7 +37050,7 @@ func (m *Messenger) List(ctx context.Context) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file92" style="display: none">package afthread
+		<pre class="file" id="file93" style="display: none">package afthread
 
 import (
         "context"
@@ -36642,7 +37193,7 @@ func errString(err error) string {
 }
 </pre>
 		
-		<pre class="file" id="file93" style="display: none">package afthread
+		<pre class="file" id="file94" style="display: none">package afthread
 
 import (
         "context"
@@ -37275,7 +37826,7 @@ func clientRunEvent(e RunEvent) (RunEventView, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file94" style="display: none">package afthread
+		<pre class="file" id="file95" style="display: none">package afthread
 
 import (
         "context"
@@ -37514,7 +38065,7 @@ func renew(ctx context.Context, cancel context.CancelCauseFunc, locker Locker, o
 }
 </pre>
 		
-		<pre class="file" id="file95" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file96" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -38001,7 +38552,7 @@ func TaskWithInputs(d *Def[Task]) *Def[Task] {
 </span>}
 </pre>
 		
-		<pre class="file" id="file96" style="display: none">package aftool
+		<pre class="file" id="file97" style="display: none">package aftool
 
 import (
         "container/list"
@@ -38946,7 +39497,7 @@ var idfStopwords = map[string]struct{}{
 }
 </pre>
 		
-		<pre class="file" id="file97" style="display: none">package aftool
+		<pre class="file" id="file98" style="display: none">package aftool
 
 import (
         "context"
@@ -39498,7 +40049,7 @@ func IsInProgressJSON(output string) bool {
 }
 </pre>
 		
-		<pre class="file" id="file98" style="display: none">package aftool
+		<pre class="file" id="file99" style="display: none">package aftool
 
 import (
         "bytes"
@@ -39824,7 +40375,7 @@ func copyJSONValue(value any) (any, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file99" style="display: none">package aftool
+		<pre class="file" id="file100" style="display: none">package aftool
 
 import (
         "encoding/json"
@@ -40017,7 +40568,7 @@ func isJSONDelimiterByte(b byte) bool {
 }
 </pre>
 		
-		<pre class="file" id="file100" style="display: none">// Package afvfs is a small, bounded virtual file system for agent runs: the
+		<pre class="file" id="file101" style="display: none">// Package afvfs is a small, bounded virtual file system for agent runs: the
 // workspace an orchestrator and its subagent tasks share for one run.
 //
 // FS is the interface hosts implement or plug in: read, write, list and
@@ -40357,7 +40908,7 @@ func walk(ctx context.Context, fsys FS, entries []Info, fn func(Info) error) err
 }
 </pre>
 		
-		<pre class="file" id="file101" style="display: none">package afvfs
+		<pre class="file" id="file102" style="display: none">package afvfs
 
 import (
         "context"
@@ -40506,7 +41057,7 @@ func ListTool(ctx context.Context, dir string) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file102" style="display: none">package afvfs
+		<pre class="file" id="file103" style="display: none">package afvfs
 
 import (
         "context"
@@ -40657,7 +41208,7 @@ func (v *View) Stat(ctx context.Context, name string) (Info, error) {
 }
 </pre>
 		
-		<pre class="file" id="file103" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file104" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
