@@ -231,7 +231,7 @@
 				
 				<option value="file87">github.com/omniaura/agentflow/runtime/afopenai/responses.go (87.1%)</option>
 				
-				<option value="file88">github.com/omniaura/agentflow/runtime/afrouter/router.go (83.3%)</option>
+				<option value="file88">github.com/omniaura/agentflow/runtime/afrouter/router.go (86.1%)</option>
 				
 				<option value="file89">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.7%)</option>
 				
@@ -35395,11 +35395,26 @@ func WithCircuitCooldown[T any](d time.Duration) Option[T] {
         }
 }
 
-// WithRetryableClassifier decides whether an error triggers failover to the next provider.
+// WithRetryableClassifier decides whether an error is safe to fail over to the
+// next provider. By default Router does not fail over automatically so
+// non-idempotent operations (paid LLM calls, compute launches) are never
+// double-executed unless the caller opts in with a retryability classifier.
 func WithRetryableClassifier[T any](fn func(error) bool) Option[T] {
-        <span class="cov0" title="0">return func(r *Router[T]) </span>{
-                <span class="cov0" title="0">if fn != nil </span>{
-                        <span class="cov0" title="0">r.shouldFailover = fn
+        <span class="cov8" title="1">return func(r *Router[T]) </span>{
+                <span class="cov8" title="1">if fn != nil </span>{
+                        <span class="cov8" title="1">r.shouldFailover = fn
+</span>                }
+        }
+}
+
+// WithProviderFaultClassifier decides whether an error should be counted
+// against the provider's health and circuit breaker (return false for caller
+// errors such as HTTP 400 invalid input or context-too-long so bad requests do
+// not open the circuit for other callers).
+func WithProviderFaultClassifier[T any](fn func(error) bool) Option[T] {
+        <span class="cov8" title="1">return func(r *Router[T]) </span>{
+                <span class="cov8" title="1">if fn != nil </span>{
+                        <span class="cov8" title="1">r.isProviderFault = fn
 </span>                }
         }
 }
@@ -35428,6 +35443,7 @@ type Router[T any] struct {
         resolver         OrderResolver
         emitter          EventEmitter
         shouldFailover   func(error) bool
+        isProviderFault  func(error) bool
         now              func() time.Time
         entries          map[string]Entry[T]
         health           map[string]*healthRecord
@@ -35436,10 +35452,12 @@ type Router[T any] struct {
         description      string
         order            []string
         lastRoute        []string
+        lastLoadedIDs    []string
         failureThreshold int
         circuitCooldown  time.Duration
         mu               sync.RWMutex
         hasLastRoute     bool
+        hasLoadedRules   bool
 }
 
 // New creates a Router for one logical service.
@@ -35456,7 +35474,8 @@ func New[T any](serviceID, displayName string, opts ...Option[T]) *Router[T] {
                 health:           make(map[string]*healthRecord),
                 failureThreshold: defaultFailureThreshold,
                 circuitCooldown:  defaultCircuitCooldown,
-                shouldFailover: func(err error) bool </span>{
+                shouldFailover:   func(error) bool </span>{ <span class="cov8" title="1">return false }</span>,
+                isProviderFault: func(err error) bool {
                         <span class="cov8" title="1">return err != nil &amp;&amp; !errors.Is(err, context.Canceled)
 </span>                },
                 now: time.Now,
@@ -35561,6 +35580,7 @@ func (r *Router[T]) Call(ctx context.Context, operation string, fn func(ctx cont
                 <span class="cov0" title="0">return "", fmt.Errorf("%w: %s", ErrNoAvailableProvider, r.serviceID)
 </span>        }
         <span class="cov8" title="1">var firstFailed string
+        var firstFailedErr error
         var lastErr error
         for i, entry := range candidates </span>{
                 <span class="cov8" title="1">err := fn(ctx, entry)
@@ -35573,7 +35593,7 @@ func (r *Router[T]) Call(ctx context.Context, operation string, fn func(ctx cont
                                         ProviderID: firstFailed,
                                         FailoverTo: entry.ID,
                                         Operation:  operation,
-                                        Error:      truncateErr(lastErr),
+                                        Error:      truncateErr(firstFailedErr),
                                         OccurredAt: r.now(),
                                 })
 </span>                        }
@@ -35583,12 +35603,15 @@ func (r *Router[T]) Call(ctx context.Context, operation string, fn func(ctx cont
                 if ctx.Err() != nil </span>{
                         <span class="cov8" title="1">return entry.ID, err
 </span>                }
-                <span class="cov8" title="1">r.RecordFailure(ctx, entry.ID, operation, err)
-                if firstFailed == "" </span>{
+                <span class="cov8" title="1">if r.isProviderFault(err) </span>{
+                        <span class="cov8" title="1">r.RecordFailure(ctx, entry.ID, operation, err)
+</span>                }
+                <span class="cov8" title="1">if firstFailed == "" </span>{
                         <span class="cov8" title="1">firstFailed = entry.ID
+                        firstFailedErr = err
 </span>                }
                 <span class="cov8" title="1">if !r.shouldFailover(err) || i == len(candidates)-1 || ctx.Err() != nil </span>{
-                        <span class="cov0" title="0">return entry.ID, err
+                        <span class="cov8" title="1">return entry.ID, err
 </span>                }
         }
         <span class="cov0" title="0">return "", lastErr</span>
@@ -35708,12 +35731,16 @@ func (r *Router[T]) resolvedEnabledIDs(ctx context.Context) []string {
         <span class="cov8" title="1">r.mu.RLock()
         resolver := r.resolver
         fallback := slices.Clone(r.order)
+        hasLoaded := r.hasLoadedRules
+        lastLoaded := slices.Clone(r.lastLoadedIDs)
         r.mu.RUnlock()
 </span>
         <span class="cov8" title="1">ids := fallback
+        loadedNow := false
         if resolver != nil </span>{
                 <span class="cov8" title="1">if rules := resolver.OrderedProviders(ctx, r.serviceID); rules != nil </span>{
-                        <span class="cov8" title="1">ids = make([]string, 0, len(rules))
+                        <span class="cov8" title="1">loadedNow = true
+                        ids = make([]string, 0, len(rules))
                         seen := make(map[string]struct{}, len(rules))
                         for _, rule := range rules </span>{
                                 <span class="cov8" title="1">if rule.Enabled </span>{
@@ -35725,12 +35752,20 @@ func (r *Router[T]) resolvedEnabledIDs(ctx context.Context) []string {
                                         ids = append(ids, id)</span>
                                 }
                         }
-                }
+                } else <span class="cov8" title="1">if hasLoaded </span>{
+                        // Retain the last known good rule set during transient resolver
+                        // outages so an operator kill switch is never silently undone.
+                        <span class="cov8" title="1">ids = lastLoaded
+</span>                }
         }
 
         <span class="cov8" title="1">routeChanged := false
         r.mu.Lock()
-        if !r.hasLastRoute </span>{
+        if loadedNow </span>{
+                <span class="cov8" title="1">r.hasLoadedRules = true
+                r.lastLoadedIDs = slices.Clone(ids)
+</span>        }
+        <span class="cov8" title="1">if !r.hasLastRoute </span>{
                 <span class="cov8" title="1">r.hasLastRoute = true
                 r.lastRoute = slices.Clone(ids)
 </span>        } else <span class="cov8" title="1">if !slices.Equal(r.lastRoute, ids) </span>{
