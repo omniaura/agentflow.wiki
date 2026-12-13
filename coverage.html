@@ -231,7 +231,7 @@
 				
 				<option value="file87">github.com/omniaura/agentflow/runtime/afchain/watcher.go (84.1%)</option>
 				
-				<option value="file88">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (85.3%)</option>
+				<option value="file88">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (85.7%)</option>
 				
 				<option value="file89">github.com/omniaura/agentflow/runtime/afcompact/bound.go (91.2%)</option>
 				
@@ -309,11 +309,13 @@
 				
 				<option value="file126">github.com/omniaura/agentflow/runtime/afvfs/afvfs.go (94.9%)</option>
 				
-				<option value="file127">github.com/omniaura/agentflow/runtime/afvfs/tools.go (95.8%)</option>
+				<option value="file127">github.com/omniaura/agentflow/runtime/afvfs/folder.go (88.0%)</option>
 				
-				<option value="file128">github.com/omniaura/agentflow/runtime/afvfs/view.go (91.8%)</option>
+				<option value="file128">github.com/omniaura/agentflow/runtime/afvfs/tools.go (95.8%)</option>
 				
-				<option value="file129">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file129">github.com/omniaura/agentflow/runtime/afvfs/view.go (91.8%)</option>
+				
+				<option value="file130">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -34101,7 +34103,7 @@ func digestWithOptions(ctx context.Context, msgs []afagent.Message, over, chunk,
                 <span class="cov8" title="1">select </span>{
                 case queue &lt;- j:<span class="cov8" title="1"></span>
                 case &lt;-ctx.Done():
-                        <span class="cov0" title="0">fail(ctx.Err())
+                        <span class="cov8" title="1">fail(ctx.Err())
                         break feed</span>
                 }
         }
@@ -39989,9 +39991,9 @@ func WatchdogFunc(m afagent.Model, firstChunk func(ctx context.Context) time.Dur
                         for </span>{
                                 <span class="cov8" title="1">select </span>{
                                 case &lt;-done:
-                                        <span class="cov0" title="0">return</span>
-                                case &lt;-callCtx.Done():
                                         <span class="cov8" title="1">return</span>
+                                case &lt;-callCtx.Done():
+                                        <span class="cov0" title="0">return</span>
                                 case &lt;-activity:
                                         <span class="cov8" title="1">seen = true
                                         resetTimer(stallTimeout)</span>
@@ -49393,6 +49395,65 @@ func walk(ctx context.Context, fsys FS, entries []Info, fn func(Info) error) err
 
 import (
         "context"
+        "crypto/sha256"
+        "encoding/hex"
+        "errors"
+        "fmt"
+        "io/fs"
+        "sort"
+        "unicode/utf8"
+)
+
+// Folder is a portable directory of UTF-8 text files keyed by relative path.
+// Hosts persist ownership and access grants separately. Files confer no tools.
+type Folder map[string]string
+
+// Open builds an isolated copy suitable for a generated agent's Workspace.
+// The revision commits to the entry point and every path and file body. Hosts
+// can compare it to an independently approved revision before exposing the FS.
+// Callers must not mutate the input during Open.
+func (f Folder) Open(ctx context.Context, entry string, limits Limits) (*Memory, string, error) {
+        <span class="cov8" title="1">if err := ctx.Err(); err != nil </span>{
+                <span class="cov0" title="0">return nil, "", err
+</span>        }
+        <span class="cov8" title="1">if _, ok := f[entry]; !ok </span>{
+                <span class="cov8" title="1">return nil, "", fs.ErrNotExist
+</span>        }
+        <span class="cov8" title="1">m := NewMemory(limits)
+        if len(f) &gt; m.limits.MaxFiles </span>{
+                <span class="cov8" title="1">return nil, "", ErrFull
+</span>        }
+        <span class="cov8" title="1">names := make([]string, 0, len(f))
+        for name := range f </span>{
+                <span class="cov8" title="1">if !fs.ValidPath(name) || name == "." || len(name) &gt;= m.limits.MaxPathBytes </span>{
+                        <span class="cov8" title="1">return nil, "", ErrInvalidPath
+</span>                }
+                <span class="cov8" title="1">names = append(names, name)</span>
+        }
+        <span class="cov8" title="1">sort.Strings(names)
+        h := sha256.New()
+        fmt.Fprintf(h, "folder-v1:%d:%s", len(entry), entry)
+        for _, name := range names </span>{
+                <span class="cov8" title="1">body := f[name]
+                if int64(len(body)) &gt; m.limits.MaxFileBytes </span>{
+                        <span class="cov0" title="0">return nil, "", ErrTooLarge
+</span>                }
+                <span class="cov8" title="1">if !utf8.ValidString(body) </span>{
+                        <span class="cov0" title="0">return nil, "", errors.New("afvfs: invalid UTF-8 content")
+</span>                }
+                <span class="cov8" title="1">if err := m.WriteFile(ctx, "/"+name, []byte(body)); err != nil </span>{
+                        <span class="cov8" title="1">return nil, "", err
+</span>                }
+                <span class="cov8" title="1">fmt.Fprintf(h, "%d:%s%d:%s", len(name), name, len(body), body)</span>
+        }
+        <span class="cov8" title="1">return m, hex.EncodeToString(h.Sum(nil)), nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file128" style="display: none">package afvfs
+
+import (
+        "context"
         "errors"
         "fmt"
         "strconv"
@@ -49553,7 +49614,7 @@ func ListTool(ctx context.Context, dir string) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file128" style="display: none">package afvfs
+		<pre class="file" id="file129" style="display: none">package afvfs
 
 import (
         "context"
@@ -49704,7 +49765,7 @@ func (v *View) Stat(ctx context.Context, name string) (Info, error) {
 }
 </pre>
 		
-		<pre class="file" id="file129" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file130" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
