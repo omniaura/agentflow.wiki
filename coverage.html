@@ -34080,7 +34080,7 @@ func digestWithOptions(ctx context.Context, msgs []afagent.Message, over, chunk,
                                 <span class="cov8" title="1">if err := ctx.Err(); err != nil </span>{
                                         // Failed or canceled: drain without calling, and make
                                         // sure a cancellation is the result.
-                                        <span class="cov0" title="0">fail(err)
+                                        <span class="cov8" title="1">fail(err)
                                         continue</span>
                                 }
                                 <span class="cov8" title="1">out, err := summarizeChunkWithSplits(ctx, calls[msgs[j.msg].ToolCallID], j.part+1, len(parts[j.msg]), j.text, maxSplits, maxSplits &gt; 0, shouldSplit, summarize)
@@ -34103,7 +34103,7 @@ func digestWithOptions(ctx context.Context, msgs []afagent.Message, over, chunk,
                 <span class="cov8" title="1">select </span>{
                 case queue &lt;- j:<span class="cov8" title="1"></span>
                 case &lt;-ctx.Done():
-                        <span class="cov8" title="1">fail(ctx.Err())
+                        <span class="cov0" title="0">fail(ctx.Err())
                         break feed</span>
                 }
         }
