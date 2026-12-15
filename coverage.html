@@ -231,7 +231,7 @@
 				
 				<option value="file87">github.com/omniaura/agentflow/runtime/afchain/watcher.go (84.1%)</option>
 				
-				<option value="file88">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (85.7%)</option>
+				<option value="file88">github.com/omniaura/agentflow/runtime/afcompact/afcompact.go (85.3%)</option>
 				
 				<option value="file89">github.com/omniaura/agentflow/runtime/afcompact/bound.go (91.2%)</option>
 				
@@ -13231,12 +13231,12 @@ func page(files []File, public bool) templ.Component {
                                 <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                        }
                 }
-                <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "&lt;link rel=\"stylesheet\" href=\"/assets/site.css\"&gt;&lt;script defer src=\"/assets/site.js\"&gt;&lt;/script&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;&lt;a class=\"brand\" href=\"/\"&gt;&lt;span aria-hidden=\"true\"&gt;Ⅲ&lt;/span&gt; AgentFlow&lt;/a&gt;&lt;nav&gt;&lt;a href=\"#guide\"&gt;Quickstart&lt;/a&gt;&lt;a href=\"https://github.com/omniaura/agentflow\"&gt;GitHub ↗&lt;/a&gt;&lt;/nav&gt;&lt;/header&gt;&lt;main&gt;")
+                <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "&lt;link rel=\"stylesheet\" href=\"/assets/site.css\"&gt;&lt;script defer src=\"/assets/prism.js\"&gt;&lt;/script&gt;&lt;script defer src=\"/assets/highlight.js\"&gt;&lt;/script&gt;&lt;script defer src=\"/assets/site.js\"&gt;&lt;/script&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;&lt;a class=\"brand\" href=\"/\"&gt;&lt;span aria-hidden=\"true\"&gt;Ⅲ&lt;/span&gt; AgentFlow&lt;/a&gt;&lt;nav&gt;&lt;a href=\"#guide\"&gt;Quickstart&lt;/a&gt;&lt;a href=\"https://github.com/omniaura/agentflow\"&gt;GitHub ↗&lt;/a&gt;&lt;/nav&gt;&lt;/header&gt;&lt;main&gt;")
                 if templ_7745c5c3_Err != nil </span>{
                         <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                }
                 <span class="cov8" title="1">if public </span>{
-                        <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "&lt;section class=\"hero\"&gt;&lt;h1&gt;Turn prompts&lt;br&gt;into &lt;em&gt;typed Go.&lt;/em&gt;&lt;/h1&gt;&lt;p&gt;Write an .af file. See the exact words your model will receive, inspect the inputs and take the generated Go back to your editor.&lt;/p&gt;&lt;/section&gt;")
+                        <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "&lt;section class=\"hero\"&gt;&lt;h1&gt;Turn prompts&lt;br&gt;into &lt;em&gt;typed Go.&lt;/em&gt;&lt;/h1&gt;&lt;p&gt;Edit an .af template and its JSON inputs. Preview the prompt and inspect the generated Go.&lt;/p&gt;&lt;/section&gt;")
                         if templ_7745c5c3_Err != nil </span>{
                                 <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                        }
@@ -13253,7 +13253,7 @@ func page(files []File, public bool) templ.Component {
                 <span class="cov8" title="1">var templ_7745c5c3_Var2 string
                 templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(Beat).Resolve(ctx)
                 if templ_7745c5c3_Err != nil </span>{
-                        <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 39, Col: 28}
+                        <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 41, Col: 28}
 </span>                }
                 <span class="cov8" title="1">_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
                 if templ_7745c5c3_Err != nil </span>{
@@ -13266,7 +13266,7 @@ func page(files []File, public bool) templ.Component {
                 <span class="cov8" title="1">var templ_7745c5c3_Var3 string
                 templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(Review).Resolve(ctx)
                 if templ_7745c5c3_Err != nil </span>{
-                        <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 40, Col: 30}
+                        <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 42, Col: 30}
 </span>                }
                 <span class="cov8" title="1">_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
                 if templ_7745c5c3_Err != nil </span>{
@@ -13279,7 +13279,7 @@ func page(files []File, public bool) templ.Component {
                 <span class="cov8" title="1">var templ_7745c5c3_Var4 string
                 templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression(Tool).Resolve(ctx)
                 if templ_7745c5c3_Err != nil </span>{
-                        <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 41, Col: 28}
+                        <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 43, Col: 28}
 </span>                }
                 <span class="cov8" title="1">_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
                 if templ_7745c5c3_Err != nil </span>{
@@ -13297,7 +13297,7 @@ func page(files []File, public bool) templ.Component {
                         <span class="cov8" title="1">var templ_7745c5c3_Var5 string
                         templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(file.Source).Resolve(ctx)
                         if templ_7745c5c3_Err != nil </span>{
-                                <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 43, Col: 36}
+                                <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 45, Col: 36}
 </span>                        }
                         <span class="cov8" title="1">_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
                         if templ_7745c5c3_Err != nil </span>{
@@ -13310,7 +13310,7 @@ func page(files []File, public bool) templ.Component {
                         <span class="cov8" title="1">var templ_7745c5c3_Var6 string
                         templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(file.Name)
                         if templ_7745c5c3_Err != nil </span>{
-                                <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 43, Col: 50}
+                                <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 45, Col: 50}
 </span>                        }
                         <span class="cov8" title="1">_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
                         if templ_7745c5c3_Err != nil </span>{
@@ -13321,33 +13321,33 @@ func page(files []File, public bool) templ.Component {
                                 <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                        }
                 }
-                <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "&lt;/select&gt;&lt;/label&gt; &lt;button id=\"run\" type=\"button\"&gt;Run preview →&lt;/button&gt;&lt;/div&gt;&lt;div class=\"panes\"&gt;&lt;div class=\"edit\"&gt;&lt;label for=\"source\"&gt;Template&lt;/label&gt; &lt;textarea id=\"source\" rows=\"7\" spellcheck=\"false\"&gt;")
+                <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "&lt;/select&gt;&lt;/label&gt; &lt;a href=\"#generated\"&gt;Generated Go ↓&lt;/a&gt;&lt;/div&gt;&lt;div class=\"panes\"&gt;&lt;div class=\"edit\"&gt;&lt;label for=\"source\"&gt;Template&lt;/label&gt; &lt;textarea id=\"source\" rows=\"6\" spellcheck=\"false\" autocapitalize=\"off\" autocorrect=\"off\"&gt;")
                 if templ_7745c5c3_Err != nil </span>{
                         <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                }
                 <span class="cov8" title="1">var templ_7745c5c3_Var7 string
                 templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(Beat)
                 if templ_7745c5c3_Err != nil </span>{
-                        <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 52, Col: 63}
+                        <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 54, Col: 102}
 </span>                }
                 <span class="cov8" title="1">_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
                 if templ_7745c5c3_Err != nil </span>{
                         <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                }
-                <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "&lt;/textarea&gt; &lt;label for=\"values\"&gt;Inputs · JSON&lt;/label&gt; &lt;textarea id=\"values\" rows=\"4\" spellcheck=\"false\"&gt;")
+                <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "&lt;/textarea&gt; &lt;label for=\"values\"&gt;Inputs · JSON&lt;/label&gt; &lt;textarea id=\"values\" rows=\"3\" spellcheck=\"false\" autocapitalize=\"off\" autocorrect=\"off\"&gt;")
                 if templ_7745c5c3_Err != nil </span>{
                         <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                }
                 <span class="cov8" title="1">var templ_7745c5c3_Var8 string
                 templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(Values)
                 if templ_7745c5c3_Err != nil </span>{
-                        <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 54, Col: 65}
+                        <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 56, Col: 104}
 </span>                }
                 <span class="cov8" title="1">_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
                 if templ_7745c5c3_Err != nil </span>{
                         <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                }
-                <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "&lt;/textarea&gt;&lt;/div&gt;&lt;div class=\"read\"&gt;&lt;h2&gt;Rendered prompt&lt;/h2&gt;&lt;p id=\"error\" role=\"alert\"&gt;&lt;/p&gt;&lt;pre id=\"output\" aria-live=\"polite\"&gt;Loading preview…&lt;/pre&gt;&lt;h2&gt;Declarations&lt;/h2&gt;&lt;pre id=\"docs\"&gt;&lt;/pre&gt;&lt;/div&gt;&lt;/div&gt;&lt;details&gt;&lt;summary&gt;Test an expected prompt&lt;/summary&gt; &lt;label for=\"expected\"&gt;Expected text&lt;/label&gt; &lt;textarea id=\"expected\" rows=\"3\" spellcheck=\"false\"&gt;&lt;/textarea&gt; &lt;output id=\"comparison\" aria-live=\"polite\"&gt;&lt;/output&gt;&lt;/details&gt; &lt;details&gt;&lt;summary&gt;Generated Go&lt;/summary&gt;&lt;pre id=\"code\"&gt;&lt;/pre&gt;&lt;/details&gt;&lt;/section&gt;&lt;p class=\"note\"&gt;")
+                <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "&lt;/textarea&gt;&lt;div class=\"actions\"&gt;&lt;button id=\"run\" type=\"button\" aria-keyshortcuts=\"Control+Enter Meta+Enter\"&gt;Run preview →&lt;/button&gt; &lt;small&gt;Ctrl / ⌘ + Enter&lt;/small&gt;&lt;/div&gt;&lt;/div&gt;&lt;div class=\"read\"&gt;&lt;h2&gt;Rendered prompt&lt;/h2&gt;&lt;p id=\"error\" role=\"alert\"&gt;&lt;/p&gt;&lt;pre id=\"output\" aria-live=\"polite\"&gt;Loading preview…&lt;/pre&gt;&lt;h2&gt;Declarations&lt;/h2&gt;&lt;pre id=\"docs\"&gt;&lt;/pre&gt;&lt;/div&gt;&lt;/div&gt;&lt;details&gt;&lt;summary&gt;Test an expected prompt&lt;/summary&gt; &lt;label for=\"expected\"&gt;Expected text&lt;/label&gt; &lt;textarea id=\"expected\" rows=\"3\" spellcheck=\"false\" autocapitalize=\"off\" autocorrect=\"off\"&gt;&lt;/textarea&gt; &lt;output id=\"comparison\" aria-live=\"polite\"&gt;&lt;/output&gt;&lt;/details&gt; &lt;details id=\"generated\"&gt;&lt;summary&gt;Generated Go&lt;/summary&gt;&lt;pre id=\"code\"&gt;&lt;/pre&gt;&lt;/details&gt;&lt;/section&gt;&lt;p class=\"note\"&gt;")
                 if templ_7745c5c3_Err != nil </span>{
                         <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                }
@@ -13362,20 +13362,20 @@ func page(files []File, public bool) templ.Component {
                                 <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                        }
                 }
-                <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "No model calls. The bench previews scalar inputs, nested fields and simple conditions. Inspect generated Go for loops and comparisons. Project-specific SQL and sibling bindings require the CLI.&lt;/p&gt;&lt;section id=\"guide\"&gt;&lt;h2&gt;Run it in your own project&lt;/h2&gt;&lt;p&gt;Install the CLI, then point the local server at a directory of .af files. Pick a file above to see its declarations, edit JSON fixtures and check the prompt before spending tokens.&lt;/p&gt;&lt;pre&gt;")
+                <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "No model calls. The bench previews scalar inputs, nested fields and simple conditions. Inspect generated Go for loops and comparisons. Project-specific SQL and sibling bindings require the CLI.&lt;/p&gt;&lt;section id=\"guide\"&gt;&lt;h2&gt;Run it in your own project&lt;/h2&gt;&lt;p&gt;Save your template as prompts/beat.af in a Go module. Install the CLI and start the local playground.&lt;/p&gt;&lt;pre&gt;")
                 if templ_7745c5c3_Err != nil </span>{
                         <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                }
                 <span class="cov8" title="1">var templ_7745c5c3_Var9 string
                 templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs("go install github.com/omniaura/agentflow/cmd/af@main\naf dev ./prompts")
                 if templ_7745c5c3_Err != nil </span>{
-                        <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 83, Col: 84}
+                        <span class="cov0" title="0">return templ.Error{Err: templ_7745c5c3_Err, FileName: `page.templ`, Line: 89, Col: 84}
 </span>                }
                 <span class="cov8" title="1">_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
                 if templ_7745c5c3_Err != nil </span>{
                         <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                }
-                <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "&lt;/pre&gt;&lt;p&gt;Save your template under prompts/ and generate Go for the package. Use the generated input type’s String method to render it in your application.&lt;/p&gt;&lt;pre&gt;af gen prompts ./prompts&lt;/pre&gt;&lt;a href=\"https://github.com/omniaura/agentflow#agentflow-af-syntax\"&gt;Language reference ↗&lt;/a&gt; &lt;a href=\"https://github.com/omniaura/agentflow#tools\"&gt;Tools and routes ↗&lt;/a&gt;&lt;/section&gt;&lt;/main&gt;&lt;footer&gt;Built by &lt;a href=\"https://omniaura.ai/agentflow\"&gt;Omni Aura&lt;/a&gt; · Makers of &lt;a href=\"https://heyditto.ai/\"&gt;Ditto&lt;/a&gt; and &lt;a href=\"https://omniaura.ai/omnisynth\"&gt;OmniSynth&lt;/a&gt;&lt;/footer&gt;&lt;/body&gt;&lt;/html&gt;")
+                <span class="cov8" title="1">templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "&lt;/pre&gt;&lt;p&gt;Open the printed URL and select your file. In another terminal, generate Go for the package. Use the generated input type’s String method to render it in your application.&lt;/p&gt;&lt;pre&gt;af gen prompts ./prompts&lt;/pre&gt;&lt;a href=\"https://github.com/omniaura/agentflow#agentflow-af-syntax\"&gt;Language reference ↗&lt;/a&gt; &lt;a href=\"https://github.com/omniaura/agentflow#tools\"&gt;Tools and routes ↗&lt;/a&gt;&lt;/section&gt;&lt;/main&gt;&lt;footer&gt;Built by &lt;a href=\"https://omniaura.ai/agentflow\"&gt;Omni Aura&lt;/a&gt; · Makers of &lt;a href=\"https://heyditto.ai/\"&gt;Ditto&lt;/a&gt; and &lt;a href=\"https://omniaura.ai/omnisynth\"&gt;OmniSynth&lt;/a&gt;&lt;/footer&gt;&lt;/body&gt;&lt;/html&gt;")
                 if templ_7745c5c3_Err != nil </span>{
                         <span class="cov0" title="0">return templ_7745c5c3_Err
 </span>                }
@@ -34080,7 +34080,7 @@ func digestWithOptions(ctx context.Context, msgs []afagent.Message, over, chunk,
                                 <span class="cov8" title="1">if err := ctx.Err(); err != nil </span>{
                                         // Failed or canceled: drain without calling, and make
                                         // sure a cancellation is the result.
-                                        <span class="cov8" title="1">fail(err)
+                                        <span class="cov0" title="0">fail(err)
                                         continue</span>
                                 }
                                 <span class="cov8" title="1">out, err := summarizeChunkWithSplits(ctx, calls[msgs[j.msg].ToolCallID], j.part+1, len(parts[j.msg]), j.text, maxSplits, maxSplits &gt; 0, shouldSplit, summarize)
@@ -39991,9 +39991,9 @@ func WatchdogFunc(m afagent.Model, firstChunk func(ctx context.Context) time.Dur
                         for </span>{
                                 <span class="cov8" title="1">select </span>{
                                 case &lt;-done:
-                                        <span class="cov8" title="1">return</span>
-                                case &lt;-callCtx.Done():
                                         <span class="cov0" title="0">return</span>
+                                case &lt;-callCtx.Done():
+                                        <span class="cov8" title="1">return</span>
                                 case &lt;-activity:
                                         <span class="cov8" title="1">seen = true
                                         resetTimer(stallTimeout)</span>
