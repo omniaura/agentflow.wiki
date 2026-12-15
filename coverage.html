@@ -40485,9 +40485,9 @@ func WatchdogFunc(m afagent.Model, firstChunk func(ctx context.Context) time.Dur
                         for </span>{
                                 <span class="cov8" title="1">select </span>{
                                 case &lt;-done:
-                                        <span class="cov0" title="0">return</span>
-                                case &lt;-callCtx.Done():
                                         <span class="cov8" title="1">return</span>
+                                case &lt;-callCtx.Done():
+                                        <span class="cov0" title="0">return</span>
                                 case &lt;-activity:
                                         <span class="cov8" title="1">seen = true
                                         resetTimer(stallTimeout)</span>
