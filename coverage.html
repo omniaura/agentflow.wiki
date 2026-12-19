@@ -315,23 +315,25 @@
 				
 				<option value="file129">github.com/omniaura/agentflow/runtime/aftool/aftool.go (90.3%)</option>
 				
-				<option value="file130">github.com/omniaura/agentflow/runtime/aftool/idf.go (87.4%)</option>
+				<option value="file130">github.com/omniaura/agentflow/runtime/aftool/device.go (89.2%)</option>
 				
-				<option value="file131">github.com/omniaura/agentflow/runtime/aftool/ledger.go (91.3%)</option>
+				<option value="file131">github.com/omniaura/agentflow/runtime/aftool/idf.go (87.4%)</option>
 				
-				<option value="file132">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
+				<option value="file132">github.com/omniaura/agentflow/runtime/aftool/ledger.go (91.3%)</option>
 				
-				<option value="file133">github.com/omniaura/agentflow/runtime/aftool/validate.go (85.5%)</option>
+				<option value="file133">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
 				
-				<option value="file134">github.com/omniaura/agentflow/runtime/afvfs/afvfs.go (94.9%)</option>
+				<option value="file134">github.com/omniaura/agentflow/runtime/aftool/validate.go (85.5%)</option>
 				
-				<option value="file135">github.com/omniaura/agentflow/runtime/afvfs/folder.go (88.0%)</option>
+				<option value="file135">github.com/omniaura/agentflow/runtime/afvfs/afvfs.go (94.9%)</option>
 				
-				<option value="file136">github.com/omniaura/agentflow/runtime/afvfs/tools.go (95.8%)</option>
+				<option value="file136">github.com/omniaura/agentflow/runtime/afvfs/folder.go (88.0%)</option>
 				
-				<option value="file137">github.com/omniaura/agentflow/runtime/afvfs/view.go (91.8%)</option>
+				<option value="file137">github.com/omniaura/agentflow/runtime/afvfs/tools.go (95.8%)</option>
 				
-				<option value="file138">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file138">github.com/omniaura/agentflow/runtime/afvfs/view.go (91.8%)</option>
+				
+				<option value="file139">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -49118,6 +49120,110 @@ func TaskWithInputs(d *Def[Task]) *Def[Task] {
 		<pre class="file" id="file130" style="display: none">package aftool
 
 import (
+        "context"
+        "time"
+)
+
+// DeviceAction identifies one immutable invocation. Arguments contain references
+// only. Account and ID together identify a single attempt across all devices.
+// A change to the action requires fresh approval.
+type DeviceAction struct {
+        Account   string
+        ID        string
+        Tool      string
+        Arguments string
+        Expires   time.Time
+}
+
+// DeviceResult is the entire public result. Neither tool output nor error
+// detail crosses the device boundary. Only DeviceWaiting can be polled again.
+type DeviceResult string
+
+const (
+        DeviceCanceled  DeviceResult = "canceled"
+        DeviceWaiting   DeviceResult = "waiting_for_device"
+        DeviceRejected  DeviceResult = "rejected"
+        DeviceExpired   DeviceResult = "expired"
+        DeviceClaimLost DeviceResult = "claim_lost"
+        DeviceFailed    DeviceResult = "failed"
+        DeviceCompleted DeviceResult = "completed"
+)
+
+// DeviceRunner is installed on the trusted device only. The host authenticates
+// the account and device independently of the request. Approve checks local
+// policy including destination, item and user consent for the exact action.
+// Claim must atomically verify approval, account, roster, expiry and unchanged
+// action and consume (Account, ID) across devices before returning true.
+// A lost acknowledgement requires reconciliation. Never retry a claimed call.
+// Execute resolves local references only after the claim and honors ctx.
+type DeviceRunner[Args any] struct {
+        Approve func(context.Context, DeviceAction) bool
+        Claim   func(context.Context, DeviceAction) bool
+        Execute func(context.Context, Args) error
+}
+
+// RunOnDevice uses the generated tool decoder. A nil runner parks the action.
+// There is deliberately no alternative executor or implicit credential input.
+func (d *Def[Args]) RunOnDevice(ctx context.Context, account string, action DeviceAction, runner *DeviceRunner[Args]) DeviceResult {
+        <span class="cov8" title="1">if d == nil || account == "" || action.Account != account || action.ID == "" || action.Tool == "" || action.Tool != d.Name || action.Expires.IsZero() </span>{
+                <span class="cov8" title="1">return DeviceRejected
+</span>        }
+        <span class="cov8" title="1">ctx, cancel := context.WithDeadline(ctx, action.Expires)
+        defer cancel()
+        stopped := func() DeviceResult </span>{
+                <span class="cov8" title="1">if !time.Now().Before(action.Expires) </span>{
+                        <span class="cov8" title="1">return DeviceExpired
+</span>                }
+                <span class="cov8" title="1">if ctx.Err() != nil </span>{
+                        <span class="cov8" title="1">return DeviceCanceled
+</span>                }
+                <span class="cov8" title="1">return ""</span>
+        }
+        <span class="cov8" title="1">if result := stopped(); result != "" </span>{
+                <span class="cov8" title="1">return result
+</span>        }
+        <span class="cov8" title="1">args, err := d.Decode(action.Arguments)
+        if err != nil </span>{
+                <span class="cov8" title="1">return DeviceRejected
+</span>        }
+        <span class="cov8" title="1">if result := stopped(); result != "" </span>{
+                <span class="cov0" title="0">return result
+</span>        }
+        <span class="cov8" title="1">if runner == nil </span>{
+                <span class="cov8" title="1">return DeviceWaiting
+</span>        }
+        <span class="cov8" title="1">if runner.Approve == nil || runner.Claim == nil || runner.Execute == nil </span>{
+                <span class="cov0" title="0">return DeviceRejected
+</span>        }
+        <span class="cov8" title="1">if result := stopped(); result != "" </span>{
+                <span class="cov0" title="0">return result
+</span>        }
+        <span class="cov8" title="1">approved := runner.Approve(ctx, action)
+        if result := stopped(); result != "" </span>{
+                <span class="cov8" title="1">return result
+</span>        }
+        <span class="cov8" title="1">if !approved </span>{
+                <span class="cov8" title="1">return DeviceRejected
+</span>        }
+        <span class="cov8" title="1">if !runner.Claim(ctx, action) </span>{
+                <span class="cov8" title="1">if result := stopped(); result != "" </span>{
+                        <span class="cov8" title="1">return result
+</span>                }
+                <span class="cov8" title="1">return DeviceClaimLost</span>
+        }
+        <span class="cov8" title="1">if result := stopped(); result != "" </span>{
+                <span class="cov8" title="1">return result
+</span>        }
+        <span class="cov8" title="1">if runner.Execute(ctx, args) != nil </span>{
+                <span class="cov8" title="1">return DeviceFailed
+</span>        }
+        <span class="cov0" title="0">return DeviceCompleted</span>
+}
+</pre>
+		
+		<pre class="file" id="file131" style="display: none">package aftool
+
+import (
         "container/list"
         "crypto/sha256"
         "encoding/binary"
@@ -50060,7 +50166,7 @@ var idfStopwords = map[string]struct{}{
 }
 </pre>
 		
-		<pre class="file" id="file131" style="display: none">package aftool
+		<pre class="file" id="file132" style="display: none">package aftool
 
 import (
         "context"
@@ -50612,7 +50718,7 @@ func IsInProgressJSON(output string) bool {
 }
 </pre>
 		
-		<pre class="file" id="file132" style="display: none">package aftool
+		<pre class="file" id="file133" style="display: none">package aftool
 
 import (
         "bytes"
@@ -50938,7 +51044,7 @@ func copyJSONValue(value any) (any, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file133" style="display: none">package aftool
+		<pre class="file" id="file134" style="display: none">package aftool
 
 import (
         "encoding/json"
@@ -51131,7 +51237,7 @@ func isJSONDelimiterByte(b byte) bool {
 }
 </pre>
 		
-		<pre class="file" id="file134" style="display: none">// Package afvfs is a small, bounded virtual file system for agent runs: the
+		<pre class="file" id="file135" style="display: none">// Package afvfs is a small, bounded virtual file system for agent runs: the
 // workspace an orchestrator and its subagent tasks share for one run.
 //
 // FS is the interface hosts implement or plug in: read, write, list and
@@ -51471,7 +51577,7 @@ func walk(ctx context.Context, fsys FS, entries []Info, fn func(Info) error) err
 }
 </pre>
 		
-		<pre class="file" id="file135" style="display: none">package afvfs
+		<pre class="file" id="file136" style="display: none">package afvfs
 
 import (
         "context"
@@ -51530,7 +51636,7 @@ func (f Folder) Open(ctx context.Context, entry string, limits Limits) (*Memory,
 }
 </pre>
 		
-		<pre class="file" id="file136" style="display: none">package afvfs
+		<pre class="file" id="file137" style="display: none">package afvfs
 
 import (
         "context"
@@ -51694,7 +51800,7 @@ func ListTool(ctx context.Context, dir string) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file137" style="display: none">package afvfs
+		<pre class="file" id="file138" style="display: none">package afvfs
 
 import (
         "context"
@@ -51845,7 +51951,7 @@ func (v *View) Stat(ctx context.Context, name string) (Info, error) {
 }
 </pre>
 		
-		<pre class="file" id="file138" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file139" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
