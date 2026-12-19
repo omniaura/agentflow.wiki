@@ -295,41 +295,43 @@
 				
 				<option value="file119">github.com/omniaura/agentflow/runtime/afrouter/adaptive.go (95.2%)</option>
 				
-				<option value="file120">github.com/omniaura/agentflow/runtime/afrouter/router.go (86.1%)</option>
+				<option value="file120">github.com/omniaura/agentflow/runtime/afrouter/difficulty.go (86.1%)</option>
 				
-				<option value="file121">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.7%)</option>
+				<option value="file121">github.com/omniaura/agentflow/runtime/afrouter/router.go (86.1%)</option>
 				
-				<option value="file122">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
+				<option value="file122">github.com/omniaura/agentflow/runtime/afthread/afthread.go (94.7%)</option>
 				
-				<option value="file123">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
+				<option value="file123">github.com/omniaura/agentflow/runtime/afthread/afthreadtest/afthreadtest.go (74.6%)</option>
 				
-				<option value="file124">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
+				<option value="file124">github.com/omniaura/agentflow/runtime/afthread/memory.go (98.6%)</option>
 				
-				<option value="file125">github.com/omniaura/agentflow/runtime/afthread/runs.go (84.0%)</option>
+				<option value="file125">github.com/omniaura/agentflow/runtime/afthread/messenger.go (88.9%)</option>
 				
-				<option value="file126">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
+				<option value="file126">github.com/omniaura/agentflow/runtime/afthread/runs.go (84.0%)</option>
 				
-				<option value="file127">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
+				<option value="file127">github.com/omniaura/agentflow/runtime/afthread/server.go (88.8%)</option>
 				
-				<option value="file128">github.com/omniaura/agentflow/runtime/aftool/aftool.go (90.3%)</option>
+				<option value="file128">github.com/omniaura/agentflow/runtime/afthread/worker.go (95.5%)</option>
 				
-				<option value="file129">github.com/omniaura/agentflow/runtime/aftool/idf.go (87.0%)</option>
+				<option value="file129">github.com/omniaura/agentflow/runtime/aftool/aftool.go (90.3%)</option>
 				
-				<option value="file130">github.com/omniaura/agentflow/runtime/aftool/ledger.go (91.3%)</option>
+				<option value="file130">github.com/omniaura/agentflow/runtime/aftool/idf.go (87.4%)</option>
 				
-				<option value="file131">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
+				<option value="file131">github.com/omniaura/agentflow/runtime/aftool/ledger.go (91.3%)</option>
 				
-				<option value="file132">github.com/omniaura/agentflow/runtime/aftool/validate.go (85.5%)</option>
+				<option value="file132">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
 				
-				<option value="file133">github.com/omniaura/agentflow/runtime/afvfs/afvfs.go (94.9%)</option>
+				<option value="file133">github.com/omniaura/agentflow/runtime/aftool/validate.go (85.5%)</option>
 				
-				<option value="file134">github.com/omniaura/agentflow/runtime/afvfs/folder.go (88.0%)</option>
+				<option value="file134">github.com/omniaura/agentflow/runtime/afvfs/afvfs.go (94.9%)</option>
 				
-				<option value="file135">github.com/omniaura/agentflow/runtime/afvfs/tools.go (95.8%)</option>
+				<option value="file135">github.com/omniaura/agentflow/runtime/afvfs/folder.go (88.0%)</option>
 				
-				<option value="file136">github.com/omniaura/agentflow/runtime/afvfs/view.go (91.8%)</option>
+				<option value="file136">github.com/omniaura/agentflow/runtime/afvfs/tools.go (95.8%)</option>
 				
-				<option value="file137">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file137">github.com/omniaura/agentflow/runtime/afvfs/view.go (91.8%)</option>
+				
+				<option value="file138">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -41561,9 +41563,9 @@ func WatchdogFunc(m afagent.Model, firstChunk func(ctx context.Context) time.Dur
                         for </span>{
                                 <span class="cov8" title="1">select </span>{
                                 case &lt;-done:
-                                        <span class="cov0" title="0">return</span>
-                                case &lt;-callCtx.Done():
                                         <span class="cov8" title="1">return</span>
+                                case &lt;-callCtx.Done():
+                                        <span class="cov0" title="0">return</span>
                                 case &lt;-activity:
                                         <span class="cov8" title="1">seen = true
                                         resetTimer(stallTimeout)</span>
@@ -45153,7 +45155,515 @@ func backoff(r Result, failures int, now time.Time) time.Duration {
 }
 </pre>
 		
-		<pre class="file" id="file120" style="display: none">// Package afrouter standardizes multi-implementation service routing for
+		<pre class="file" id="file120" style="display: none">package afrouter
+
+import (
+        "slices"
+        "strings"
+        "sync"
+        "time"
+)
+
+const (
+        defaultDifficultyCacheTTL   = 5 * time.Minute
+        defaultDifficultyMaxThreads = 50_000
+)
+
+// Difficulty represents a single ordered task-difficulty level on a 1..N scale
+// (for example, 1=Simple, 2=Standard, 3=Complex, 4=Hard).
+type Difficulty int
+
+// ModelPair is an atomic (model, reasoning_effort) routing target. The same
+// model at different reasoning levels behaves like a distinct model in quality,
+// latency, and cost, so routers select pairs rather than two independent knobs.
+type ModelPair struct {
+        Model  string `json:"model"`
+        Effort string `json:"effort,omitempty"`
+}
+
+// EffortProfile describes the ordered reasoning efforts a model supports (from
+// least to most reasoning) and optional per-difficulty effort overrides used
+// when adjusting reasoning effort on a sticky hot-cache model.
+type EffortProfile struct {
+        // Supported lists accepted effort spellings in ascending order of reasoning
+        // cost (for example: ["low", "medium", "high"] or ["none", "low", "medium", "high"]).
+        // When non-empty, selected efforts are clamped to this list so a
+        // reasoning-mandatory model never receives an unsupported spelling such as "none".
+        Supported []string
+        // ByDifficulty maps a turn's effective Difficulty directly to the effort to
+        // use on this model while its prompt cache is hot. When absent for a
+        // difficulty, the router falls back to clamping the target rung's effort to
+        // Supported.
+        ByDifficulty map[Difficulty]string
+}
+
+// DifficultyRung binds a Difficulty level to its preferred ModelPair.
+type DifficultyRung struct {
+        Difficulty Difficulty
+        Pair       ModelPair
+}
+
+// DifficultyPolicy configures a DifficultyRouter.
+type DifficultyPolicy struct {
+        // Rungs maps difficulties to concrete (model, effort) pairs. The router
+        // sorts a copy ascending by Difficulty.
+        Rungs []DifficultyRung
+        // Profiles optionally describes per-model effort capabilities (supported
+        // ladders and hot-cache difficulty-to-effort mappings).
+        Profiles map[string]EffortProfile
+        // CacheTTL is how long a thread's prompt cache stays hot after a turn on a
+        // model. Defaults to 5 minutes when &lt;= 0.
+        CacheTTL time.Duration
+        // SlidingCache refreshes HotUntil on every turn that stays on the sticky
+        // model (matching ephemeral provider prompt caches that refresh on hit).
+        // When false, HotUntil stays anchored to the turn that entered the model.
+        SlidingCache bool
+        // MaxThreads bounds in-memory sticky thread state. Defaults to 50,000 when &lt;= 0.
+        MaxThreads int
+        // Clock overrides time.Now for deterministic tests.
+        Clock func() time.Time
+}
+
+// DifficultyRequest describes one turn to route.
+type DifficultyRequest struct {
+        // ThreadKey identifies the conversation for prompt-cache stickiness. Empty
+        // disables sticky tracking for this turn.
+        ThreadKey string
+        // Difficulty is the turn's requested difficulty level.
+        Difficulty Difficulty
+        // MaxDifficulty optionally caps the highest difficulty rung this turn may
+        // select when &gt; 0.
+        MaxDifficulty Difficulty
+        // ForceModelChange breaks a hot cache when the caller explicitly requires
+        // re-evaluating the model (for example, the user changed their plan/ceiling).
+        ForceModelChange bool
+        // Usable reports whether model may serve this turn (region, plan, health).
+        // Nil means every model is usable.
+        Usable func(model string) bool
+        // Fallback is used when no configured rung is usable.
+        Fallback ModelPair
+        // OverrideRungs optionally replaces the policy's rungs for this turn (for
+        // example, a TEE ladder or experiment arm) without mutating router state.
+        OverrideRungs []DifficultyRung
+}
+
+// DifficultyReason explains why a turn received its ModelPair.
+type DifficultyReason string
+
+const (
+        // DifficultyReasonColdPick means the thread had no hot cache (or cache was
+        // bypassed) and picked the target pair for the effective difficulty.
+        DifficultyReasonColdPick DifficultyReason = "cold_pick"
+        // DifficultyReasonHotSticky means the thread's prompt cache was hot, so the
+        // router kept the sticky model and adjusted reasoning effort for this turn.
+        DifficultyReasonHotSticky DifficultyReason = "hot_sticky"
+        // DifficultyReasonHotReused means the thread's prompt cache was hot and the
+        // sticky model already matched the target model (effort may still adjust).
+        DifficultyReasonHotReused DifficultyReason = "hot_reused"
+        // DifficultyReasonUnavailable means the target or sticky model was unusable
+        // and the router stepped down to a lower rung or the fallback pair.
+        DifficultyReasonUnavailable DifficultyReason = "unavailable"
+)
+
+// DifficultyDecision is the chosen (model, effort) pair and routing telemetry.
+type DifficultyDecision struct {
+        Pair           ModelPair        `json:"pair"`
+        TargetPair     ModelPair        `json:"targetPair"`
+        Difficulty     Difficulty       `json:"difficulty"`
+        Reason         DifficultyReason `json:"reason"`
+        CacheHot       bool             `json:"cacheHot"`
+        ModelSwitched  bool             `json:"modelSwitched"`
+        EffortAdjusted bool             `json:"effortAdjusted"`
+        CacheHotUntil  time.Time        `json:"cacheHotUntil,omitzero"`
+}
+
+// ThreadCacheState is the serializable sticky cache record for one thread.
+type ThreadCacheState struct {
+        Model          string     `json:"model"`
+        Effort         string     `json:"effort,omitempty"`
+        LastDifficulty Difficulty `json:"lastDifficulty"`
+        EnteredAt      time.Time  `json:"enteredAt"`
+        LastTurnAt     time.Time  `json:"lastTurnAt"`
+        HotUntil       time.Time  `json:"hotUntil"`
+}
+
+type threadCacheEntry struct {
+        state ThreadCacheState
+        gen   uint64
+}
+
+// DifficultyRouter maps a single difficulty level onto concrete (model, effort)
+// pairs while preserving provider prompt caches: while a thread's cache is hot,
+// the router may adjust reasoning effort up or down on the sticky model, but it
+// does not switch models unless the sticky model is unusable or explicitly
+// forced to change.
+type DifficultyRouter struct {
+        rungs        []DifficultyRung
+        profiles     map[string]EffortProfile
+        cacheTTL     time.Duration
+        slidingCache bool
+        maxThreads   int
+        now          func() time.Time
+
+        mu      sync.Mutex
+        nextGen uint64
+        threads map[string]threadCacheEntry
+}
+
+// NewDifficultyRouter constructs a DifficultyRouter from policy.
+func NewDifficultyRouter(policy DifficultyPolicy) *DifficultyRouter {
+        <span class="cov8" title="1">rungs := normalizeRungs(policy.Rungs)
+        profiles := make(map[string]EffortProfile, len(policy.Profiles))
+        for model, prof := range policy.Profiles </span>{
+                <span class="cov8" title="1">cp := EffortProfile{
+                        Supported: slices.Clone(prof.Supported),
+</span>                }
+                <span class="cov8" title="1">if len(prof.ByDifficulty) &gt; 0 </span>{
+                        <span class="cov8" title="1">cp.ByDifficulty = make(map[Difficulty]string, len(prof.ByDifficulty))
+                        for d, ef := range prof.ByDifficulty </span>{
+                                <span class="cov8" title="1">cp.ByDifficulty[d] = ef
+</span>                        }
+                }
+                <span class="cov8" title="1">profiles[strings.ToLower(strings.TrimSpace(model))] = cp</span>
+        }
+        <span class="cov8" title="1">ttl := policy.CacheTTL
+        if ttl &lt;= 0 </span>{
+                <span class="cov0" title="0">ttl = defaultDifficultyCacheTTL
+</span>        }
+        <span class="cov8" title="1">maxThreads := policy.MaxThreads
+        if maxThreads &lt;= 0 </span>{
+                <span class="cov8" title="1">maxThreads = defaultDifficultyMaxThreads
+</span>        }
+        <span class="cov8" title="1">clock := policy.Clock
+        if clock == nil </span>{
+                <span class="cov0" title="0">clock = time.Now
+</span>        }
+        <span class="cov8" title="1">return &amp;DifficultyRouter{
+                rungs:        rungs,
+                profiles:     profiles,
+                cacheTTL:     ttl,
+                slidingCache: policy.SlidingCache,
+                maxThreads:   maxThreads,
+                now:          clock,
+                threads:      make(map[string]threadCacheEntry),
+</span>        }
+}
+
+// Decide selects a concrete ModelPair for req and updates sticky cache state.
+func (r *DifficultyRouter) Decide(req DifficultyRequest) DifficultyDecision {
+        <span class="cov8" title="1">now := r.now()
+        rungs := r.rungs
+        if len(req.OverrideRungs) &gt; 0 </span>{
+                <span class="cov8" title="1">rungs = normalizeRungs(req.OverrideRungs)
+</span>        }
+
+        <span class="cov8" title="1">effDiff := req.Difficulty
+        if req.MaxDifficulty &gt; 0 &amp;&amp; effDiff &gt; req.MaxDifficulty </span>{
+                <span class="cov8" title="1">effDiff = req.MaxDifficulty
+</span>        }
+
+        <span class="cov8" title="1">prev, prevGen, hasPrev := r.getState(req.ThreadKey, now)
+        cacheHot := hasPrev &amp;&amp; !now.After(prev.HotUntil)
+</span>
+        <span class="cov8" title="1">targetPair, targetAsPlanned := selectPair(rungs, effDiff, req.Usable, req.Fallback)
+        targetPair.Effort = r.clampEffort(targetPair.Model, targetPair.Effort)
+</span>
+        <span class="cov8" title="1">var (
+                chosen         ModelPair
+                reason         DifficultyReason
+                modelSwitched  bool
+                effortAdjusted bool
+        )
+</span>
+        <span class="cov8" title="1">if cacheHot &amp;&amp; !req.ForceModelChange &amp;&amp; isUsable(prev.Model, req.Usable) &amp;&amp; r.modelAllowedInActiveLadder(rungs, prev.Model, req.MaxDifficulty, req.Fallback.Model, len(req.OverrideRungs) &gt; 0) </span>{
+                <span class="cov8" title="1">chosen = ModelPair{
+                        Model:  prev.Model,
+                        Effort: r.effortForHotModel(prev.Model, effDiff, targetPair.Effort),
+</span>                }
+                <span class="cov8" title="1">effortAdjusted = chosen.Effort != prev.Effort
+                if prev.Model == targetPair.Model </span>{
+                        <span class="cov8" title="1">reason = DifficultyReasonHotReused
+</span>                } else {
+                        <span class="cov8" title="1">reason = DifficultyReasonHotSticky
+</span>                }
+        } else {
+                <span class="cov8" title="1">chosen = targetPair
+                if !targetAsPlanned </span>{
+                        <span class="cov8" title="1">reason = DifficultyReasonUnavailable
+</span>                } else {
+                        <span class="cov8" title="1">reason = DifficultyReasonColdPick
+</span>                }
+                <span class="cov8" title="1">if hasPrev &amp;&amp; prev.Model != "" &amp;&amp; prev.Model != chosen.Model </span>{
+                        <span class="cov8" title="1">modelSwitched = true
+</span>                }
+                <span class="cov8" title="1">if hasPrev &amp;&amp; prev.Model == chosen.Model &amp;&amp; prev.Effort != chosen.Effort </span>{
+                        <span class="cov0" title="0">effortAdjusted = true
+</span>                }
+        }
+
+        <span class="cov8" title="1">hotUntil := r.updateState(req.ThreadKey, chosen, effDiff, prev, prevGen, hasPrev &amp;&amp; cacheHot &amp;&amp; !modelSwitched, now)
+</span>
+        <span class="cov8" title="1">return DifficultyDecision{
+                Pair:           chosen,
+                TargetPair:     targetPair,
+                Difficulty:     effDiff,
+                Reason:         reason,
+                CacheHot:       cacheHot,
+                ModelSwitched:  modelSwitched,
+                EffortAdjusted: effortAdjusted,
+                CacheHotUntil:  hotUntil,
+</span>        }
+}
+
+// State returns the current sticky cache state for threadKey, if any and not expired.
+func (r *DifficultyRouter) State(threadKey string) (ThreadCacheState, bool) {
+        <span class="cov8" title="1">st, _, ok := r.getState(threadKey, r.now())
+        return st, ok
+</span>}
+
+// Restore loads a persisted ThreadCacheState for threadKey (no-op if empty or expired).
+func (r *DifficultyRouter) Restore(threadKey string, state ThreadCacheState) {
+        <span class="cov8" title="1">if threadKey == "" || state.Model == "" </span>{
+                <span class="cov0" title="0">return
+</span>        }
+        <span class="cov8" title="1">now := r.now()
+        if now.After(state.HotUntil) </span>{
+                <span class="cov0" title="0">return
+</span>        }
+        <span class="cov8" title="1">r.mu.Lock()
+        defer r.mu.Unlock()
+        if _, exists := r.threads[threadKey]; !exists </span>{
+                <span class="cov8" title="1">r.evictIfFullLocked(now)
+</span>        }
+        <span class="cov8" title="1">r.nextGen++
+        r.threads[threadKey] = threadCacheEntry{state: state, gen: r.nextGen}</span>
+}
+
+// Clear removes sticky cache state for threadKey.
+func (r *DifficultyRouter) Clear(threadKey string) {
+        <span class="cov8" title="1">if threadKey == "" </span>{
+                <span class="cov0" title="0">return
+</span>        }
+        <span class="cov8" title="1">r.mu.Lock()
+        defer r.mu.Unlock()
+        delete(r.threads, threadKey)</span>
+}
+
+func (r *DifficultyRouter) getState(threadKey string, now time.Time) (ThreadCacheState, uint64, bool) {
+        <span class="cov8" title="1">if threadKey == "" </span>{
+                <span class="cov8" title="1">return ThreadCacheState{}, 0, false
+</span>        }
+        <span class="cov8" title="1">r.mu.Lock()
+        defer r.mu.Unlock()
+        entry, ok := r.threads[threadKey]
+        if !ok </span>{
+                <span class="cov8" title="1">return ThreadCacheState{}, 0, false
+</span>        }
+        <span class="cov8" title="1">if now.After(entry.state.HotUntil) </span>{
+                <span class="cov8" title="1">delete(r.threads, threadKey)
+                return ThreadCacheState{}, 0, false
+</span>        }
+        <span class="cov8" title="1">return entry.state, entry.gen, true</span>
+}
+
+func (r *DifficultyRouter) updateState(threadKey string, chosen ModelPair, diff Difficulty, prev ThreadCacheState, prevGen uint64, stayedHot bool, now time.Time) time.Time {
+        <span class="cov8" title="1">if threadKey == "" || chosen.Model == "" </span>{
+                <span class="cov8" title="1">return time.Time{}
+</span>        }
+        <span class="cov8" title="1">r.mu.Lock()
+        defer r.mu.Unlock()
+</span>
+        <span class="cov8" title="1">if cur, exists := r.threads[threadKey]; exists </span>{
+                // Reject a stale concurrent commit whenever another decision or Restore
+                // has already advanced this thread's generation (including equal-timestamp
+                // overlaps or Clear+Restore) or recorded a later timestamp.
+                <span class="cov8" title="1">if cur.gen != prevGen || cur.state.LastTurnAt.After(now) </span>{
+                        <span class="cov8" title="1">return cur.state.HotUntil
+</span>                }
+        } else {
+                <span class="cov8" title="1">if prevGen != 0 </span>{
+                        <span class="cov8" title="1">return time.Time{}
+</span>                }
+                <span class="cov8" title="1">r.evictIfFullLocked(now)</span>
+        }
+
+        <span class="cov8" title="1">enteredAt := now
+        hotUntil := now.Add(r.cacheTTL)
+        if stayedHot &amp;&amp; prev.Model == chosen.Model </span>{
+                <span class="cov8" title="1">enteredAt = prev.EnteredAt
+                if !r.slidingCache </span>{
+                        <span class="cov8" title="1">hotUntil = prev.HotUntil
+</span>                }
+        }
+        <span class="cov8" title="1">if cur, exists := r.threads[threadKey]; exists &amp;&amp; cur.state.Model == chosen.Model &amp;&amp; cur.state.HotUntil.After(hotUntil) </span>{
+                <span class="cov0" title="0">hotUntil = cur.state.HotUntil
+</span>        }
+        <span class="cov8" title="1">r.nextGen++
+        r.threads[threadKey] = threadCacheEntry{
+                state: ThreadCacheState{
+                        Model:          chosen.Model,
+                        Effort:         chosen.Effort,
+                        LastDifficulty: diff,
+                        EnteredAt:      enteredAt,
+                        LastTurnAt:     now,
+                        HotUntil:       hotUntil,
+                },
+                gen: r.nextGen,
+</span>        }
+        <span class="cov8" title="1">return hotUntil</span>
+}
+
+func (r *DifficultyRouter) evictIfFullLocked(now time.Time) {
+        <span class="cov8" title="1">if len(r.threads) &lt; r.maxThreads </span>{
+                <span class="cov8" title="1">return
+</span>        }
+        <span class="cov8" title="1">var (
+                oldestKey      string
+                oldestHotUntil time.Time
+        )
+        for k, v := range r.threads </span>{
+                <span class="cov8" title="1">if now.After(v.state.HotUntil) </span>{
+                        <span class="cov0" title="0">delete(r.threads, k)
+                        continue</span>
+                }
+                <span class="cov8" title="1">if oldestKey == "" || v.state.HotUntil.Before(oldestHotUntil) </span>{
+                        <span class="cov8" title="1">oldestKey = k
+                        oldestHotUntil = v.state.HotUntil
+</span>                }
+        }
+        <span class="cov8" title="1">if len(r.threads) &gt;= r.maxThreads &amp;&amp; oldestKey != "" </span>{
+                <span class="cov8" title="1">delete(r.threads, oldestKey)
+</span>        }
+}
+
+func (r *DifficultyRouter) effortForHotModel(model string, diff Difficulty, fallbackEffort string) string {
+        <span class="cov8" title="1">prof, ok := r.profiles[strings.ToLower(strings.TrimSpace(model))]
+        if ok </span>{
+                <span class="cov8" title="1">if mapped, exists := prof.ByDifficulty[diff]; exists &amp;&amp; mapped != "" </span>{
+                        <span class="cov8" title="1">return clampEffortToSupported(mapped, prof.Supported)
+</span>                }
+                <span class="cov0" title="0">return clampEffortToSupported(fallbackEffort, prof.Supported)</span>
+        }
+        <span class="cov0" title="0">return fallbackEffort</span>
+}
+
+func (r *DifficultyRouter) clampEffort(model, requested string) string {
+        <span class="cov8" title="1">prof, ok := r.profiles[strings.ToLower(strings.TrimSpace(model))]
+        if !ok || len(prof.Supported) == 0 </span>{
+                <span class="cov8" title="1">return requested
+</span>        }
+        <span class="cov8" title="1">return clampEffortToSupported(requested, prof.Supported)</span>
+}
+
+// modelAllowedInActiveLadder reports whether a sticky model may be retained
+// under the active rungs, MaxDifficulty cap, and fallback model. When
+// maxDiff &gt; 0 or overrideActive is true, a model absent from rungs is only
+// allowed if it matches the request's explicit fallbackModel.
+func (r *DifficultyRouter) modelAllowedInActiveLadder(rungs []DifficultyRung, model string, maxDiff Difficulty, fallbackModel string, overrideActive bool) bool {
+        <span class="cov8" title="1">if len(rungs) == 0 </span>{
+                <span class="cov0" title="0">return fallbackModel != "" &amp;&amp; model == fallbackModel
+</span>        }
+        <span class="cov8" title="1">if maxDiff &lt;= 0 &amp;&amp; !overrideActive </span>{
+                <span class="cov8" title="1">return true
+</span>        }
+        <span class="cov8" title="1">for _, rung := range rungs </span>{
+                <span class="cov8" title="1">if rung.Pair.Model == model </span>{
+                        <span class="cov8" title="1">if maxDiff &lt;= 0 || rung.Difficulty &lt;= maxDiff </span>{
+                                <span class="cov0" title="0">return true
+</span>                        }
+                }
+        }
+        <span class="cov8" title="1">return fallbackModel != "" &amp;&amp; model == fallbackModel</span>
+}
+
+func selectPair(rungs []DifficultyRung, diff Difficulty, usable func(string) bool, fallback ModelPair) (ModelPair, bool) {
+        <span class="cov8" title="1">if len(rungs) == 0 </span>{
+                <span class="cov0" title="0">return fallback, false
+</span>        }
+        // Find the highest rung with Difficulty &lt;= diff; if diff is below the lowest
+        // rung, clamp to rungs[0].
+        <span class="cov8" title="1">targetIdx := 0
+        for i, rung := range rungs </span>{
+                <span class="cov8" title="1">if rung.Difficulty &lt;= diff </span>{
+                        <span class="cov8" title="1">targetIdx = i
+</span>                } else {
+                        <span class="cov8" title="1">break</span>
+                }
+        }
+        // Walk down from targetIdx until a usable model is found.
+        <span class="cov8" title="1">for i := targetIdx; i &gt;= 0; i-- </span>{
+                <span class="cov8" title="1">if isUsable(rungs[i].Pair.Model, usable) </span>{
+                        <span class="cov8" title="1">return rungs[i].Pair, i == targetIdx
+</span>                }
+        }
+        <span class="cov8" title="1">if fallback.Model != "" </span>{
+                <span class="cov0" title="0">return fallback, false
+</span>        }
+        <span class="cov8" title="1">return ModelPair{}, false</span>
+}
+
+func isUsable(model string, usable func(string) bool) bool {
+        <span class="cov8" title="1">if strings.TrimSpace(model) == "" </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="1">return usable == nil || usable(model)</span>
+}
+
+func normalizeRungs(in []DifficultyRung) []DifficultyRung {
+        <span class="cov8" title="1">out := slices.Clone(in)
+        slices.SortStableFunc(out, func(a, b DifficultyRung) int </span>{
+                <span class="cov8" title="1">switch </span>{
+                case a.Difficulty &lt; b.Difficulty:
+                        <span class="cov0" title="0">return -1</span>
+                case a.Difficulty &gt; b.Difficulty:
+                        <span class="cov8" title="1">return 1</span>
+                default:
+                        <span class="cov0" title="0">return 0</span>
+                }
+        })
+        <span class="cov8" title="1">return out</span>
+}
+
+// standardEffortOrder orders common effort spellings from least to most reasoning.
+var standardEffortOrder = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+func clampEffortToSupported(requested string, supported []string) string {
+        <span class="cov8" title="1">req := strings.ToLower(strings.TrimSpace(requested))
+        if req == "" || len(supported) == 0 </span>{
+                <span class="cov0" title="0">return req
+</span>        }
+        <span class="cov8" title="1">if slices.Contains(supported, req) </span>{
+                <span class="cov8" title="1">return req
+</span>        }
+        <span class="cov8" title="1">reqIdx := slices.Index(standardEffortOrder, req)
+        if reqIdx &lt; 0 </span>{
+                <span class="cov0" title="0">return supported[0]
+</span>        }
+        <span class="cov8" title="1">best := supported[0]
+        bestDist := effortDistance(best, reqIdx)
+        for _, cand := range supported[1:] </span>{
+                <span class="cov8" title="1">if d := effortDistance(cand, reqIdx); d &lt; bestDist </span>{
+                        <span class="cov0" title="0">best = cand
+                        bestDist = d
+</span>                }
+        }
+        <span class="cov8" title="1">return best</span>
+}
+
+func effortDistance(effort string, targetIdx int) int {
+        <span class="cov8" title="1">idx := slices.Index(standardEffortOrder, strings.ToLower(strings.TrimSpace(effort)))
+        if idx &lt; 0 </span>{
+                <span class="cov0" title="0">return len(standardEffortOrder)
+</span>        }
+        <span class="cov8" title="1">d := idx - targetIdx
+        if d &lt; 0 </span>{
+                <span class="cov0" title="0">return -d
+</span>        }
+        <span class="cov8" title="1">return d</span>
+}
+</pre>
+		
+		<pre class="file" id="file121" style="display: none">// Package afrouter standardizes multi-implementation service routing for
 // AgentFlow applications and Ditto services.
 //
 // Any service backed by a Go interface T with multiple interchangeable
@@ -45737,7 +46247,7 @@ func truncateErr(err error) string {
 }
 </pre>
 		
-		<pre class="file" id="file121" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
+		<pre class="file" id="file122" style="display: none">// Package afthread keeps agents' conversations in a database: threads, their
 // transcripts, and an inbox of messages waiting for a thread's agent, sent by
 // users or by other agents. Everything an agent run needs survives a restart,
 // so any server can pick a thread up.
@@ -46029,7 +46539,7 @@ func answerPending(msgs []afagent.Message, runErr error) []afagent.Message {
 }
 </pre>
 		
-		<pre class="file" id="file122" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
+		<pre class="file" id="file123" style="display: none">// Package afthreadtest checks that an afthread.Store behaves as afthread
 // expects. Run it against an adapter's test database:
 //
 //        func TestStore(t *testing.T) {
@@ -46477,7 +46987,7 @@ func sameJSON(data []byte, want string) bool {
 </span>}
 </pre>
 		
-		<pre class="file" id="file123" style="display: none">package afthread
+		<pre class="file" id="file124" style="display: none">package afthread
 
 import (
         "context"
@@ -46863,7 +47373,7 @@ func (m *Memory) Inbox(owner, id string) []Incoming {
 }
 </pre>
 		
-		<pre class="file" id="file124" style="display: none">package afthread
+		<pre class="file" id="file125" style="display: none">package afthread
 
 import (
         "context"
@@ -46986,7 +47496,7 @@ func (m *Messenger) List(ctx context.Context) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file125" style="display: none">package afthread
+		<pre class="file" id="file126" style="display: none">package afthread
 
 import (
         "context"
@@ -47129,7 +47639,7 @@ func errString(err error) string {
 }
 </pre>
 		
-		<pre class="file" id="file126" style="display: none">package afthread
+		<pre class="file" id="file127" style="display: none">package afthread
 
 import (
         "context"
@@ -47762,7 +48272,7 @@ func clientRunEvent(e RunEvent) (RunEventView, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file127" style="display: none">package afthread
+		<pre class="file" id="file128" style="display: none">package afthread
 
 import (
         "context"
@@ -48001,7 +48511,7 @@ func renew(ctx context.Context, cancel context.CancelCauseFunc, locker Locker, o
 }
 </pre>
 		
-		<pre class="file" id="file128" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
+		<pre class="file" id="file129" style="display: none">// Package aftool is the runtime for tools declared with .tool in .af files.
 //
 // af gen turns each .tool section into a [Def]: the name, description and JSON
 // Schema a model is shown, plus the shape the model's arguments are checked
@@ -48605,7 +49115,7 @@ func TaskWithInputs(d *Def[Task]) *Def[Task] {
 </span>}
 </pre>
 		
-		<pre class="file" id="file129" style="display: none">package aftool
+		<pre class="file" id="file130" style="display: none">package aftool
 
 import (
         "container/list"
@@ -48933,7 +49443,7 @@ func (c *IDFIndexCache) GetOrBuild(docs []IDFDoc) *IDFIndex {
         defer c.mu.Unlock()
         c.initLocked()
         if elem, ok := c.entries[hash]; ok </span>{
-                <span class="cov0" title="0">c.ll.MoveToFront(elem)
+                <span class="cov8" title="1">c.ll.MoveToFront(elem)
                 return elem.Value.(*idfCacheEntry).idx
 </span>        }
         <span class="cov8" title="1">elem := c.ll.PushFront(&amp;idfCacheEntry{idx: built, hash: hash})
@@ -49550,7 +50060,7 @@ var idfStopwords = map[string]struct{}{
 }
 </pre>
 		
-		<pre class="file" id="file130" style="display: none">package aftool
+		<pre class="file" id="file131" style="display: none">package aftool
 
 import (
         "context"
@@ -50102,7 +50612,7 @@ func IsInProgressJSON(output string) bool {
 }
 </pre>
 		
-		<pre class="file" id="file131" style="display: none">package aftool
+		<pre class="file" id="file132" style="display: none">package aftool
 
 import (
         "bytes"
@@ -50428,7 +50938,7 @@ func copyJSONValue(value any) (any, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file132" style="display: none">package aftool
+		<pre class="file" id="file133" style="display: none">package aftool
 
 import (
         "encoding/json"
@@ -50621,7 +51131,7 @@ func isJSONDelimiterByte(b byte) bool {
 }
 </pre>
 		
-		<pre class="file" id="file133" style="display: none">// Package afvfs is a small, bounded virtual file system for agent runs: the
+		<pre class="file" id="file134" style="display: none">// Package afvfs is a small, bounded virtual file system for agent runs: the
 // workspace an orchestrator and its subagent tasks share for one run.
 //
 // FS is the interface hosts implement or plug in: read, write, list and
@@ -50961,7 +51471,7 @@ func walk(ctx context.Context, fsys FS, entries []Info, fn func(Info) error) err
 }
 </pre>
 		
-		<pre class="file" id="file134" style="display: none">package afvfs
+		<pre class="file" id="file135" style="display: none">package afvfs
 
 import (
         "context"
@@ -51020,7 +51530,7 @@ func (f Folder) Open(ctx context.Context, entry string, limits Limits) (*Memory,
 }
 </pre>
 		
-		<pre class="file" id="file135" style="display: none">package afvfs
+		<pre class="file" id="file136" style="display: none">package afvfs
 
 import (
         "context"
@@ -51184,7 +51694,7 @@ func ListTool(ctx context.Context, dir string) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file136" style="display: none">package afvfs
+		<pre class="file" id="file137" style="display: none">package afvfs
 
 import (
         "context"
@@ -51335,7 +51845,7 @@ func (v *View) Stat(ctx context.Context, name string) (Info, error) {
 }
 </pre>
 		
-		<pre class="file" id="file137" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file138" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
