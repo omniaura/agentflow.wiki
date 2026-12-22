@@ -321,23 +321,25 @@
 				
 				<option value="file132">github.com/omniaura/agentflow/runtime/aftool/discovery.go (100.0%)</option>
 				
-				<option value="file133">github.com/omniaura/agentflow/runtime/aftool/idf.go (87.0%)</option>
+				<option value="file133">github.com/omniaura/agentflow/runtime/aftool/grants.go (100.0%)</option>
 				
-				<option value="file134">github.com/omniaura/agentflow/runtime/aftool/ledger.go (91.3%)</option>
+				<option value="file134">github.com/omniaura/agentflow/runtime/aftool/idf.go (87.0%)</option>
 				
-				<option value="file135">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
+				<option value="file135">github.com/omniaura/agentflow/runtime/aftool/ledger.go (91.3%)</option>
 				
-				<option value="file136">github.com/omniaura/agentflow/runtime/aftool/validate.go (85.5%)</option>
+				<option value="file136">github.com/omniaura/agentflow/runtime/aftool/sanitize.go (81.6%)</option>
 				
-				<option value="file137">github.com/omniaura/agentflow/runtime/afvfs/afvfs.go (94.9%)</option>
+				<option value="file137">github.com/omniaura/agentflow/runtime/aftool/validate.go (85.5%)</option>
 				
-				<option value="file138">github.com/omniaura/agentflow/runtime/afvfs/folder.go (88.0%)</option>
+				<option value="file138">github.com/omniaura/agentflow/runtime/afvfs/afvfs.go (94.9%)</option>
 				
-				<option value="file139">github.com/omniaura/agentflow/runtime/afvfs/tools.go (95.8%)</option>
+				<option value="file139">github.com/omniaura/agentflow/runtime/afvfs/folder.go (88.0%)</option>
 				
-				<option value="file140">github.com/omniaura/agentflow/runtime/afvfs/view.go (91.8%)</option>
+				<option value="file140">github.com/omniaura/agentflow/runtime/afvfs/tools.go (95.8%)</option>
 				
-				<option value="file141">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
+				<option value="file141">github.com/omniaura/agentflow/runtime/afvfs/view.go (91.8%)</option>
+				
+				<option value="file142">github.com/omniaura/agentflow/runtime/runtime.go (85.7%)</option>
 				
 				</select>
 			</div>
@@ -49324,6 +49326,44 @@ func UniqueActions[T any](ranked []T, key func(T) string) []T {
 		
 		<pre class="file" id="file133" style="display: none">package aftool
 
+// Grants is a snapshot of provider-confirmed OAuth scopes for one account.
+// Its zero value denies access. Never construct it from requested permissions.
+type Grants struct{ tokens map[string]struct{} }
+
+// NewGrants copies individual RFC 6749 scope tokens, ignoring malformed ones.
+func NewGrants(scopes []string) Grants {
+        <span class="cov8" title="1">tokens := make(map[string]struct{}, len(scopes))
+next:
+        for _, s := range scopes </span>{
+                <span class="cov8" title="1">if s == "" </span>{
+                        <span class="cov8" title="1">continue</span>
+                }
+                <span class="cov8" title="1">for i := 0; i &lt; len(s); i++ </span>{
+                        <span class="cov8" title="1">c := s[i]
+                        if c &lt; 0x21 || c &gt; 0x7e || c == '"' || c == 0x5c </span>{
+                                <span class="cov8" title="1">continue next</span>
+                        }
+                }
+                <span class="cov8" title="1">tokens[s] = struct{}{}</span>
+        }
+        <span class="cov8" title="1">return Grants{tokens: tokens}</span>
+}
+
+// AllowsAny checks an explicit list of interchangeable scope alternatives.
+// An empty list cannot authorize a protected action. For actions requiring
+// multiple independent permissions, check each group separately.
+func (g Grants) AllowsAny(alternatives []string) bool {
+        <span class="cov8" title="1">for _, s := range alternatives </span>{
+                <span class="cov8" title="1">if _, ok := g.tokens[s]; ok </span>{
+                        <span class="cov8" title="1">return true
+</span>                }
+        }
+        <span class="cov8" title="1">return false</span>
+}
+</pre>
+		
+		<pre class="file" id="file134" style="display: none">package aftool
+
 import (
         "container/list"
         "crypto/sha256"
@@ -50267,7 +50307,7 @@ var idfStopwords = map[string]struct{}{
 }
 </pre>
 		
-		<pre class="file" id="file134" style="display: none">package aftool
+		<pre class="file" id="file135" style="display: none">package aftool
 
 import (
         "context"
@@ -50819,7 +50859,7 @@ func IsInProgressJSON(output string) bool {
 }
 </pre>
 		
-		<pre class="file" id="file135" style="display: none">package aftool
+		<pre class="file" id="file136" style="display: none">package aftool
 
 import (
         "bytes"
@@ -51145,7 +51185,7 @@ func copyJSONValue(value any) (any, bool) {
 }
 </pre>
 		
-		<pre class="file" id="file136" style="display: none">package aftool
+		<pre class="file" id="file137" style="display: none">package aftool
 
 import (
         "encoding/json"
@@ -51338,7 +51378,7 @@ func isJSONDelimiterByte(b byte) bool {
 }
 </pre>
 		
-		<pre class="file" id="file137" style="display: none">// Package afvfs is a small, bounded virtual file system for agent runs: the
+		<pre class="file" id="file138" style="display: none">// Package afvfs is a small, bounded virtual file system for agent runs: the
 // workspace an orchestrator and its subagent tasks share for one run.
 //
 // FS is the interface hosts implement or plug in: read, write, list and
@@ -51678,7 +51718,7 @@ func walk(ctx context.Context, fsys FS, entries []Info, fn func(Info) error) err
 }
 </pre>
 		
-		<pre class="file" id="file138" style="display: none">package afvfs
+		<pre class="file" id="file139" style="display: none">package afvfs
 
 import (
         "context"
@@ -51737,7 +51777,7 @@ func (f Folder) Open(ctx context.Context, entry string, limits Limits) (*Memory,
 }
 </pre>
 		
-		<pre class="file" id="file139" style="display: none">package afvfs
+		<pre class="file" id="file140" style="display: none">package afvfs
 
 import (
         "context"
@@ -51901,7 +51941,7 @@ func ListTool(ctx context.Context, dir string) (string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file140" style="display: none">package afvfs
+		<pre class="file" id="file141" style="display: none">package afvfs
 
 import (
         "context"
@@ -52052,7 +52092,7 @@ func (v *View) Stat(ctx context.Context, name string) (Info, error) {
 }
 </pre>
 		
-		<pre class="file" id="file141" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
+		<pre class="file" id="file142" style="display: none">// Package runtime embeds the sources of the runtime packages that generated
 // code imports, so af eject can copy them into a repository.
 package runtime
 
